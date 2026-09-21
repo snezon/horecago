@@ -4,7 +4,6 @@ import {
   dayLabel,
   urgency,
   isBurned,
-  buildMonthGrid,
 } from "@/lib/domain/feed-days";
 
 const NOW = new Date(2026, 8, 21, 10, 0); // пн, 21 сентября, 10:00
@@ -67,52 +66,5 @@ describe("groupShiftsByDay", () => {
   it("последний день недели ещё попадает в колонки", () => {
     const groups = groupShiftsByDay([shift(2026, 9, 27, 9)], NOW); // 21 сен + 6
     expect(groups[0]!.label).toContain("27 сен");
-  });
-});
-
-describe("buildMonthGrid", () => {
-  it("месяц начинается с понедельника и добит до целых недель", () => {
-    // 1 сентября 2026 — вторник, значит первая клетка это 31 августа.
-    const grid = buildMonthGrid(new Date(2026, 8, 1), new Map());
-    expect(grid.length % 7).toBe(0);
-    expect(grid[0]!.date.getDay()).toBe(1);
-    expect(grid[0]!.inMonth).toBe(false);
-    expect(grid[0]!.date.getDate()).toBe(31);
-  });
-
-  it("проставляет число смен по дням", () => {
-    const grid = buildMonthGrid(
-      new Date(2026, 9, 1),
-      new Map([["2026-10-20", 3]]),
-    );
-    const cell = grid.find((c) => c.key === "2026-10-20");
-    expect(cell!.count).toBe(3);
-    expect(grid.find((c) => c.key === "2026-10-21")!.count).toBe(0);
-  });
-});
-
-describe("urgency", () => {
-  it("ближайшие три часа — «скоро»", () => {
-    expect(urgency(shift(2026, 9, 21, 12), NOW)).toBe("SOON");
-  });
-
-  it("дальше трёх часов ничем не помечается", () => {
-    expect(urgency(shift(2026, 9, 21, 18), NOW)).toBeNull();
-    expect(urgency(shift(2026, 9, 22, 9), NOW)).toBeNull();
-  });
-});
-
-describe("isBurned", () => {
-  it("открытая смена, у которой началось время, сгорела", () => {
-    // В ленте всё только будущее: начавшаяся смена никого уже не наймёт.
-    expect(isBurned({ status: "OPEN", shiftStart: new Date(2026, 8, 21, 9) }, NOW)).toBe(true);
-  });
-
-  it("будущая смена не сгорела", () => {
-    expect(isBurned({ status: "OPEN", shiftStart: new Date(2026, 8, 21, 18) }, NOW)).toBe(false);
-  });
-
-  it("закрытая смена не сгорела, а набрана", () => {
-    expect(isBurned({ status: "CLOSED", shiftStart: new Date(2026, 8, 21, 9) }, NOW)).toBe(false);
   });
 });

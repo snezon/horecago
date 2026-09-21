@@ -3,34 +3,26 @@ import {
   ArrowRight, Building2, UserRound, Clock, ShieldCheck, Sparkles,
 } from "lucide-react";
 import { prisma } from "@/lib/db";
-import { groupShiftsByDay, dayKey } from "@/lib/domain/feed-days";
+import { groupShiftsByDay } from "@/lib/domain/feed-days";
+import { shiftWhere } from "@/lib/domain/date-filter";
 import { ShiftCard } from "@/app/_components/ShiftCard";
-import { FeedCalendar } from "@/app/_components/FeedCalendar";
+import { HomeSearch } from "@/app/_components/HomeSearch";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const now = new Date();
+  const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
   const previewShifts = await prisma.shift.findMany({
-    where: {
-      status: "OPEN",
-      // Только будущее, как и в ленте: смена с прошедшим началом сгорела.
-      shiftStart: { gt: now },
-    },
+    where: shiftWhere({}, now),
     orderBy: { shiftStart: "asc" },
     include: { position: true, hr: { include: { hrProfile: true } } },
-    take: 200,
+    take: 60,
   });
 
-  // Та же раскладка, что в ленте: дни колонками на ближайшую неделю, всё
-  // дальнее — календарём. Главная и лента не должны показывать смены
-  // по-разному.
+  // Та же раскладка, что в ленте: дни колонками на ближайшую неделю. Главная
+  // и лента не должны показывать смены по-разному.
   const days = groupShiftsByDay(previewShifts, now);
-  const counts = new Map<string, number>();
-  for (const shift of previewShifts) {
-    const key = dayKey(shift.shiftStart);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
 
   return (
     <div className="space-y-20">
@@ -76,6 +68,10 @@ export default async function Home() {
             </Link>
           </div>
 
+          <div className="mb-8">
+            <HomeSearch positions={positions} />
+          </div>
+
           {days.length === 0 ? (
             <div className="card text-center text-ink-500 py-12">
               Открытых смен на ближайшую неделю нет — посмотрите в календаре ниже
@@ -100,17 +96,6 @@ export default async function Home() {
             </div>
           )}
 
-          <div className="mt-8">
-            <h2 className="section-title mb-3">Календарь смен</h2>
-            <FeedCalendar
-              month={now}
-              counts={counts}
-              selected={null}
-              hrefFor={(p) =>
-                p.date ? `/feed?date=${p.date}` : p.month ? `/feed?month=${p.month}` : "/feed"
-              }
-            />
-          </div>
         </section>
       )}
 
