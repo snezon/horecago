@@ -43,7 +43,7 @@ export async function createMagicLink(
     <p><a href="${url}">${url}</a></p>
     <p>Если вы не запрашивали ссылку — просто проигнорируйте письмо.</p>
   `;
-  const delivery = await sendEmail(email, "Вход в HoReCaGo", html, `Войти: ${url}`);
+  const delivery = await sendEmail(email, "Вход в HoReCaGo", html, `Войти: ${url}`, "login");
   if (!process.env.SMTP_HOST) {
     console.log("\n=== MAGIC LINK ===");
     console.log(`To: ${email}`);

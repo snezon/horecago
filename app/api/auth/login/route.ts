@@ -39,6 +39,12 @@ export async function POST(req: NextRequest) {
   if (!delivery.ok) {
     return NextResponse.json({ error: "mail" }, { status: 502 });
   }
+  // deliveryId — неугадываемый ключ записи о доставке, по нему экран входа
+  // узнаёт, что письмо отбили. Это НЕ ссылка входа: её тут не отдаём никогда.
   // In dev (no SMTP): return URL so it shows in UI; in prod hide it.
-  return NextResponse.json({ ok: true, url: process.env.SMTP_HOST ? undefined : url });
+  return NextResponse.json({
+    ok: true,
+    url: process.env.SMTP_HOST ? undefined : url,
+    deliveryId: delivery.deliveryId,
+  });
 }

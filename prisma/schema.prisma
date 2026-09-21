@@ -324,3 +324,20 @@ model Review {
   @@unique([shiftId, authorId])
   @@index([subjectId, publishedAt])
 }
+
+model EmailDelivery {
+  id          String    @id @default(cuid())
+  // Ключ связи с отчётом о недоставке и защита от повторной записи.
+  messageId   String    @unique
+  email       String
+  kind        String
+  status      String    @default("SENT") // "SENT" | "BOUNCED"
+  failureCode String?
+  failureText String?
+  remoteMta   String?
+  bouncedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([email])
+  @@index([status])
+}
