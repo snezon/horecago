@@ -2,8 +2,9 @@ import "./globals.css";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Link from "next/link";
-import { LogOut, LayoutDashboard, Plus, ListChecks, User, Newspaper, Users } from "lucide-react";
+import { LogOut, LayoutDashboard, Plus, ListChecks, User, Newspaper, Users, Bell } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { unreadCount } from "@/lib/domain/notifications";
 
 const inter = Inter({
   subsets: ["latin", "cyrillic"],
@@ -14,6 +15,9 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "HoReCaGo — быстрый найм в отели",
   description: "Сервис найма линейного персонала в HoReCa за минуты, не недели.",
+  // Нужен, чтобы сайт можно было добавить на главный экран iPhone: без этого
+  // веб-пуши там не приходят вовсе.
+  manifest: "/manifest.json",
 };
 
 export default async function RootLayout({
@@ -22,6 +26,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const user = await getCurrentUser();
+  const unread = user ? await unreadCount(user.id) : 0;
   return (
     <html lang="ru" className={inter.variable}>
       <body>
@@ -49,6 +54,20 @@ export default async function RootLayout({
                     <span className="hidden sm:inline">Смена</span>
                   </Link>
                 </>
+              )}
+              {user && (
+                <Link
+                  href="/notifications"
+                  className="btn-ghost !py-2 !px-2 relative"
+                  title="Уведомления"
+                >
+                  <Bell className="w-4 h-4" />
+                  {unread > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-accent-500 text-white text-[11px] leading-[18px] text-center">
+                      {unread > 9 ? "9+" : unread}
+                    </span>
+                  )}
+                </Link>
               )}
               {user ? (
                 <form action="/api/auth/logout" method="post">

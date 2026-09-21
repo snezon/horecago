@@ -24,6 +24,8 @@ model User {
   sessions        Session[]
   memberships     Membership[]
   representations Representation[]
+  notifications     Notification[]
+  pushSubscriptions PushSubscription[]
 }
 
 model Org {
@@ -248,4 +250,33 @@ model ShiftFile {
   shift        Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
 
   @@index([shiftId])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  kind      String    // "HIRED" | "HIRE_RELEASED" | "SHIFT_CHANGED" | "NEW_APPLICATION" | "AUTO_HIRE_DONE"
+  title     String
+  body      String
+  url       String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  // Один браузер — одна подписка: повторное включение обновляет ключи,
+  // а не плодит записи.
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
