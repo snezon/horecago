@@ -12,11 +12,12 @@ import { deleteDocument, revokeMyRepresentation } from "./actions";
 import { saveHrOnboarding } from "@/app/onboarding/hr/actions";
 import { PasswordSection } from "@/app/_components/PasswordSection";
 import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
+import { WelcomeChecklist } from "@/app/_components/WelcomeChecklist";
 
 export default async function ProfilePage({
   searchParams,
 }: {
-  searchParams: { password?: string; photo?: string; need?: string };
+  searchParams: { password?: string; photo?: string; need?: string; welcome?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
@@ -29,6 +30,16 @@ export default async function ProfilePage({
           <h1 className="text-3xl font-bold mb-1">Профиль</h1>
           <p className="text-ink-500 text-sm">Эти данные соискатели видят в ваших сменах</p>
         </div>
+
+        {searchParams.welcome === "1" && (
+          <WelcomeChecklist
+            hasPassword={Boolean(user.passwordHash)}
+            needsPhoto={false}
+            hasPhoto
+            nextHref="/hr"
+            nextLabel="В кабинет"
+          />
+        )}
 
         <form action={saveHrOnboarding} className="card space-y-4">
           <h2 className="section-title mb-1">Данные работодателя</h2>
@@ -91,6 +102,16 @@ export default async function ProfilePage({
         <h1 className="text-3xl font-bold mb-1">Мой профиль</h1>
         <p className="text-ink-500 text-sm">Эти данные увидит работодатель в вашем отклике</p>
       </div>
+
+      {searchParams.welcome === "1" && (
+        <WelcomeChecklist
+          hasPassword={Boolean(user.passwordHash)}
+          needsPhoto
+          hasPhoto={Boolean(user.workerProfile?.photoUrl)}
+          nextHref="/feed"
+          nextLabel="К сменам"
+        />
+      )}
 
       <section className="card">
         <h2 className="section-title mb-5">Фото</h2>

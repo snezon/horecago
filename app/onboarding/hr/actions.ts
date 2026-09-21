@@ -27,5 +27,7 @@ export async function saveHrOnboarding(formData: FormData) {
   });
   await upsertClientOrgForUser(user.id, hotelName);
 
-  redirect(firstTime ? "/hr" : "/profile");
+  // Первый раз ведём в профиль, а не на дашборд: там человек сразу задаёт
+  // пароль и перестаёт зависеть от писем — а корпоративная почта их режет.
+  redirect(firstTime ? "/profile?welcome=1" : "/profile");
 }
