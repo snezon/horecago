@@ -219,7 +219,7 @@ Caddy сам выпускает и продлевает Let's Encrypt серти
 
 ```bash
 # Раскатать код
-rsync -az \
+rsync -az --delete \
   --exclude node_modules --exclude .next \
   --exclude prisma/dev.db --exclude prisma/dev.db-journal \
   --exclude uploads --exclude .env \
@@ -228,6 +228,15 @@ rsync -az \
 # Применить
 ssh root@5.42.117.211 'cd /root/horecago && npm ci && npx prisma migrate deploy && npm run build && systemctl restart horecago'
 ```
+
+**`--delete` обязателен.** Без него удалённые в репозитории файлы остаются на
+проде: однажды осиротевший компонент тянул уже не существующую функцию, сборка
+падала на проверке типов уже ПОСЛЕ «Compiled successfully», и прод лежал с 502.
+По той же причине вывод сборки надо смотреть целиком, а не первой строкой.
+
+**Часовой пояс службы — `Europe/Moscow`** (`Environment=TZ=Europe/Moscow` в
+systemd-юните). Сервер живёт по UTC, и без этого «Сегодня» на сайте
+заканчивалось в 03:00 МСК: ночная смена попадала во вчерашний день.
 
 Автоматики (CI/CD) пока нет — для MVP ручной rsync устраивает.
 
