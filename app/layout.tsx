@@ -14,6 +14,9 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "HoReCaGo — быстрый найм в отели",
   description: "Сервис найма линейного персонала в HoReCa за минуты, не недели.",
+  // Нужен, чтобы сайт можно было добавить на главный экран iPhone: без этого
+  // веб-пуши там не приходят вовсе.
+  manifest: "/manifest.json",
 };
 
 export default async function RootLayout({
