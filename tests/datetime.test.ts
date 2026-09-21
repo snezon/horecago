@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseLocalDateInput } from "@/lib/datetime";
+import { parseLocalDateInput, shiftLabel } from "@/lib/datetime";
 
 describe("parseLocalDateInput", () => {
   it("разбирает 'ГГГГ-ММ-ДД' как локальную полночь — год/месяц/день совпадают при чтении локальными методами", () => {
@@ -28,5 +28,32 @@ describe("parseLocalDateInput", () => {
 
   it("несуществующая календарная дата — null", () => {
     expect(parseLocalDateInput("2026-02-30")).toBeNull();
+  });
+});
+
+describe("shiftLabel", () => {
+  const at = (y: number, m: number, d: number, h: number, min = 0) =>
+    new Date(y, m - 1, d, h, min);
+
+  it("смену внутри одних суток пишет одной датой", () => {
+    expect(shiftLabel(at(2026, 9, 23, 9), at(2026, 9, 23, 21))).toBe(
+      "Ср, 23 сен, 09:00–21:00",
+    );
+  });
+
+  it("смену через полночь показывает с датой окончания", () => {
+    // Без даты конца смена 23 сен 09:00 → 24 сен 21:00 читалась как
+    // «09:00–21:00», и ни заказчик, ни соискатель не видели её настоящей
+    // длины в 36 часов.
+    const label = shiftLabel(at(2026, 9, 23, 9), at(2026, 9, 24, 21));
+    expect(label).toContain("23 сен");
+    expect(label).toContain("24 сен");
+    expect(label).toContain("09:00");
+    expect(label).toContain("21:00");
+  });
+
+  it("ночную смену до утра тоже разводит по датам", () => {
+    const label = shiftLabel(at(2026, 9, 23, 22), at(2026, 9, 24, 8));
+    expect(label).toContain("24 сен");
   });
 });

@@ -1,5 +1,6 @@
 import { isMedBookExpired } from "@/lib/domain/med-book";
 import { sanitizeMetroInput, stationKey } from "@/lib/domain/metro-input";
+import { formatRub } from "@/lib/datetime";
 
 export type CriterionKey =
   | "city"
@@ -32,6 +33,46 @@ export interface WorkerMatchProfile {
   medBookExpiresAt: Date | null;
   hasWorkPermit: boolean;
   minPayment: number | null;
+}
+
+/**
+ * Причины, по которым кандидат не подошёл, человеческими словами.
+ *
+ * Голая подпись условия («не хватает: ставка») читалась наоборот: заказчик
+ * понимал её как «кандидат не указал ставку», хотя смысл в том, что нижняя
+ * граница кандидата выше оплаты смены.
+ */
+export function describeFailures(
+  failed: CriterionKey[],
+  worker: WorkerMatchProfile,
+): string[] {
+  const texts: string[] = [];
+  for (const key of failed) {
+    switch (key) {
+      case "city":
+        texts.push("другой город");
+        break;
+      case "metro":
+        texts.push("другие станции метро");
+        break;
+      case "medBook":
+        texts.push("нет действующей медкнижки");
+        break;
+      case "workPermit":
+        texts.push("нет разрешения на работу");
+        break;
+      case "payment":
+        // Условие оплаты проверяется всегда, но объяснять нечего, когда
+        // нижней границы у человека нет вовсе.
+        if (worker.minPayment != null) {
+          texts.push(
+            `ожидает от ${formatRub(worker.minPayment)} ₽ — больше оплаты смены`,
+          );
+        }
+        break;
+    }
+  }
+  return texts;
 }
 
 export interface MatchResult {

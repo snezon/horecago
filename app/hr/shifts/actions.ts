@@ -84,11 +84,13 @@ export async function updateShift(formData: FormData) {
   const shiftEnd = parseLocalDate(formData.get("shiftEnd"));
 
   const requirements = await parseRequirements(formData);
-  // Срок решения пересчитываем от публикации смены, а не от правки: иначе
-  // заказчик, поправивший опечатку, каждый раз отодвигал бы авто-найм.
+  // Отсчёт идёт от публикации смены, а не от правки: иначе заказчик,
+  // поправивший опечатку, каждый раз отодвигал бы авто-найм. Но окно, которое
+  // он только что выбрал, учитывается — раньше однажды вычисленный срок
+  // замерзал навсегда, и выбор «через 12 часов» ничего не менял: окно в базу
+  // ложилось, а момент решения оставался прежним.
   const autoHireDecideAt = requirements.autoHire
-    ? v.autoHireDecideAt ??
-      computeDecideAt(v.createdAt, requirements.autoHireWindowMin, shiftStart)
+    ? computeDecideAt(v.createdAt, requirements.autoHireWindowMin, shiftStart)
     : null;
 
   await prisma.shift.update({

@@ -31,9 +31,27 @@ export function timeRange(start: Date, end: Date): string {
   return `${pad(start.getHours())}:${pad(start.getMinutes())}–${pad(end.getHours())}:${pad(end.getMinutes())}`;
 }
 
-/** "Завтра, 8:00–16:00" */
+function sameDay(a: Date, b: Date): boolean {
+  return startOfDay(a).getTime() === startOfDay(b).getTime();
+}
+
+/** "8:00" */
+function timeOf(d: Date): string {
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * "Завтра, 8:00–16:00", а для смены через полночь — с датой окончания:
+ * "Ср, 23 сен, 09:00 → Чт, 24 сен, 21:00".
+ *
+ * Без второй даты смена длиной 36 часов выглядела как обычная дневная, и
+ * настоящую длину не видел ни заказчик, ни соискатель.
+ */
 export function shiftLabel(start: Date, end: Date): string {
-  return `${relativeDate(start)}, ${timeRange(start, end)}`;
+  if (sameDay(start, end)) {
+    return `${relativeDate(start)}, ${timeRange(start, end)}`;
+  }
+  return `${relativeDate(start)}, ${timeOf(start)} → ${relativeDate(end)}, ${timeOf(end)}`;
 }
 
 /** Для <input type="datetime-local"> — возвращает "YYYY-MM-DDTHH:mm" */
