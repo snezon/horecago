@@ -9,6 +9,10 @@ import { AccessBadges } from "@/app/_components/AccessBadges";
 import { locationLine } from "@/lib/domain/location";
 import { inviteWorker } from "./actions";
 import { shiftLabel, formatRub } from "@/lib/datetime";
+import { reputationFor } from "@/lib/domain/reputation";
+import { visibleReviewsFor } from "@/lib/domain/reviews";
+import { ReputationCard } from "@/app/_components/ReputationCard";
+import { ReviewList } from "@/app/_components/ReviewList";
 import { representingAgencies } from "@/lib/domain/representation";
 import { canViewWorkerDocuments } from "@/lib/domain/documents";
 import { agencyLabel, representedNotice } from "@/lib/agency-label";
@@ -63,6 +67,10 @@ export default async function WorkerPage({
   const availableShifts = myShifts.filter((s) => !existingShiftIds.has(s.id));
 
   const skills = worker.workerProfile.skills.map((s) => s.position.name);
+  const [reputation, reviews] = await Promise.all([
+    reputationFor(worker.id),
+    visibleReviewsFor(worker.id),
+  ]);
   const agencies = (await representingAgencies([worker.id])).get(worker.id) ?? [];
   const canSeeDocuments = await canViewWorkerDocuments(user.id, worker.id);
 
@@ -134,6 +142,16 @@ export default async function WorkerPage({
             <p className="text-sm text-ink-700 leading-relaxed">{worker.workerProfile.about}</p>
           </div>
         )}
+
+        <div className="mb-5">
+          <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">Репутация</div>
+          <ReputationCard reputation={reputation} showNoShows />
+        </div>
+
+        <div className="mb-5">
+          <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">Отзывы</div>
+          <ReviewList reviews={reviews} />
+        </div>
 
         <div className="border-t border-ink-200/70 pt-4">
           <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">Контакты</div>
