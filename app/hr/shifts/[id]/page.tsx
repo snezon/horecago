@@ -9,6 +9,8 @@ import { AccessBadges } from "@/app/_components/AccessBadges";
 import { WorkerCommitments } from "@/app/_components/WorkerCommitments";
 import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 import { commitmentsFor } from "@/lib/domain/commitments";
+import { canSeeWorkerContacts } from "@/lib/domain/contacts-access";
+import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { locationLine } from "@/lib/domain/location";
 import { updateShift, hireApplicant, rejectApplicant, releaseApplicant } from "../actions";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
@@ -163,6 +165,8 @@ export default async function HRShiftPage({
     new Date(),
     shift.id,
   );
+
+  const showContacts = await canSeeWorkerContacts(user.id);
 
   const pending = shift.applications.filter((a) => a.status === "PENDING");
   const hired = shift.applications.filter((a) => a.status === "HIRED");
@@ -341,16 +345,20 @@ export default async function HRShiftPage({
                           <AccessBadges profile={a.worker.workerProfile} className="mt-1" />
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-3 text-sm">
-                        {a.worker.phone && (
-                          <a href={`tel:${a.worker.phone}`} className="inline-flex items-center gap-1.5 text-ink-700 hover:text-ink-900">
-                            <Phone className="w-4 h-4 text-ink-400" /> {a.worker.phone}
+                      {showContacts ? (
+                        <div className="flex flex-wrap gap-3 text-sm">
+                          {a.worker.phone && (
+                            <a href={`tel:${a.worker.phone}`} className="inline-flex items-center gap-1.5 text-ink-700 hover:text-ink-900">
+                              <Phone className="w-4 h-4 text-ink-400" /> {a.worker.phone}
+                            </a>
+                          )}
+                          <a href={`mailto:${a.worker.email}`} className="inline-flex items-center gap-1.5 text-ink-700 hover:text-ink-900">
+                            <Mail className="w-4 h-4 text-ink-400" /> {a.worker.email}
                           </a>
-                        )}
-                        <a href={`mailto:${a.worker.email}`} className="inline-flex items-center gap-1.5 text-ink-700 hover:text-ink-900">
-                          <Mail className="w-4 h-4 text-ink-400" /> {a.worker.email}
-                        </a>
-                      </div>
+                        </div>
+                      ) : (
+                        <ContactsLocked />
+                      )}
                     </div>
                     <div className="flex gap-2 shrink-0">
                       <form action={hireApplicant}>
@@ -415,7 +423,9 @@ export default async function HRShiftPage({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="font-medium text-sm truncate">{a.worker.name}</div>
-                      <div className="text-xs text-ink-500">{a.worker.phone}</div>
+                      <div className="text-xs text-ink-500">
+                        {showContacts ? a.worker.phone : "контакты скрыты"}
+                      </div>
                     </div>
                     {shiftIsOver ? (
                       a.outcome === null ? (
