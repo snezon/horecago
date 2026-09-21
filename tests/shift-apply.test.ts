@@ -22,10 +22,12 @@ vi.mock("@/lib/email", () => ({
 
 const { applyToShift } = await import("@/app/shift/[id]/actions");
 
-async function scene(startsIn = 86_400_000) {
+async function scene(startsIn = 86_400_000, photoUrl: string | null = "/uploads/photo.jpg") {
   const hr = await prisma.user.create({ data: { email: "hr@example.com", role: "HR" } });
   const worker = await prisma.user.create({ data: { email: "w@example.com", role: "WORKER" } });
-  await prisma.workerProfile.create({ data: { userId: worker.id, about: "Опыт есть" } });
+  await prisma.workerProfile.create({
+    data: { userId: worker.id, about: "Опыт есть", photoUrl },
+  });
   cookieStore.set("horeca_session", "сессия");
   await prisma.session.create({
     data: { userId: worker.id, token: "сессия", expiresAt: new Date(Date.now() + 86_400_000) },
@@ -73,6 +75,17 @@ describe("applyToShift", () => {
 
     expect(await prisma.workerSkill.count({ where: { workerId: worker.id } })).toBe(1);
     expect(await prisma.application.count()).toBe(1);
+  });
+
+  it("без фото откликнуться нельзя", async () => {
+    // Заказчик нанимает человека, а не строку: по безликим откликам он
+    // просто не выбирает.
+    const { shift } = await scene(86_400_000, null);
+
+    await expect(applyToShift(form(shift.id))).rejects.toThrow(
+      "REDIRECT:/profile?need=photo",
+    );
+    expect(await prisma.application.count()).toBe(0);
   });
 
   it("на сгоревшую смену откликнуться нельзя", async () => {
