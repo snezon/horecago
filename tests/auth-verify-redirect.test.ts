@@ -100,6 +100,36 @@ describe("переход по ссылке из письма", () => {
     expect(location).toBe(`${APP_URL}/agency`);
   });
 
+  it("пустой аккаунт перенимает роль из ссылки: работник → заказчик", async () => {
+    // Аккаунт заведён давно ссылкой без роли и с тех пор не использовался.
+    // Человек регистрируется как отель — выбор на экране входа единственный
+    // сигнал о том, кто он, и роль должна смениться, а не игнорироваться.
+    const user = await prisma.user.create({
+      data: { email: "blank@example.com", role: "WORKER" },
+    });
+
+    const location = await verify(await linkFor(user.email, "CLIENT"));
+
+    expect(location).toBe(`${APP_URL}/onboarding/hr`);
+    const after = await prisma.user.findUnique({ where: { id: user.id } });
+    expect(after!.role).toBe("HR");
+  });
+
+  it("заполненный профиль соискателя роль из ссылки не перебивает", async () => {
+    const user = await prisma.user.create({
+      data: { email: "filled-worker@example.com", role: "WORKER" },
+    });
+    await prisma.workerProfile.create({
+      data: { userId: user.id, about: "Официант, 3 года" },
+    });
+
+    const location = await verify(await linkFor(user.email, "CLIENT"));
+
+    expect(location).toBe(`${APP_URL}/feed`);
+    const after = await prisma.user.findUnique({ where: { id: user.id } });
+    expect(after!.role).toBe("WORKER");
+  });
+
   it("просроченная или отсутствующая ссылка — на страницу входа боевого домена", async () => {
     expect(await verify(null)).toBe(`${APP_URL}/login`);
     expect(await verify("нет-такого-токена")).toBe(`${APP_URL}/login?error=expired`);

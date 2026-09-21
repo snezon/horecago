@@ -1,16 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { consumeMagicLink, createSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { resolveSignupTarget } from "@/lib/domain/signup";
+import {
+  resolveSignupTarget,
+  resolveRoleChange,
+  isBlankAccount,
+  userRoleFor,
+} from "@/lib/domain/signup";
 import { acceptPendingInvites } from "@/lib/domain/representation";
 import { appUrl } from "@/lib/app-url";
-
-/** Роль ссылки → роль пользователя. "HR" остаётся до переезда экранов в фазе 1. */
-function userRoleFor(linkRole: string | null): string {
-  if (linkRole === "AGENCY") return "AGENCY";
-  if (linkRole === "CLIENT" || linkRole === "HR") return "HR";
-  return "WORKER";
-}
 
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get("token");
@@ -22,17 +20,46 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(appUrl(`/login?error=${error}`));
   }
 
+  const include = {
+    hrProfile: true,
+    workerProfile: true,
+    _count: { select: { memberships: true, representations: true } },
+  } as const;
+
   let user = await prisma.user.findUnique({
     where: { email: link.email },
-    include: { hrProfile: true, workerProfile: true },
+    include,
   });
 
   const isNewUser = !user;
+  let roleJustSet = isNewUser;
   if (!user) {
     user = await prisma.user.create({
       data: { email: link.email, role: userRoleFor(link.role) },
-      include: { hrProfile: true, workerProfile: true },
+      include,
     });
+  } else {
+    // Роль раньше бралась из ссылки только при создании пользователя, и
+    // человек, заведённый когда-то пустой ссылкой, навсегда оставался
+    // работником: зарегистрировавшись отелем, он попадал в кабинет соискателя.
+    const nextRole = resolveRoleChange(
+      user.role,
+      link.role,
+      isBlankAccount({
+        hasHrProfile: Boolean(user.hrProfile),
+        hasWorkerProfile: Boolean(user.workerProfile),
+        membershipCount: user._count.memberships,
+        representationCount: user._count.representations,
+      }),
+    );
+    if (nextRole) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { role: nextRole },
+        include,
+      });
+      roleJustSet = true;
+    }
   }
 
   await createSession(user.id);
@@ -44,7 +71,7 @@ export async function GET(req: NextRequest) {
 
   const target = resolveSignupTarget(
     { role: link.role, agencyId: link.agencyId },
-    isNewUser,
+    roleJustSet,
   );
   if (target !== "/") {
     return NextResponse.redirect(appUrl(target));
