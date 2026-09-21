@@ -34,6 +34,14 @@ export async function applyToShift(formData: FormData) {
   // подходящий отклик занимает свободное место сразу.
   await autoHireOnApplication(application.id);
 
+  // Отклик сам говорит, на какой позиции человек готов работать — спрашивать
+  // это отдельным списком при отклике на конкретную смену незачем.
+  await prisma.workerSkill.upsert({
+    where: { workerId_positionId: { workerId: user.id, positionId: shift.positionId } },
+    update: {},
+    create: { workerId: user.id, positionId: shift.positionId },
+  });
+
   // Письмо после найма, а не до: иначе заказчика звали бы «посмотреть отклик»
   // на человека, которого автоматика уже взяла.
   if (!existing) await notifyNewApplication(application.id);

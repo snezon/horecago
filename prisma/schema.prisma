@@ -69,6 +69,9 @@ model HRProfile {
   userId    String  @id
   hotelName String
   address   String
+  // Город заказчика: новая смена берёт его отсюда, чтобы не спрашивать одно
+  // и то же в каждой форме.
+  city      String?
   user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -83,6 +86,9 @@ model WorkerProfile {
   // Допуск со слов работника: площадка его не проверяет, скан — отдельно в Document
   hasMedBook       Boolean  @default(false)
   medBookExpiresAt DateTime?
+  // Гражданство РФ: null — не указано. Гражданину разрешение на работу не
+  // нужно вовсе, поэтому условие смены его не отсеивает.
+  isRussianCitizen Boolean?
   hasWorkPermit    Boolean  @default(false) // разрешение на работу в РФ (для не граждан)
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   skills           WorkerSkill[]

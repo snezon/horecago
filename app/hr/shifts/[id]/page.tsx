@@ -284,7 +284,7 @@ export default async function HRShiftPage({
               <input name="address" defaultValue={shift.address} className="input" />
             </div>
             <ShiftPerksFields values={shift} kind={shift.kind} />
-            <ShiftRequirementsFields values={shift} />
+            <ShiftRequirementsFields values={shift} employerCity={user.hrProfile?.city ?? ""} />
             <button className="btn-secondary">Сохранить</button>
           </form>
         </details>

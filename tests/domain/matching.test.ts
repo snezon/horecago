@@ -17,6 +17,7 @@ const worker = {
   metro: "Пушкинская, Курская",
   hasMedBook: true,
   medBookExpiresAt: new Date(2027, 0, 1),
+  isRussianCitizen: null,
   hasWorkPermit: false,
   minPayment: 3500,
 };
@@ -64,6 +65,21 @@ describe("matchShift", () => {
   it("медкнижка без срока годится, если заказчик просто требует её наличие", () => {
     const m = matchShift(shift, { ...worker, medBookExpiresAt: null });
     expect(m.fits).toBe(true);
+  });
+
+  it("гражданину РФ разрешение на работу не нужно", () => {
+    // Условие «нужно разрешение» молча выбрасывало граждан, хотя разрешение
+    // им не требуется вовсе.
+    const strict = { ...shift, requireWorkPermit: true };
+    const citizen = { ...worker, isRussianCitizen: true, hasWorkPermit: false };
+    expect(matchShift(strict, citizen).fits).toBe(true);
+    expect(matchShift(strict, citizen).matched).toContain("workPermit");
+  });
+
+  it("не гражданину без разрешения условие не выполнено", () => {
+    const strict = { ...shift, requireWorkPermit: true };
+    const foreigner = { ...worker, isRussianCitizen: false, hasWorkPermit: false };
+    expect(matchShift(strict, foreigner).failed).toContain("workPermit");
   });
 
   it("разрешение на работу проверяется, только когда его требуют", () => {

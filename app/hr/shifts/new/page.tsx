@@ -74,7 +74,7 @@ export default async function NewShiftPage({
 
         <ShiftPerksFields values={defaults ?? {}} kind={defaults?.kind} />
 
-        <ShiftRequirementsFields values={defaults ?? {}} />
+        <ShiftRequirementsFields values={defaults ?? {}} employerCity={user.hrProfile.city ?? ""} />
 
         <button className="btn-primary w-full !py-3">Опубликовать</button>
       </form>

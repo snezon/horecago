@@ -1,4 +1,4 @@
-import { LocationFields } from "./LocationFields";
+import { MetroPicker } from "./MetroPicker";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { AUTO_HIRE_WINDOWS } from "@/lib/domain/auto-hire";
 
@@ -22,18 +22,50 @@ interface Values {
  * автоматически» без условий бессмысленна, а условия без неё всё равно
  * нужны заказчику, чтобы видеть, кто из откликнувшихся подходит.
  */
-export function ShiftRequirementsFields({ values = {} }: { values?: Values }) {
+export function ShiftRequirementsFields({
+  values = {},
+  employerCity = "",
+}: {
+  values?: Values;
+  /** Город берётся из профиля заказчика: спрашивать его в каждой смене незачем. */
+  employerCity?: string;
+}) {
+  const city = (values.city ?? "").trim() || employerCity.trim();
+  const hasMetro = METRO_CITIES.some(
+    (c) => c.toLowerCase() === city.toLowerCase(),
+  );
+
   return (
     <div className="rounded-xl border border-ink-200 p-4 space-y-4">
       <div className="text-sm font-semibold text-ink-900">Кого ищем</div>
 
-      <LocationFields
-        defaultCity={values.city ?? ""}
-        defaultMetro={values.metro ?? ""}
-        metroCities={METRO_CITIES}
-        metroLabel="Станции метро рядом со сменой"
-        metroHint="Подойдут соискатели, у которых в профиле есть хотя бы одна из этих станций"
-      />
+      <input type="hidden" name="city" value={city} />
+      {city ? (
+        <p className="text-sm text-ink-600">
+          Город: <b className="text-ink-900">{city}</b>{" "}
+          <span className="text-ink-400">— из вашего профиля</span>
+        </p>
+      ) : (
+        <p className="text-sm text-ink-500">
+          Город не указан в профиле — подбор по городу работать не будет.
+        </p>
+      )}
+
+      {hasMetro ? (
+        <div>
+          <label className="label">Станции метро рядом со сменой</label>
+          <MetroPicker
+            name="metro"
+            defaultValue={values.metro ?? ""}
+            city={city}
+            hint="Подойдут соискатели, у которых в профиле есть хотя бы одна из этих станций"
+          />
+        </div>
+      ) : (
+        // В городе без метро поле бессмысленно, но прежний выбор сохраняем:
+        // город могли указать по ошибке и потом поправить.
+        <input type="hidden" name="metro" value={values.metro ?? ""} />
+      )}
 
       <label className="flex items-start gap-2.5 text-sm text-ink-700">
         <input

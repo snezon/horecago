@@ -32,14 +32,22 @@ export async function saveWorkerOnboarding(formData: FormData) {
     Boolean(formData.get("hasMedBook")),
     String(formData.get("medBookExpiresAt") ?? ""),
   );
-  const hasWorkPermit = Boolean(formData.get("hasWorkPermit"));
+  // Три состояния, а не галочка: «не указано» — честный ответ, пока человек
+  // не выбрал, и заказчик видит именно его, а не молчаливое «не гражданин».
+  const citizenshipRaw = String(formData.get("citizenship") ?? "");
+  const isRussianCitizen =
+    citizenshipRaw === "RU" ? true : citizenshipRaw === "OTHER" ? false : null;
+  // Гражданину разрешение не нужно — не храним лишнего.
+  const hasWorkPermit = isRussianCitizen === true
+    ? false
+    : Boolean(formData.get("hasWorkPermit"));
   const skills = formData.getAll("skills").map((v) => Number(v)).filter(Boolean);
 
   await prisma.user.update({ where: { id: user.id }, data: { name, phone } });
   await prisma.workerProfile.upsert({
     where: { userId: user.id },
-    update: { city, metro, about, minPayment, hasMedBook, medBookExpiresAt, hasWorkPermit },
-    create: { userId: user.id, city, metro, about, minPayment, hasMedBook, medBookExpiresAt, hasWorkPermit },
+    update: { city, metro, about, minPayment, hasMedBook, medBookExpiresAt, isRussianCitizen, hasWorkPermit },
+    create: { userId: user.id, city, metro, about, minPayment, hasMedBook, medBookExpiresAt, isRussianCitizen, hasWorkPermit },
   });
   await reindexWorker(user.id, city, metro);
   await prisma.workerSkill.deleteMany({ where: { workerId: user.id } });
