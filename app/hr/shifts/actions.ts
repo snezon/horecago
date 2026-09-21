@@ -57,6 +57,9 @@ async function parseRequirements(formData: FormData) {
     metro,
     requireMedBook: Boolean(formData.get("requireMedBook")),
     requireWorkPermit: Boolean(formData.get("requireWorkPermit")),
+    paysTravel: Boolean(formData.get("paysTravel")),
+    providesMeal: Boolean(formData.get("providesMeal")),
+    providesLodging: Boolean(formData.get("providesLodging")),
     autoHire: Boolean(formData.get("autoHire")),
     autoHireWindowMin: Number.isFinite(rawWindow) && rawWindow > 0
       ? rawWindow

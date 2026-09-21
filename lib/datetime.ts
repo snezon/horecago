@@ -64,6 +64,11 @@ export function toLocalInput(d: Date): string {
   return `${y}-${m}-${day}T${h}:${min}`;
 }
 
+/** Время для input[type="time"] — "09:00" по местным часам */
+export function toTimeInput(d: Date): string {
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** Дата для input[type="date"] — "2027-03-12" по местному календарю */
 export function toDateInput(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

@@ -4,8 +4,9 @@ import { ArrowLeft } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createShift } from "../actions";
-import { toLocalInput } from "@/lib/datetime";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
+import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
+import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 
 export default async function NewShiftPage() {
   const user = await getCurrentUser();
@@ -14,12 +15,6 @@ export default async function NewShiftPage() {
   if (!user.hrProfile) redirect("/onboarding/hr");
 
   const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
-
-  const start = new Date();
-  start.setDate(start.getDate() + 1);
-  start.setHours(9, 0, 0, 0);
-  const end = new Date(start);
-  end.setHours(17, 0, 0, 0);
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -56,16 +51,7 @@ export default async function NewShiftPage() {
           <textarea name="description" className="input min-h-[120px]" required placeholder="Что делать, требования к опыту, что предлагаете..." />
         </div>
 
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div>
-            <label className="label">Начало смены</label>
-            <input name="shiftStart" type="datetime-local" className="input" required defaultValue={toLocalInput(start)} />
-          </div>
-          <div>
-            <label className="label">Конец смены</label>
-            <input name="shiftEnd" type="datetime-local" className="input" required defaultValue={toLocalInput(end)} />
-          </div>
-        </div>
+        <ShiftWhenFields />
 
         <div className="grid sm:grid-cols-[1fr,160px] gap-4">
           <div>
@@ -82,6 +68,8 @@ export default async function NewShiftPage() {
           <label className="label">Адрес</label>
           <input name="address" className="input" required defaultValue={user.hrProfile.address} />
         </div>
+
+        <ShiftPerksFields />
 
         <ShiftRequirementsFields />
 
