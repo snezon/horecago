@@ -622,7 +622,20 @@ self.addEventListener("notificationclick", (event) => {
 }
 ```
 
-Иконки `public/icon-192.png` и `public/icon-512.png` — квадрат с буквой «H» на тёмном фоне, как в шапке. Сгенерировать любым способом и положить рядом.
+Иконки `public/icon-192.png` и `public/icon-512.png` — квадрат с буквой «H» на тёмном фоне, как в шапке. Без них установка на главный экран iPhone не предложится. Рисуем headless-браузером, он на машине уже есть:
+
+```bash
+cat > /tmp/icon.html <<'HTML'
+<html><body style="margin:0">
+<div style="width:512px;height:512px;background:#111;color:#fbbf24;
+     font:bold 300px/512px -apple-system,sans-serif;text-align:center">H</div>
+</body></html>
+HTML
+
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+"$CHROME" --headless --disable-gpu --screenshot=public/icon-512.png   --window-size=512,512 --default-background-color=00000000 /tmp/icon.html
+sips -z 192 192 public/icon-512.png --out public/icon-192.png
+```
 
 - [ ] **Step 3: Написать ручки подписки**
 
