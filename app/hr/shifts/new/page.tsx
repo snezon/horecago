@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { createShift } from "../actions";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
 import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
+import { ShiftBasicsFields } from "@/app/_components/ShiftBasicsFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 
 export default async function NewShiftPage() {
@@ -26,30 +27,7 @@ export default async function NewShiftPage() {
         <p className="text-ink-500 text-sm">Опубликуйте — и сразу начнёте получать заявки</p>
       </div>
       <form action={createShift} className="card space-y-5">
-        <div className="grid sm:grid-cols-[1fr,140px] gap-4">
-          <div>
-            <label className="label">Должность</label>
-            <select name="positionId" className="input" required>
-              {positions.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">Сколько нужно</label>
-            <input name="headcount" type="number" min={1} defaultValue={1} className="input" required />
-          </div>
-        </div>
-
-        <div>
-          <label className="label">Заголовок</label>
-          <input name="title" className="input" required placeholder="Горничная, утренняя смена" />
-        </div>
-
-        <div>
-          <label className="label">Описание</label>
-          <textarea name="description" className="input min-h-[120px]" required placeholder="Что делать, требования к опыту, что предлагаете..." />
-        </div>
+        <ShiftBasicsFields positions={positions} />
 
         <ShiftWhenFields />
 
