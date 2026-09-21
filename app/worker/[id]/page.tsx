@@ -13,6 +13,8 @@ import { reputationFor } from "@/lib/domain/reputation";
 import { visibleReviewsFor } from "@/lib/domain/reviews";
 import { ReputationCard } from "@/app/_components/ReputationCard";
 import { ReviewList } from "@/app/_components/ReviewList";
+import { WorkerCommitments } from "@/app/_components/WorkerCommitments";
+import { commitmentsFor } from "@/lib/domain/commitments";
 import { representingAgencies } from "@/lib/domain/representation";
 import { canViewWorkerDocuments } from "@/lib/domain/documents";
 import { agencyLabel, representedNotice } from "@/lib/agency-label";
@@ -67,9 +69,10 @@ export default async function WorkerPage({
   const availableShifts = myShifts.filter((s) => !existingShiftIds.has(s.id));
 
   const skills = worker.workerProfile.skills.map((s) => s.position.name);
-  const [reputation, reviews] = await Promise.all([
+  const [reputation, reviews, commitments] = await Promise.all([
     reputationFor(worker.id),
     visibleReviewsFor(worker.id),
+    commitmentsFor([worker.id]),
   ]);
   const agencies = (await representingAgencies([worker.id])).get(worker.id) ?? [];
   const canSeeDocuments = await canViewWorkerDocuments(user.id, worker.id);
@@ -140,6 +143,13 @@ export default async function WorkerPage({
           <div className="mb-5">
             <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">О себе</div>
             <p className="text-sm text-ink-700 leading-relaxed">{worker.workerProfile.about}</p>
+          </div>
+        )}
+
+        {(commitments.get(worker.id) ?? []).length > 0 && (
+          <div className="mb-5">
+            <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">Занятость</div>
+            <WorkerCommitments commitments={commitments.get(worker.id) ?? []} />
           </div>
         )}
 
