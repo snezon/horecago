@@ -17,6 +17,14 @@ model User {
   consentedAt      DateTime?
   consentVersion   String?
 
+  // Пароль — дополнение к магической ссылке, а не замена: ссылка остаётся
+  // способом восстановления, поэтому отдельного сброса не нужно.
+  passwordHash   String?
+  // Счётчик перебора живёт здесь же: считать его надо на адрес, а адрес и
+  // есть пользователь.
+  failedLogins   Int       @default(0)
+  lockedUntil    DateTime?
+
   hrProfile       HRProfile?
   workerProfile   WorkerProfile?
   shifts          Shift[]
