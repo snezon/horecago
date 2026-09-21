@@ -2,18 +2,12 @@ import Link from "next/link";
 import { MapPin, Wallet, Building2, Calendar, Users } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { shiftLabel, formatRub } from "@/lib/datetime";
+import { plural, seatsLabelForWorker } from "@/lib/domain/seats";
 
 export const dynamic = "force-dynamic";
 
 const SHIFTS_LIMIT = 200;
 
-function plural(n: number, one: string, few: string, many: string) {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-  return many;
-}
 
 
 export default async function FeedPage({ searchParams }: { searchParams: { position?: string } }) {
@@ -60,14 +54,13 @@ export default async function FeedPage({ searchParams }: { searchParams: { posit
       ) : (
         <ul className="grid sm:grid-cols-2 gap-4">
           {shifts.map((s) => {
-            const slotsLeft = s.headcount - s.hiredCount;
             return (
               <li key={s.id}>
                 <Link href={`/shift/${s.id}`} className="card-interactive block h-full cursor-pointer">
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <span className="badge-neutral">{s.position.name}</span>
                     <span className="badge-warning">
-                      <Users className="w-3 h-3" /> {slotsLeft} {plural(slotsLeft, "место", "места", "мест")}
+                      <Users className="w-3 h-3" /> {seatsLabelForWorker(s.headcount, s.hiredCount)}
                     </span>
                   </div>
                   <h3 className="font-semibold text-lg text-ink-900 leading-snug mb-3">{s.title}</h3>

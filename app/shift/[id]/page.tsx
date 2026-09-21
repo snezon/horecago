@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { applyToShift } from "./actions";
 import { shiftLabel, formatRub } from "@/lib/datetime";
+import { seatsLabelForWorker } from "@/lib/domain/seats";
 
 
 /** Условия смены человеческой строкой — работник должен понимать, за что борется. */
@@ -39,7 +40,6 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
       })
     : null;
 
-  const slotsLeft = shift.headcount - shift.hiredCount;
   const isClosed = shift.status === "CLOSED";
 
   return (
@@ -57,7 +57,7 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
             ) : (
               <span className="badge-warning">
                 <Users className="w-3 h-3" />
-                {slotsLeft} {slotsLeft === 1 ? "место" : "мест"}
+                {seatsLabelForWorker(shift.headcount, shift.hiredCount)}
               </span>
             )}
           </div>
