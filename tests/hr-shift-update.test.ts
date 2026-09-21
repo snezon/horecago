@@ -63,8 +63,10 @@ function formFor(shiftId: string, windowMin: number) {
   fd.set("payment", "4500");
   fd.set("address", "Клин, отель");
   fd.set("headcount", "2");
-  fd.set("shiftStart", "2026-09-23T12:00");
-  fd.set("shiftEnd", "2026-09-23T21:00");
+  fd.set("kind", "HOURLY");
+  fd.set("date", "2026-09-23");
+  fd.set("startTime", "12:00");
+  fd.set("endTime", "21:00");
   fd.set("autoHire", "on");
   fd.set("autoHireWindowMin", String(windowMin));
   return fd;
