@@ -1,20 +1,36 @@
 import Link from "next/link";
 import {
   ArrowRight, Building2, UserRound, Clock, ShieldCheck, Sparkles,
-  MapPin, Wallet, Calendar, Users,
 } from "lucide-react";
 import { prisma } from "@/lib/db";
-import { shiftLabel, formatRub } from "@/lib/datetime";
+import { groupShiftsByDay, dayKey } from "@/lib/domain/feed-days";
+import { ShiftCard } from "@/app/_components/ShiftCard";
+import { FeedCalendar } from "@/app/_components/FeedCalendar";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
+  const now = new Date();
   const previewShifts = await prisma.shift.findMany({
-    where: { status: "OPEN", shiftEnd: { gte: new Date() } },
+    where: {
+      status: "OPEN",
+      // Только будущее, как и в ленте: смена с прошедшим началом сгорела.
+      shiftStart: { gt: now },
+    },
     orderBy: { shiftStart: "asc" },
     include: { position: true, hr: { include: { hrProfile: true } } },
-    take: 6,
+    take: 200,
   });
+
+  // Та же раскладка, что в ленте: дни колонками на ближайшую неделю, всё
+  // дальнее — календарём. Главная и лента не должны показывать смены
+  // по-разному.
+  const days = groupShiftsByDay(previewShifts, now);
+  const counts = new Map<string, number>();
+  for (const shift of previewShifts) {
+    const key = dayKey(shift.shiftStart);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
 
   return (
     <div className="space-y-20">
@@ -60,40 +76,41 @@ export default async function Home() {
             </Link>
           </div>
 
-          <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {previewShifts.map((s) => {
-              const slotsLeft = s.headcount - s.hiredCount;
-              return (
-                <li key={s.id}>
-                  <Link href={`/shift/${s.id}`} className="card-interactive block h-full cursor-pointer">
-                    <div className="flex items-start justify-between gap-3 mb-3">
-                      <span className="badge-neutral">{s.position.name}</span>
-                      <span className="badge-warning"><Users className="w-3 h-3" /> {slotsLeft}</span>
-                    </div>
-                    <h3 className="font-semibold text-ink-900 leading-snug mb-3 line-clamp-2">{s.title}</h3>
-                    <div className="space-y-1 text-sm">
-                      <div className="flex items-center gap-2 text-ink-900 font-medium">
-                        <Calendar className="w-3.5 h-3.5 text-accent-500 shrink-0" />
-                        {shiftLabel(s.shiftStart, s.shiftEnd)}
-                      </div>
-                      <div className="flex items-center gap-2 text-ink-900 font-semibold">
-                        <Wallet className="w-3.5 h-3.5 text-accent-500 shrink-0" />
-                        {formatRub(s.payment)} ₽
-                      </div>
-                      <div className="flex items-center gap-2 text-ink-700 pt-1">
-                        <Building2 className="w-3.5 h-3.5 text-ink-400 shrink-0" />
-                        <span className="truncate">{s.hr.hrProfile?.hotelName}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-ink-500">
-                        <MapPin className="w-3.5 h-3.5 text-ink-400 shrink-0" />
-                        <span className="truncate">{s.address}</span>
-                      </div>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          {days.length === 0 ? (
+            <div className="card text-center text-ink-500 py-12">
+              Открытых смен на ближайшую неделю нет — посмотрите в календаре ниже
+            </div>
+          ) : (
+            <div className="grid lg:grid-cols-3 gap-6 items-start">
+              {days.map((day) => (
+                <section key={day.key}>
+                  <h2 className="section-title mb-3">
+                    {day.label}
+                    <span className="text-ink-400 font-normal"> · {day.shifts.length}</span>
+                  </h2>
+                  <ul className="space-y-4">
+                    {day.shifts.map((s) => (
+                      <li key={s.id}>
+                        <ShiftCard shift={s} now={now} />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-8">
+            <h2 className="section-title mb-3">Календарь смен</h2>
+            <FeedCalendar
+              month={now}
+              counts={counts}
+              selected={null}
+              hrefFor={(p) =>
+                p.date ? `/feed?date=${p.date}` : p.month ? `/feed?month=${p.month}` : "/feed"
+              }
+            />
+          </div>
         </section>
       )}
 
