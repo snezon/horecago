@@ -134,6 +134,16 @@ model Shift {
   address     String
   headcount   Int      @default(1)
   hiredCount  Int      @default(0)
+
+  // Тип смены. HOURLY — человек приходит и уходит; DAILY — живёт на объекте.
+  // Вахта сюда не входит: это период, а не смена.
+  kind            String   @default("HOURLY") // "HOURLY" | "DAILY"
+  // Реальные рабочие часы в сутки. У почасовой пусто — там длина смены и есть
+  // рабочее время; у суточной одно из другого не выводится.
+  workHoursPerDay Int?
+  paysTravel      Boolean  @default(false)
+  providesMeal    Boolean  @default(false)
+  providesLodging Boolean  @default(false)
   status      String   @default("OPEN") // "OPEN" | "CLOSED"
   createdAt   DateTime @default(now())
 
