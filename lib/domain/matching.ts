@@ -24,6 +24,7 @@ export interface WorkerMatchProfile {
   metro: string | null;
   hasMedBook: boolean;
   medBookExpiresAt: Date | null;
+  isRussianCitizen: boolean | null;
   hasWorkPermit: boolean;
   minPayment: number | null;
 }
@@ -48,7 +49,7 @@ export function describeFailures(failed: CriterionKey[]): string[] {
         texts.push("нет действующей медкнижки");
         break;
       case "workPermit":
-        texts.push("нет разрешения на работу");
+        texts.push("нет гражданства РФ и разрешения на работу");
         break;
     }
   }
@@ -102,7 +103,11 @@ export function matchShift(
     );
   }
 
-  if (shift.requireWorkPermit) check("workPermit", worker.hasWorkPermit);
+  // Гражданину РФ разрешение на работу не нужно вовсе: раньше условие
+  // «нужно разрешение» молча выбрасывало именно граждан.
+  if (shift.requireWorkPermit) {
+    check("workPermit", worker.isRussianCitizen === true || worker.hasWorkPermit);
+  }
 
   return { matched, failed, fits: failed.length === 0 };
 }

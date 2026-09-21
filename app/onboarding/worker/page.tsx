@@ -64,7 +64,10 @@ export default async function WorkerOnboardingPage({
           </p>
         </div>
         <div>
-          <label className="label">На каких позициях работаете</label>
+          <label className="label">На каких позициях работаете (необязательно)</label>
+          <p className="text-xs text-ink-500 mb-2">
+            Можно не заполнять: позиция добавится сама, когда вы откликнетесь на смену.
+          </p>
           <div className="grid sm:grid-cols-2 gap-2">
             {positions.map((p) => (
               <label key={p.id} className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-ink-200 hover:border-ink-300 cursor-pointer text-sm">
@@ -95,9 +98,22 @@ export default async function WorkerOnboardingPage({
               defaultValue={user.workerProfile?.medBookExpiresAt ? toDateInput(user.workerProfile.medBookExpiresAt) : ""}
             />
           </div>
+          <div>
+            <div className="label">Гражданство</div>
+            <div className="flex flex-wrap gap-3 text-sm text-ink-700">
+              <label className="flex items-center gap-2">
+                <input type="radio" name="citizenship" value="RU" defaultChecked={user.workerProfile?.isRussianCitizen === true} className="accent-ink-900" />
+                <span>Гражданин РФ</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="citizenship" value="OTHER" defaultChecked={user.workerProfile?.isRussianCitizen === false} className="accent-ink-900" />
+                <span>Другое гражданство</span>
+              </label>
+            </div>
+          </div>
           <label className="flex items-start gap-2.5 text-sm text-ink-700">
             <input type="checkbox" name="hasWorkPermit" value="1" defaultChecked={user.workerProfile?.hasWorkPermit ?? false} className="accent-ink-900 mt-0.5" />
-            <span>Есть разрешение на работу в РФ — если вы не гражданин РФ</span>
+            <span>Есть разрешение на работу в РФ — нужно, если гражданство другое</span>
           </label>
           <p className="text-xs text-ink-500">Заказчик видит это как ваши слова. Скан можно приложить в профиле, в разделе «Документы».</p>
         </div>

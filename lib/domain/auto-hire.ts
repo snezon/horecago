@@ -84,6 +84,7 @@ function candidatesOf(
         metro: a.worker.workerProfile!.metro,
         hasMedBook: a.worker.workerProfile!.hasMedBook,
         medBookExpiresAt: a.worker.workerProfile!.medBookExpiresAt,
+        isRussianCitizen: a.worker.workerProfile!.isRussianCitizen,
         hasWorkPermit: a.worker.workerProfile!.hasWorkPermit,
         minPayment: a.worker.workerProfile!.minPayment,
       }),
@@ -176,6 +177,7 @@ export async function autoHireOnApplication(
     metro: profile.metro,
     hasMedBook: profile.hasMedBook,
     medBookExpiresAt: profile.medBookExpiresAt,
+    isRussianCitizen: profile.isRussianCitizen,
     hasWorkPermit: profile.hasWorkPermit,
     minPayment: profile.minPayment,
   });

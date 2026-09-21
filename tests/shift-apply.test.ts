@@ -1,0 +1,85 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { prisma, resetDb } from "./helpers/db";
+
+const cookieStore = new Map<string, string>();
+vi.mock("next/headers", () => ({
+  cookies: () => ({
+    get: (name: string) =>
+      cookieStore.has(name) ? { name, value: cookieStore.get(name) } : undefined,
+    set: (name: string, value: string) => cookieStore.set(name, value),
+    delete: (name: string) => cookieStore.delete(name),
+  }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`REDIRECT:${to}`);
+  },
+}));
+vi.mock("@/lib/email", () => ({
+  sendEmail: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
+const { applyToShift } = await import("@/app/shift/[id]/actions");
+
+async function scene(startsIn = 86_400_000) {
+  const hr = await prisma.user.create({ data: { email: "hr@example.com", role: "HR" } });
+  const worker = await prisma.user.create({ data: { email: "w@example.com", role: "WORKER" } });
+  await prisma.workerProfile.create({ data: { userId: worker.id, about: "Опыт есть" } });
+  cookieStore.set("horeca_session", "сессия");
+  await prisma.session.create({
+    data: { userId: worker.id, token: "сессия", expiresAt: new Date(Date.now() + 86_400_000) },
+  });
+  const position = await prisma.position.create({ data: { name: "Бармен" } });
+  const start = new Date(Date.now() + startsIn);
+  const shift = await prisma.shift.create({
+    data: {
+      hrId: hr.id, positionId: position.id, title: "Бар на вечер",
+      description: "Бар", payment: 4000, address: "Клин",
+      shiftStart: start, shiftEnd: new Date(start.getTime() + 8 * 3600_000),
+    },
+  });
+  return { worker, position, shift };
+}
+
+function form(shiftId: string) {
+  const fd = new FormData();
+  fd.set("shiftId", shiftId);
+  return fd;
+}
+
+describe("applyToShift", () => {
+  beforeEach(async () => {
+    await resetDb();
+    cookieStore.clear();
+  });
+
+  it("отклик сам добавляет позицию смены в навыки", async () => {
+    // Спрашивать «на каких позициях работаете» при отклике на конкретную
+    // позицию незачем — человек уже ответил самим откликом.
+    const { worker, position, shift } = await scene();
+
+    await applyToShift(form(shift.id));
+
+    const skills = await prisma.workerSkill.findMany({ where: { workerId: worker.id } });
+    expect(skills.map((s) => s.positionId)).toEqual([position.id]);
+  });
+
+  it("повторный отклик навык не дублирует", async () => {
+    const { worker, shift } = await scene();
+
+    await applyToShift(form(shift.id));
+    await applyToShift(form(shift.id));
+
+    expect(await prisma.workerSkill.count({ where: { workerId: worker.id } })).toBe(1);
+    expect(await prisma.application.count()).toBe(1);
+  });
+
+  it("на сгоревшую смену откликнуться нельзя", async () => {
+    const { shift } = await scene(-3600_000);
+
+    await applyToShift(form(shift.id));
+
+    expect(await prisma.application.count()).toBe(0);
+  });
+});

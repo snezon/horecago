@@ -15,12 +15,15 @@ export function LocationFields({
   metroCities,
   metroLabel = "Укажите станции метро, удобные для работы",
   metroHint,
+  cityOnly = false,
 }: {
   defaultCity: string;
   defaultMetro: string;
   metroCities: string[];
   metroLabel?: string;
   metroHint?: string;
+  /** Профилю заказчика станции не нужны — там только город. */
+  cityOnly?: boolean;
 }) {
   const [city, setCity] = useState(defaultCity);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -107,7 +110,7 @@ export function LocationFields({
         </div>
       </div>
 
-      {hasMetro ? (
+      {cityOnly ? null : hasMetro ? (
         <div>
           <label className="label">{metroLabel}</label>
           <MetroPicker name="metro" defaultValue={defaultMetro} city={city} hint={metroHint} />

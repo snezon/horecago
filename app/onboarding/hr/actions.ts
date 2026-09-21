@@ -17,12 +17,13 @@ export async function saveHrOnboarding(formData: FormData) {
   const phone = String(formData.get("phone") ?? "").trim();
   const hotelName = String(formData.get("hotelName") ?? "").trim();
   const address = String(formData.get("address") ?? "").trim();
+  const city = String(formData.get("city") ?? "").trim().slice(0, 80) || null;
 
   await prisma.user.update({ where: { id: user.id }, data: { name, phone } });
   await prisma.hRProfile.upsert({
     where: { userId: user.id },
-    update: { hotelName, address },
-    create: { userId: user.id, hotelName, address },
+    update: { hotelName, address, city },
+    create: { userId: user.id, hotelName, address, city },
   });
   await upsertClientOrgForUser(user.id, hotelName);
 

@@ -3,15 +3,20 @@ import { isMedBookExpired } from "@/lib/domain/med-book";
 type AccessProfile = {
   hasMedBook: boolean;
   medBookExpiresAt: Date | null;
+  isRussianCitizen: boolean | null;
   hasWorkPermit: boolean;
 };
 
 /**
- * Допуск работника глазами заказчика: медкнижка и разрешение на работу.
- * Это отметки со слов самого работника — площадка их не проверяет, поэтому
- * подпись у бейджа честно об этом говорит, а просроченная медкнижка
- * показывается красной, а не исчезает: «была, но истекла» и «нет вообще» —
- * разные истории для того, кто ищет замену на смену.
+ * Допуск работника глазами заказчика: медкнижка, гражданство и разрешение.
+ * Это отметки со слов самого работника — площадка их не проверяет.
+ *
+ * Про допуск к работе показываем ровно одно состояние из четырёх, а не две
+ * независимые галочки: серое «разрешение» рядом с гражданином РФ читалось как
+ * «разрешения нет», хотя ему оно не нужно вовсе.
+ *
+ * Просроченная медкнижка показывается красной, а не исчезает: «была, но
+ * истекла» и «нет вообще» — разные истории для того, кто ищет замену.
  */
 export function AccessBadges({
   profile,
@@ -21,10 +26,18 @@ export function AccessBadges({
   className?: string;
 }) {
   if (!profile) return null;
-  if (!profile.hasMedBook && !profile.hasWorkPermit) return null;
 
   const expired = isMedBookExpired(profile.medBookExpiresAt, new Date());
   const until = profile.medBookExpiresAt?.toLocaleDateString("ru-RU");
+
+  const permit =
+    profile.isRussianCitizen === true
+      ? { text: "Гражданин РФ", className: "badge-success" }
+      : profile.isRussianCitizen === false
+        ? profile.hasWorkPermit
+          ? { text: "Есть разрешение на работу", className: "badge-success" }
+          : { text: "Разрешения на работу нет", className: "badge-muted" }
+        : { text: "Гражданство не указано", className: "badge-muted" };
 
   return (
     <div className={`flex flex-wrap gap-1.5 ${className}`}>
@@ -40,11 +53,9 @@ export function AccessBadges({
               : "Медкнижка есть"}
         </span>
       )}
-      {profile.hasWorkPermit && (
-        <span className="badge-neutral" title="Со слов работника">
-          Разрешение на работу
-        </span>
-      )}
+      <span className={permit.className} title="Со слов работника">
+        {permit.text}
+      </span>
     </div>
   );
 }
