@@ -9,11 +9,39 @@ import { notifyHired } from "@/lib/domain/hire-notice";
 import { computeDecideAt, DEFAULT_AUTO_HIRE_WINDOW_MIN } from "@/lib/domain/auto-hire";
 import { formatMetroSelection } from "@/lib/domain/metro-input";
 import { resolveStations } from "@/lib/domain/metro";
+import { buildHourlyRange, buildDailyRange, type ShiftKind } from "@/lib/domain/shift-time";
 
-function parseLocalDate(value: FormDataEntryValue | null): Date {
-  const s = String(value ?? "");
-  if (!s) throw new Error("Date required");
-  return new Date(s);
+/**
+ * Блок «Когда» из формы. Даты и время приходят отдельными полями: слитый
+ * datetime-local позволял завести смену на 36 часов, не заметив этого.
+ */
+function parseWhen(formData: FormData): {
+  kind: ShiftKind;
+  shiftStart: Date;
+  shiftEnd: Date;
+  workHoursPerDay: number | null;
+} {
+  const kind: ShiftKind = formData.get("kind") === "DAILY" ? "DAILY" : "HOURLY";
+
+  if (kind === "DAILY") {
+    const { shiftStart, shiftEnd } = buildDailyRange(
+      String(formData.get("startDate") ?? ""),
+      String(formData.get("endDate") ?? ""),
+      String(formData.get("checkInTime") ?? "09:00"),
+    );
+    const raw = Number(formData.get("workHoursPerDay"));
+    // Вне суток число смысла не имеет; лучше пусто, чем «работа 30 ч в сутки».
+    const workHoursPerDay =
+      Number.isInteger(raw) && raw >= 1 && raw <= 24 ? raw : null;
+    return { kind, shiftStart, shiftEnd, workHoursPerDay };
+  }
+
+  const { shiftStart, shiftEnd } = buildHourlyRange(
+    String(formData.get("date") ?? ""),
+    String(formData.get("startTime") ?? ""),
+    String(formData.get("endTime") ?? ""),
+  );
+  return { kind, shiftStart, shiftEnd, workHoursPerDay: null };
 }
 
 
@@ -29,6 +57,9 @@ async function parseRequirements(formData: FormData) {
     metro,
     requireMedBook: Boolean(formData.get("requireMedBook")),
     requireWorkPermit: Boolean(formData.get("requireWorkPermit")),
+    paysTravel: Boolean(formData.get("paysTravel")),
+    providesMeal: Boolean(formData.get("providesMeal")),
+    providesLodging: Boolean(formData.get("providesLodging")),
     autoHire: Boolean(formData.get("autoHire")),
     autoHireWindowMin: Number.isFinite(rawWindow) && rawWindow > 0
       ? rawWindow
@@ -47,8 +78,8 @@ export async function createShift(formData: FormData) {
   const address = String(formData.get("address") ?? "").trim();
   const positionId = Number(formData.get("positionId"));
   const headcount = Math.max(1, Number(formData.get("headcount") ?? 1));
-  const shiftStart = parseLocalDate(formData.get("shiftStart"));
-  const shiftEnd = parseLocalDate(formData.get("shiftEnd"));
+  const when = parseWhen(formData);
+  const { shiftStart, shiftEnd } = when;
 
   const requirements = await parseRequirements(formData);
   const publishedAt = new Date();
@@ -58,6 +89,8 @@ export async function createShift(formData: FormData) {
       hrId: user.id, positionId, title, description,
       payment, paymentNote, address, headcount,
       shiftStart, shiftEnd,
+      kind: when.kind,
+      workHoursPerDay: when.workHoursPerDay,
       ...requirements,
       autoHireDecideAt: requirements.autoHire
         ? computeDecideAt(publishedAt, requirements.autoHireWindowMin, shiftStart)
@@ -80,8 +113,8 @@ export async function updateShift(formData: FormData) {
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim();
   const headcount = Math.max(v.hiredCount, Number(formData.get("headcount") ?? 1));
-  const shiftStart = parseLocalDate(formData.get("shiftStart"));
-  const shiftEnd = parseLocalDate(formData.get("shiftEnd"));
+  const when = parseWhen(formData);
+  const { shiftStart, shiftEnd } = when;
 
   const requirements = await parseRequirements(formData);
   // Отсчёт идёт от публикации смены, а не от правки: иначе заказчик,
@@ -98,6 +131,8 @@ export async function updateShift(formData: FormData) {
     data: {
       title, description, payment, paymentNote, address, headcount,
       shiftStart, shiftEnd,
+      kind: when.kind,
+      workHoursPerDay: when.workHoursPerDay,
       ...requirements,
       autoHireDecideAt,
     },

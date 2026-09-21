@@ -7,7 +7,10 @@ import {
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { applyToShift } from "./actions";
-import { shiftLabel, formatRub } from "@/lib/datetime";
+import { seatsLabelForWorker } from "@/lib/domain/seats";
+import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
+import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
+import { ShiftFileList } from "@/app/_components/ShiftFileList";
 
 
 /** Условия смены человеческой строкой — работник должен понимать, за что борется. */
@@ -28,7 +31,7 @@ function requirementsLine(shift: {
 export default async function ShiftPage({ params }: { params: { id: string } }) {
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
-    include: { position: true, hr: { include: { hrProfile: true } } },
+    include: { position: true, hr: { include: { hrProfile: true } }, files: true },
   });
   if (!shift) notFound();
 
@@ -39,7 +42,6 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
       })
     : null;
 
-  const slotsLeft = shift.headcount - shift.hiredCount;
   const isClosed = shift.status === "CLOSED";
 
   return (
@@ -57,7 +59,7 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
             ) : (
               <span className="badge-warning">
                 <Users className="w-3 h-3" />
-                {slotsLeft} {slotsLeft === 1 ? "место" : "мест"}
+                {seatsLabelForWorker(shift.headcount, shift.hiredCount)}
               </span>
             )}
           </div>
@@ -73,17 +75,19 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
           <InfoRow
             icon={<Calendar className="w-4 h-4 text-accent-500" />}
             label="Когда"
-            value={shiftLabel(shift.shiftStart, shift.shiftEnd)}
+            value={whenSummary(shift)}
             bold
           />
           <InfoRow
             icon={<Wallet className="w-4 h-4 text-accent-500" />}
-            label="Оплата за смену"
-            value={`${formatRub(shift.payment)} ₽${shift.paymentNote ? " " + shift.paymentNote : ""}`}
+            label="Оплата"
+            value={`${paymentSummary(shift)}${shift.paymentNote ? " " + shift.paymentNote : ""}`}
             bold
           />
           <InfoRow icon={<MapPin className="w-4 h-4 text-ink-400" />} label="Адрес" value={shift.address} />
         </div>
+
+        <ShiftPerksBadges shift={shift} />
 
         {shift.autoHire && (
           <div className="rounded-lg bg-ink-50 border border-ink-200/70 p-3 mb-6 text-sm text-ink-700">
@@ -105,6 +109,8 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
             {shift.description}
           </div>
         </div>
+
+        <ShiftFileList files={shift.files} />
       </article>
 
       {myApp ? (

@@ -9,8 +9,11 @@ import { AccessBadges } from "@/app/_components/AccessBadges";
 import { locationLine } from "@/lib/domain/location";
 import { updateShift, hireApplicant, rejectApplicant, releaseApplicant } from "../actions";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
+import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
+import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
+import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { MatchBadge } from "@/app/_components/MatchBadge";
-import { shiftLabel, toLocalInput, formatRub } from "@/lib/datetime";
+import { shiftLabel, toDateInput, toTimeInput, formatRub } from "@/lib/datetime";
 import { representingAgencies } from "@/lib/domain/representation";
 import { agencyLabel } from "@/lib/agency-label";
 import { isExpiredForShift, expiredDocumentsBannerText } from "@/lib/domain/documents";
@@ -118,6 +121,7 @@ export default async function HRShiftPage({
     where: { id: params.id },
     include: {
       position: true,
+      files: true,
       applications: {
         orderBy: { createdAt: "desc" },
         include: {
@@ -194,15 +198,36 @@ export default async function HRShiftPage({
         </div>
 
         {shift.status === "OPEN" && (
-          <div className="mb-4">
+          <div className="mb-4 flex flex-wrap gap-2">
             <Link href={`/workers?shift=${shift.id}`} className="btn-secondary">
               Подобрать людей под эту смену
+            </Link>
+            <Link href={`/hr/shifts/new?from=${shift.id}`} className="btn-secondary">
+              Повторить
             </Link>
           </div>
         )}
 
         <div className="h-1.5 rounded-full bg-ink-100 overflow-hidden mb-6">
           <div className="h-full bg-accent-500 transition-all" style={{ width: `${progress}%` }} />
+        </div>
+
+        <div className="mb-6">
+          <ShiftFileList files={shift.files} />
+          <form
+            action="/api/shift-files"
+            method="post"
+            encType="multipart/form-data"
+            className="flex flex-wrap items-center gap-3 mt-4"
+          >
+            <input type="hidden" name="shiftId" value={shift.id} />
+            <input type="file" name="file" required className="text-sm" />
+            <button className="btn-secondary">Приложить файл</button>
+          </form>
+          <p className="text-xs text-ink-500 mt-2">
+            Схема прохода, инструкция, фото входа. Видны соискателям — они нужны
+            до смены, а не после найма. PDF, документы и изображения.
+          </p>
         </div>
 
         <details className="text-sm">
@@ -217,16 +242,18 @@ export default async function HRShiftPage({
               <label className="label">Описание</label>
               <textarea name="description" defaultValue={shift.description} className="input min-h-[100px]" />
             </div>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label className="label">Начало</label>
-                <input name="shiftStart" type="datetime-local" defaultValue={toLocalInput(shift.shiftStart)} className="input" />
-              </div>
-              <div>
-                <label className="label">Конец</label>
-                <input name="shiftEnd" type="datetime-local" defaultValue={toLocalInput(shift.shiftEnd)} className="input" />
-              </div>
-            </div>
+            <ShiftWhenFields
+              values={{
+                kind: shift.kind,
+                date: toDateInput(shift.shiftStart),
+                startTime: toTimeInput(shift.shiftStart),
+                endTime: toTimeInput(shift.shiftEnd),
+                startDate: toDateInput(shift.shiftStart),
+                endDate: toDateInput(shift.shiftEnd),
+                checkInTime: toTimeInput(shift.shiftStart),
+                workHoursPerDay: shift.workHoursPerDay,
+              }}
+            />
             <div className="grid sm:grid-cols-3 gap-3">
               <div>
                 <label className="label">Оплата ₽</label>
@@ -245,6 +272,7 @@ export default async function HRShiftPage({
               <label className="label">Адрес</label>
               <input name="address" defaultValue={shift.address} className="input" />
             </div>
+            <ShiftPerksFields values={shift} kind={shift.kind} />
             <ShiftRequirementsFields values={shift} />
             <button className="btn-secondary">Сохранить</button>
           </form>

@@ -26,7 +26,7 @@ describe("matchShift", () => {
     const m = matchShift(shift, worker);
     expect(m.fits).toBe(true);
     expect(m.failed).toEqual([]);
-    expect(m.matched).toEqual(["city", "metro", "medBook", "payment"]);
+    expect(m.matched).toEqual(["city", "metro", "medBook"]);
   });
 
   it("другой город — не подходит", () => {
@@ -75,13 +75,10 @@ describe("matchShift", () => {
     ).toBe(true);
   });
 
-  it("ставка работника выше оплаты смены — не подходит", () => {
-    const m = matchShift(shift, { ...worker, minPayment: 6000 });
-    expect(m.failed).toContain("payment");
-  });
-
-  it("ставка не указана — условие по деньгам считается выполненным", () => {
-    expect(matchShift(shift, { ...worker, minPayment: null }).fits).toBe(true);
+  it("ставка кандидата больше не отсеивает его: откликнувшись, он согласился", () => {
+    const m = matchShift(shift, { ...worker, minPayment: 99_000 });
+    expect(m.fits).toBe(true);
+    expect(m.failed).toEqual([]);
   });
 
   it("незаданные условия не считаются ни совпавшими, ни проваленными", () => {
@@ -94,7 +91,7 @@ describe("matchShift", () => {
       shiftStart: SHIFT_START,
     };
     const m = matchShift(loose, { ...worker, city: "Казань", metro: "" });
-    expect(m.matched).toEqual(["payment"]);
+    expect(m.matched).toEqual([]);
     expect(m.failed).toEqual([]);
     expect(m.fits).toBe(true);
   });
@@ -109,41 +106,19 @@ describe("matchShift", () => {
   });
 
   it("у каждого условия есть русское название для показа заказчику", () => {
-    for (const key of ["city", "metro", "medBook", "workPermit", "payment"] as const) {
+    for (const key of ["city", "metro", "medBook", "workPermit"] as const) {
       expect(CRITERIA_LABELS[key]).toBeTruthy();
     }
   });
 });
 
 describe("describeFailures", () => {
-  const worker = {
-    city: "Клин",
-    metro: null,
-    hasMedBook: false,
-    medBookExpiresAt: null,
-    hasWorkPermit: false,
-    minPayment: 6500,
-  };
-
-  it("про ставку говорит, что ожидания выше оплаты, а не что её не указали", () => {
-    // «Не хватает: ставка» заказчик читал как «кандидат не указал ставку»,
-    // хотя смысл обратный: его нижняя граница выше, чем платит смена.
-    const [text] = describeFailures(["payment"], worker);
-    // ru-RU разделяет разряды неразрывным пробелом — сравниваем по обычному.
-    expect(text.replace(/\s/g, " ")).toContain("6 500");
-    expect(text).not.toContain("не указан");
-  });
-
   it("называет причину для каждого несовпавшего условия", () => {
-    const texts = describeFailures(["city", "medBook", "workPermit"], worker);
+    const texts = describeFailures(["city", "medBook", "workPermit"]);
     expect(texts).toHaveLength(3);
     expect(texts.join(" ")).toContain("город");
     expect(texts.join(" ")).toContain("медкнижк");
     expect(texts.join(" ")).toContain("разрешени");
   });
 
-  it("без ожиданий по оплате про ставку не заговаривает", () => {
-    const texts = describeFailures(["payment"], { ...worker, minPayment: null });
-    expect(texts).toHaveLength(0);
-  });
 });

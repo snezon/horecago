@@ -4,10 +4,17 @@ import { ArrowLeft } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createShift } from "../actions";
-import { toLocalInput } from "@/lib/datetime";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
+import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
+import { ShiftBasicsFields } from "@/app/_components/ShiftBasicsFields";
+import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
+import { repeatDefaults } from "@/lib/domain/repeat-shift";
 
-export default async function NewShiftPage() {
+export default async function NewShiftPage({
+  searchParams,
+}: {
+  searchParams: { from?: string };
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
   if (user.role !== "HR") redirect("/");
@@ -15,11 +22,13 @@ export default async function NewShiftPage() {
 
   const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
 
-  const start = new Date();
-  start.setDate(start.getDate() + 1);
-  start.setHours(9, 0, 0, 0);
-  const end = new Date(start);
-  end.setHours(17, 0, 0, 0);
+  // Повтор смены: берём образец только среди своих, чужой id ничего не даст.
+  const source = searchParams.from
+    ? await prisma.shift.findFirst({
+        where: { id: searchParams.from, hrId: user.id },
+      })
+    : null;
+  const defaults = source ? repeatDefaults(source) : null;
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -27,63 +36,45 @@ export default async function NewShiftPage() {
         <ArrowLeft className="w-4 h-4" /> К дашборду
       </Link>
       <div className="mb-6">
-        <h1 className="text-3xl font-bold mb-1">Новая смена</h1>
-        <p className="text-ink-500 text-sm">Опубликуйте — и сразу начнёте получать заявки</p>
+        <h1 className="text-3xl font-bold mb-1">{defaults ? "Повтор смены" : "Новая смена"}</h1>
+        <p className="text-ink-500 text-sm">
+          {defaults
+            ? "Поля заполнены по прошлой смене — выберите новую дату"
+            : "Опубликуйте — и сразу начнёте получать заявки"}
+        </p>
       </div>
       <form action={createShift} className="card space-y-5">
-        <div className="grid sm:grid-cols-[1fr,140px] gap-4">
-          <div>
-            <label className="label">Должность</label>
-            <select name="positionId" className="input" required>
-              {positions.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">Сколько нужно</label>
-            <input name="headcount" type="number" min={1} defaultValue={1} className="input" required />
-          </div>
-        </div>
+        <ShiftBasicsFields
+          positions={positions}
+          values={{
+            positionId: defaults?.positionId,
+            headcount: defaults?.headcount,
+            title: defaults?.title,
+            description: defaults?.description,
+          }}
+        />
 
-        <div>
-          <label className="label">Заголовок</label>
-          <input name="title" className="input" required placeholder="Горничная, утренняя смена" />
-        </div>
-
-        <div>
-          <label className="label">Описание</label>
-          <textarea name="description" className="input min-h-[120px]" required placeholder="Что делать, требования к опыту, что предлагаете..." />
-        </div>
-
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div>
-            <label className="label">Начало смены</label>
-            <input name="shiftStart" type="datetime-local" className="input" required defaultValue={toLocalInput(start)} />
-          </div>
-          <div>
-            <label className="label">Конец смены</label>
-            <input name="shiftEnd" type="datetime-local" className="input" required defaultValue={toLocalInput(end)} />
-          </div>
-        </div>
+        <ShiftWhenFields values={{ kind: defaults?.kind, workHoursPerDay: defaults?.workHoursPerDay }} />
 
         <div className="grid sm:grid-cols-[1fr,160px] gap-4">
           <div>
             <label className="label">Оплата за смену, ₽</label>
-            <input name="payment" type="number" min={0} step={100} className="input" required placeholder="4500" />
+            <input name="payment" type="number" min={0} step={100} className="input" required placeholder="4500" defaultValue={defaults?.payment ?? ""} />
           </div>
           <div>
             <label className="label">Доп. (опц.)</label>
-            <input name="paymentNote" className="input" placeholder="+ чай" />
+            <input name="paymentNote" className="input" placeholder="+ чай" defaultValue={defaults?.paymentNote ?? ""} />
           </div>
         </div>
 
         <div>
           <label className="label">Адрес</label>
-          <input name="address" className="input" required defaultValue={user.hrProfile.address} />
+          <input name="address" className="input" required defaultValue={defaults?.address ?? user.hrProfile.address} />
         </div>
 
-        <ShiftRequirementsFields />
+        <ShiftPerksFields values={defaults ?? {}} kind={defaults?.kind} />
+
+        <ShiftRequirementsFields values={defaults ?? {}} />
 
         <button className="btn-primary w-full !py-3">Опубликовать</button>
       </form>

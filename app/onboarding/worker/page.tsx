@@ -56,8 +56,12 @@ export default async function WorkerOnboardingPage({
           <textarea name="about" className="input min-h-[90px]" defaultValue={user.workerProfile?.about ?? ""} placeholder="Опыт, языки, что важно..." />
         </div>
         <div>
-          <label className="label">Мин. ставка ₽ за смену (опц.)</label>
+          <label className="label">Желаемая ставка за смену, ₽</label>
           <input name="minPayment" type="number" min={0} step={100} className="input" defaultValue={user.workerProfile?.minPayment ?? ""} placeholder="4000" />
+          <p className="text-xs text-ink-500 mt-1">
+            Необязательно. Это ориентир для работодателя, когда он сам ищет
+            людей. Откликаться на смены с меньшей оплатой он вам не мешает.
+          </p>
         </div>
         <div>
           <label className="label">На каких позициях работаете</label>

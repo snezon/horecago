@@ -134,6 +134,16 @@ model Shift {
   address     String
   headcount   Int      @default(1)
   hiredCount  Int      @default(0)
+
+  // Тип смены. HOURLY — человек приходит и уходит; DAILY — живёт на объекте.
+  // Вахта сюда не входит: это период, а не смена.
+  kind            String   @default("HOURLY") // "HOURLY" | "DAILY"
+  // Реальные рабочие часы в сутки. У почасовой пусто — там длина смены и есть
+  // рабочее время; у суточной одно из другого не выводится.
+  workHoursPerDay Int?
+  paysTravel      Boolean  @default(false)
+  providesMeal    Boolean  @default(false)
+  providesLodging Boolean  @default(false)
   status      String   @default("OPEN") // "OPEN" | "CLOSED"
   createdAt   DateTime @default(now())
 
@@ -152,6 +162,7 @@ model Shift {
   hr           User          @relation(fields: [hrId], references: [id], onDelete: Cascade)
   position     Position      @relation(fields: [positionId], references: [id])
   applications Application[]
+  files        ShiftFile[]
 
   @@index([shiftStart])
   @@index([status, shiftStart])
@@ -225,4 +236,16 @@ model Session {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ShiftFile {
+  id           String   @id @default(cuid())
+  shiftId      String
+  filename     String
+  url          String
+  uploadedById String?
+  createdAt    DateTime @default(now())
+  shift        Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@index([shiftId])
 }
