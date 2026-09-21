@@ -130,6 +130,25 @@ describe("переход по ссылке из письма", () => {
     expect(after!.role).toBe("WORKER");
   });
 
+  it("переход по ссылке подтверждает почту", async () => {
+    // Ссылка дошла и была открыта — владение адресом доказано.
+    const user = await prisma.user.create({
+      data: { email: "unverified@example.com", role: "WORKER" },
+    });
+    expect(user.emailVerifiedAt).toBeNull();
+
+    await verify(await linkFor(user.email, "WORKER"));
+
+    const after = await prisma.user.findUnique({ where: { id: user.id } });
+    expect(after!.emailVerifiedAt).not.toBeNull();
+  });
+
+  it("новый пользователь из ссылки сразу подтверждён", async () => {
+    await verify(await linkFor("fresh@example.com", "WORKER"));
+    const user = await prisma.user.findUnique({ where: { email: "fresh@example.com" } });
+    expect(user!.emailVerifiedAt).not.toBeNull();
+  });
+
   it("просроченная или отсутствующая ссылка — на страницу входа боевого домена", async () => {
     expect(await verify(null)).toBe(`${APP_URL}/login`);
     expect(await verify("нет-такого-токена")).toBe(`${APP_URL}/login?error=expired`);

@@ -15,6 +15,8 @@ import { ReputationCard } from "@/app/_components/ReputationCard";
 import { ReviewList } from "@/app/_components/ReviewList";
 import { WorkerCommitments } from "@/app/_components/WorkerCommitments";
 import { commitmentsFor } from "@/lib/domain/commitments";
+import { canSeeWorkerContacts } from "@/lib/domain/contacts-access";
+import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { representingAgencies } from "@/lib/domain/representation";
 import { canViewWorkerDocuments } from "@/lib/domain/documents";
 import { agencyLabel, representedNotice } from "@/lib/agency-label";
@@ -69,10 +71,11 @@ export default async function WorkerPage({
   const availableShifts = myShifts.filter((s) => !existingShiftIds.has(s.id));
 
   const skills = worker.workerProfile.skills.map((s) => s.position.name);
-  const [reputation, reviews, commitments] = await Promise.all([
+  const [reputation, reviews, commitments, showContacts] = await Promise.all([
     reputationFor(worker.id),
     visibleReviewsFor(worker.id),
     commitmentsFor([worker.id]),
+    canSeeWorkerContacts(user.id),
   ]);
   const agencies = (await representingAgencies([worker.id])).get(worker.id) ?? [];
   const canSeeDocuments = await canViewWorkerDocuments(user.id, worker.id);
@@ -165,16 +168,20 @@ export default async function WorkerPage({
 
         <div className="border-t border-ink-200/70 pt-4">
           <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">Контакты</div>
-          <div className="flex flex-wrap gap-3 text-sm">
-            {worker.phone && (
-              <a href={`tel:${worker.phone}`} className="inline-flex items-center gap-1.5 text-ink-900 hover:text-ink-700">
-                <Phone className="w-4 h-4 text-ink-400" /> {worker.phone}
+          {showContacts ? (
+            <div className="flex flex-wrap gap-3 text-sm">
+              {worker.phone && (
+                <a href={`tel:${worker.phone}`} className="inline-flex items-center gap-1.5 text-ink-900 hover:text-ink-700">
+                  <Phone className="w-4 h-4 text-ink-400" /> {worker.phone}
+                </a>
+              )}
+              <a href={`mailto:${worker.email}`} className="inline-flex items-center gap-1.5 text-ink-900 hover:text-ink-700">
+                <Mail className="w-4 h-4 text-ink-400" /> {worker.email}
               </a>
-            )}
-            <a href={`mailto:${worker.email}`} className="inline-flex items-center gap-1.5 text-ink-900 hover:text-ink-700">
-              <Mail className="w-4 h-4 text-ink-400" /> {worker.email}
-            </a>
-          </div>
+            </div>
+          ) : (
+            <ContactsLocked />
+          )}
         </div>
 
         {canSeeDocuments && worker.workerProfile.documents.length > 0 && (

@@ -35,7 +35,12 @@ export async function GET(req: NextRequest) {
   let roleJustSet = isNewUser;
   if (!user) {
     user = await prisma.user.create({
-      data: { email: link.email, role: userRoleFor(link.role) },
+      data: {
+        email: link.email,
+        role: userRoleFor(link.role),
+        // Ссылка дошла и была открыта — владение адресом доказано.
+        emailVerifiedAt: new Date(),
+      },
       include,
     });
   } else {
@@ -60,6 +65,16 @@ export async function GET(req: NextRequest) {
       });
       roleJustSet = true;
     }
+  }
+
+  // Переход по ссылке — и есть подтверждение почты, в том числе для того,
+  // кто зарегистрировался паролем и письма ещё не открывал.
+  if (!user.emailVerifiedAt) {
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: { emailVerifiedAt: new Date() },
+      include,
+    });
   }
 
   await createSession(user.id);

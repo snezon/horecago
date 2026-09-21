@@ -180,7 +180,8 @@ export default function LoginPage() {
           {role ? ROLE_TITLES[role] : "Вход"}
         </h1>
         <p className="text-sm text-ink-600 mb-6">
-          Введите email — пришлём ссылку для входа. Без паролей.
+          Введите email — пришлём ссылку для входа. Если задали пароль, введите
+          его и войдёте сразу.
         </p>
         <form onSubmit={submit} className="space-y-4">
           <div>
@@ -228,6 +229,12 @@ export default function LoginPage() {
             </p>
           </div>
           {error && <div className="text-sm text-red-600">{error}</div>}
+          <p className="text-sm text-ink-500">
+            Нет аккаунта?{" "}
+            <Link href="/register" className="text-ink-900 underline">
+              Зарегистрироваться
+            </Link>
+          </p>
           <button className="btn-primary w-full !py-3" disabled={loading}>
             {loading ? "Проверяем..." : password ? "Войти" : "Получить ссылку"}
           </button>

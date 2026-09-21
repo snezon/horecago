@@ -5,6 +5,7 @@ import Link from "next/link";
 import { LogOut, LayoutDashboard, Plus, ListChecks, User, Newspaper, Users, Bell } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { unreadCount } from "@/lib/domain/notifications";
+import { ResendVerification } from "@/app/_components/ResendVerification";
 
 const inter = Inter({
   subsets: ["latin", "cyrillic"],
@@ -81,12 +82,28 @@ export default async function RootLayout({
                   <Link href="/login?role=HR" className="btn-ghost !py-2 hidden sm:inline-flex">
                     Опубликовать смену
                   </Link>
-                  <Link href="/login" className="btn-primary !py-2 text-sm">Войти</Link>
+                  <Link href="/login" className="btn-ghost !py-2 text-sm">Войти</Link>
+                  <Link href="/register" className="btn-primary !py-2 text-sm">Регистрация</Link>
                 </>
               )}
             </nav>
           </div>
         </header>
+        {user && !user.emailVerifiedAt && (
+          // Полоса, а не блокировка: работать это не мешает, но про
+          // подтверждение человек забывать не должен — от него зависят
+          // контакты соискателей.
+          <div className="bg-accent-50 border-b border-accent-200/60">
+            <div className="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span className="text-ink-800">
+                Подтвердите почту <b className="text-ink-900">{user.email}</b> — мы
+                отправили письмо со ссылкой.
+              </span>
+              <ResendVerification compact />
+            </div>
+          </div>
+        )}
+
         <main className="max-w-6xl mx-auto px-4 py-10">{children}</main>
         <footer className="border-t border-ink-200/70 mt-16 py-8 text-center text-xs text-ink-500">
           © {new Date().getFullYear()} HoReCaGo · Найм в индустрии гостеприимства ·{" "}
