@@ -1,4 +1,5 @@
 import nodemailer, { Transporter } from "nodemailer";
+import { prisma } from "@/lib/db";
 
 let cached: Transporter | null = null;
 
@@ -18,12 +19,21 @@ function getTransport(): Transporter | null {
   return cached;
 }
 
+/**
+ * Отправка письма.
+ *
+ * Ответ релея `250` означает лишь приём в очередь, а не доставку: настоящий
+ * отказ приходит позже отдельным письмом. Поэтому каждое отправленное письмо
+ * записывается в EmailDelivery — иначе связать пришедший отчёт о недоставке
+ * будет не с чем.
+ */
 export async function sendEmail(
   to: string,
   subject: string,
   html: string,
   text?: string,
-): Promise<{ ok: boolean; error?: string }> {
+  kind = "other",
+): Promise<{ ok: boolean; error?: string; deliveryId?: string }> {
   const transport = getTransport();
   const from = process.env.SMTP_FROM ?? "noreply@horecago.tech";
   if (!transport) {
@@ -36,8 +46,14 @@ export async function sendEmail(
     return { ok: true };
   }
   try {
-    await transport.sendMail({ from, to, subject, html, text });
-    return { ok: true };
+    const info = await transport.sendMail({ from, to, subject, html, text });
+    const messageId = info.messageId;
+    if (!messageId) return { ok: true };
+
+    const delivery = await prisma.emailDelivery.create({
+      data: { messageId, email: to.toLowerCase().trim(), kind },
+    });
+    return { ok: true, deliveryId: delivery.id };
   } catch (e) {
     console.error("Не удалось отправить письмо:", to, e);
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

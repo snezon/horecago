@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Mail, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { Mail, ArrowLeft, CheckCircle2, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 
 const ROLES = ["WORKER", "AGENCY", "CLIENT"] as const;
@@ -45,7 +45,8 @@ export default function LoginPage() {
   const [role, setRole] = useState<Role | null>(normalizeInitialRole(params.get("role")));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [sent, setSent] = useState<{ url?: string } | null>(null);
+  const [sent, setSent] = useState<{ url?: string; deliveryId?: string } | null>(null);
+  const [bounce, setBounce] = useState<{ reason: string | null; raw: string | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(errorMessage(params.get("error")));
 
@@ -77,7 +78,71 @@ export default function LoginPage() {
         j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency" : "/feed";
       return;
     }
-    setSent({ url: j.url });
+    setSent({ url: j.url, deliveryId: j.deliveryId });
+  }
+
+  // Ответ релея «250» означает приём в очередь, а не доставку: настоящий
+  // отказ приходит отдельным письмом через секунды. Пока человек смотрит на
+  // экран, мы успеваем его поймать и сказать правду вместо «проверьте почту».
+  useEffect(() => {
+    const id = sent?.deliveryId;
+    if (!id || bounce) return;
+
+    const started = Date.now();
+    const timer = setInterval(async () => {
+      if (Date.now() - started > 3 * 60_000) {
+        clearInterval(timer);
+        return;
+      }
+      try {
+        const res = await fetch(`/api/auth/delivery/${id}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.status === "BOUNCED") {
+          setBounce({ reason: data.reason ?? null, raw: data.raw ?? null });
+          clearInterval(timer);
+        }
+      } catch {
+        // Молчим: сеть могла мигнуть, следующая попытка через три секунды.
+      }
+    }, 3000);
+
+    return () => clearInterval(timer);
+  }, [sent, bounce]);
+
+  if (bounce) {
+    return (
+      <div className="max-w-md mx-auto">
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 mb-6">
+          <ArrowLeft className="w-4 h-4" /> На главную
+        </Link>
+        <div className="card">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-red-50 text-red-600 mb-4">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h1 className="text-xl font-semibold mb-2">Письмо не доставлено</h1>
+          <p className="text-sm font-medium text-ink-900 mb-3">{email}</p>
+          <p className="text-sm text-ink-700 mb-3">
+            {bounce.reason ?? "Почтовый сервер получателя отклонил письмо."}
+          </p>
+          {bounce.raw && (
+            <p className="text-xs text-ink-500 mb-4 break-words">
+              Ответ их сервера: {bounce.raw}
+            </p>
+          )}
+          <button
+            onClick={() => {
+              setBounce(null);
+              setSent(null);
+              setEmail("");
+            }}
+            className="btn-primary w-full !py-3"
+          >
+            Ввести другую почту
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (sent) {

@@ -1,0 +1,98 @@
+Return-Path: <>
+Delivered-To: noreply@horecago.tech
+Received: from mx1.timeweb.ru ([192.168.2.26])
+	(using TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 (256/256 bits))
+	by sp-32.timeweb.ru with LMTPS
+	id WDQKD1zlsGrUmD0AZgCh3A
+	(envelope-from <>)
+	for <noreply@horecago.tech>; Mon, 21 Sep 2026 11:05:48 +0300
+Received: from smtpout5.timeweb.ru ([92.53.116.235])
+	by mx1.timeweb.ru with esmtps  (TLS1.3) tls TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+	(Exim 4.95)
+	id 1x8Z23-009Ju1-W1
+	for noreply@horecago.tech;
+	Mon, 21 Sep 2026 11:05:48 +0300
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=timeweb.ru;
+	s=dkim; h=Date:Message-Id:Subject:MIME-Version:Content-Type:References:To:
+	From:Sender:Reply-To:Cc:Content-Transfer-Encoding:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID:In-Reply-To:List-Id:List-Help:List-Unsubscribe:
+	List-Subscribe:List-Post:List-Owner:List-Archive;
+	bh=hy8rET7hYYBg0xwi+2V7cVROMb/ePPqC2CVMKJ4Z8HY=; b=dJ5N0E47r1Sn+8KVat4bCZ5OfJ
+	frCkZdVAj86oW+iooZ1IPB5BDEQQwGF/79QE9IF2ZU9zj+Dc0jyPUQWVd6B8P1VzHqxA+x/8VmZyR
+	H0aF2ZLGdyncHWp6n+uMJqk4pZNhbCa8JkH6P3kf/nnmvyTmO0g5d9Sn+skoflLyZAlM=;
+Received: from Debian-exim by smtp.timeweb.ru with local (Exim 4.97)
+	id 1x8Z23-000000000mZ-27M1
+	for noreply@horecago.tech;
+	Mon, 21 Sep 2026 11:05:47 +0300
+X-Failed-Recipients: sleonov@cosmosgroup.ru
+Auto-Submitted: auto-replied
+From: Mail Delivery System <Mailer-Daemon@timeweb.ru>
+To: noreply@horecago.tech
+References: <e8c644b3-0375-59cb-90aa-99263ce6b48c@horecago.tech>
+Content-Type: multipart/report; report-type=delivery-status; boundary=1789977947-eximdsn-654494557
+MIME-Version: 1.0
+Subject: Mail delivery failed: returning message to sender
+Message-Id: <E1x8Z23-000000000mZ-27M1@smtp.timeweb.ru>
+Date: Mon, 21 Sep 2026 11:05:47 +0300
+
+--1789977947-eximdsn-654494557
+Content-type: text/plain; charset=us-ascii
+
+This message was created automatically by mail delivery software.
+
+A message that you sent could not be delivered to one or more of its
+recipients. This is a permanent error. The following address(es) failed:
+
+  sleonov@cosmosgroup.ru
+    host nmail.cosmosgroup.ru [212.248.79.247]
+    SMTP error from remote mail server after end of data:
+    550 5.7.1 This message is blocked due to security reason
+
+--1789977947-eximdsn-654494557
+Content-type: message/delivery-status
+
+Reporting-MTA: dns; smtp.timeweb.ru
+
+Action: failed
+Final-Recipient: rfc822;sleonov@cosmosgroup.ru
+Status: 5.0.0
+Remote-MTA: dns; nmail.cosmosgroup.ru
+Diagnostic-Code: smtp; 550 5.7.1 This message is blocked due to security reason
+
+--1789977947-eximdsn-654494557
+Content-type: message/rfc822
+
+Return-path: <noreply@horecago.tech>
+Received: from [5.42.117.211] (helo=[127.0.0.1])
+	by smtp.timeweb.ru with esmtpsa  (TLS1.3) tls TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+	(Exim 4.97)
+	(envelope-from <noreply@horecago.tech>)
+	id 1x8Z22-000000000js-0Hes
+	for sleonov@cosmosgroup.ru;
+	Mon, 21 Sep 2026 11:05:46 +0300
+From: noreply@horecago.tech
+To: sleonov@cosmosgroup.ru
+Subject: =?UTF-8?Q?=D0=92=D1=85=D0=BE=D0=B4_=D0=B2_HoReCaGo?=
+Message-ID: <e8c644b3-0375-59cb-90aa-99263ce6b48c@horecago.tech>
+Date: Mon, 21 Sep 2026 08:05:45 +0000
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="--_NmP-132f2224ea03a4be-Part_1"
+
+----_NmP-132f2224ea03a4be-Part_1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+=D0=92=D0=BE=D0=B9=D1=82=D0=B8: https://horecago.tech/auth/verify?=
+token=3D3edb22fcead9278ccad16d353bd3a1e0005ade022d2f2ced5b2595ad6179b406
+----_NmP-132f2224ea03a4be-Part_1
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+
+    <p>=D0=97=D0=B4=D1=80=D0=B0=D0=B2=D1=81=D1=82=D0=B2=D1=83=D0=B9=
+=D1=82=D0=B5,</p>
+    <p>=D0=A7=D1=82=D0=BE=D0=B1=D1=8B =
+=D0=B2=D0=BE=D0=B9=D1=82=D0=B8 =D0=B2 HoReCaGo, =D0=BF=D0=B5=D1=80=D0=B5=
+=D0=B9=D0=B4=D0=B8=D1

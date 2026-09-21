@@ -64,7 +64,7 @@ export async function notify(
   });
 
   const { html, text } = renderEmail(input);
-  const delivery = await sendEmail(user.email, input.title, html, text);
+  const delivery = await sendEmail(user.email, input.title, html, text, input.kind);
 
   return { saved: true, emailed: delivery.ok, pushed };
 }
