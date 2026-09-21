@@ -9,6 +9,10 @@ export async function saveHrOnboarding(formData: FormData) {
   const user = await requireUser();
   if (user.role !== "HR") redirect("/");
 
+  // Первое заполнение ведёт в кабинет, правка — обратно в профиль: иначе
+  // заказчик, поменявший телефон, каждый раз улетал бы на дашборд.
+  const firstTime = !user.hrProfile;
+
   const name = String(formData.get("name") ?? "").trim();
   const phone = String(formData.get("phone") ?? "").trim();
   const hotelName = String(formData.get("hotelName") ?? "").trim();
@@ -22,5 +26,5 @@ export async function saveHrOnboarding(formData: FormData) {
   });
   await upsertClientOrgForUser(user.id, hotelName);
 
-  redirect("/hr");
+  redirect(firstTime ? "/hr" : "/profile");
 }

@@ -29,6 +29,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   expired: "Ссылка устарела. Введите почту ещё раз, мы пришлём новую.",
   used: "Ссылка уже использована. Введите почту ещё раз.",
   mail: "Не удалось отправить письмо. Попробуйте ещё раз через минуту.",
+  credentials: "Неверная почта или пароль.",
+  locked:
+    "Слишком много попыток. Попробуйте через 15 минут или войдите по ссылке из письма — оставьте поле пароля пустым.",
   role: "Выберите, кто вы — соискатель, агентство или работодатель.",
 };
 
@@ -41,13 +44,16 @@ export default function LoginPage() {
   const params = useSearchParams();
   const [role, setRole] = useState<Role | null>(normalizeInitialRole(params.get("role")));
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [sent, setSent] = useState<{ url?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(errorMessage(params.get("error")));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!role) {
+    // Роль нужна только новой регистрации по ссылке: у того, кто входит
+    // паролем, она уже есть.
+    if (!password && !role) {
       setError("Выберите, кто вы");
       return;
     }
@@ -56,7 +62,7 @@ export default function LoginPage() {
     const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, role }),
+      body: JSON.stringify({ email, role, password: password || undefined }),
     });
     setLoading(false);
     if (!res.ok) {
@@ -65,6 +71,12 @@ export default function LoginPage() {
       return;
     }
     const j = await res.json();
+    // Вход по паролю уже завёл сессию — письма не будет, ведём внутрь.
+    if (j.role) {
+      window.location.href =
+        j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency" : "/feed";
+      return;
+    }
     setSent({ url: j.url });
   }
 
@@ -136,9 +148,23 @@ export default function LoginPage() {
               />
             </div>
           </div>
+          <div>
+            <label className="label">Пароль</label>
+            <input
+              type="password"
+              className="input"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Если вы его задали"
+              autoComplete="current-password"
+            />
+            <p className="text-xs text-ink-500 mt-1">
+              Оставьте пустым — пришлём ссылку для входа. Пароль задаётся в профиле.
+            </p>
+          </div>
           {error && <div className="text-sm text-red-600">{error}</div>}
           <button className="btn-primary w-full !py-3" disabled={loading}>
-            {loading ? "Отправка..." : "Получить ссылку"}
+            {loading ? "Проверяем..." : password ? "Войти" : "Получить ссылку"}
           </button>
         </form>
       </div>
