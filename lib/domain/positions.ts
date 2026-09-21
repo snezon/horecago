@@ -47,3 +47,48 @@ export async function mergePosition(
     duplicates: skills.length - moved.length,
   };
 }
+
+/**
+ * Разводит склейку «Ресепшн/Администратор» на две позиции: это разные работы,
+ * и соискатель на ресепшн не тот же человек, что администратор зала.
+ *
+ * Старая запись переименовывается, а не удаляется: на ней висят смены и
+ * навыки работников, и удаление стёрло бы их историю. Если «Администратор»
+ * уже заведён, переименование упёрлось бы в уникальность имени — в этом
+ * случае переносим всё на существующую позицию через mergePosition.
+ */
+export async function splitReceptionAdmin(): Promise<{
+  renamed: string;
+  created: string;
+}> {
+  const merged = await prisma.position.findUnique({
+    where: { name: "Ресепшн/Администратор" },
+  });
+
+  if (merged) {
+    const existingAdmin = await prisma.position.findUnique({
+      where: { name: "Администратор" },
+    });
+    if (existingAdmin) {
+      await mergePosition(merged.id, existingAdmin.id);
+    } else {
+      await prisma.position.update({
+        where: { id: merged.id },
+        data: { name: "Администратор" },
+      });
+    }
+  }
+
+  await prisma.position.upsert({
+    where: { name: "Администратор" },
+    update: {},
+    create: { name: "Администратор" },
+  });
+  await prisma.position.upsert({
+    where: { name: "Ресепшн" },
+    update: {},
+    create: { name: "Ресепшн" },
+  });
+
+  return { renamed: "Администратор", created: "Ресепшн" };
+}
