@@ -6,6 +6,8 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { AccessBadges } from "@/app/_components/AccessBadges";
+import { WorkerCommitments } from "@/app/_components/WorkerCommitments";
+import { commitmentsFor } from "@/lib/domain/commitments";
 import { locationLine } from "@/lib/domain/location";
 import { updateShift, hireApplicant, rejectApplicant, releaseApplicant } from "../actions";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
@@ -152,6 +154,14 @@ export default async function HRShiftPage({
   }
 
   const agencyMap = await representingAgencies(workerIds);
+
+  // Занятость на других сменах — то, чего заказчик не видит нигде, а именно
+  // она чаще всего оборачивается невыходом.
+  const commitments = await commitmentsFor(
+    shift.applications.map((a) => a.workerId),
+    new Date(),
+    shift.id,
+  );
 
   const pending = shift.applications.filter((a) => a.status === "PENDING");
   const hired = shift.applications.filter((a) => a.status === "HIRED");
@@ -362,6 +372,13 @@ export default async function HRShiftPage({
 
                   <MatchBadge shift={shift} profile={a.worker.workerProfile} />
 
+                  <WorkerCommitments
+                    commitments={commitments.get(a.workerId) ?? []}
+                    shiftStart={shift.shiftStart}
+                    shiftEnd={shift.shiftEnd}
+                    className="mb-3"
+                  />
+
                   {skills.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 mb-3">
                       {skills.map((s) => (
@@ -429,6 +446,12 @@ export default async function HRShiftPage({
                       </form>
                     )}
                   </div>
+                  <WorkerCommitments
+                    commitments={commitments.get(a.workerId) ?? []}
+                    shiftStart={shift.shiftStart}
+                    shiftEnd={shift.shiftEnd}
+                    className="mt-2"
+                  />
                   <CandidateDocuments docs={wDocs} shiftStart={shift.shiftStart} urgent />
                 </li>
               );
