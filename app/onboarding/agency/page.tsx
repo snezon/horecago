@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { saveAgencyOnboarding } from "./actions";
+import { CitySelect } from "@/app/_components/CitySelect";
 
 export default async function AgencyOnboardingPage() {
   const user = await getCurrentUser();
@@ -31,6 +32,7 @@ export default async function AgencyOnboardingPage() {
           </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-4">
+          <CitySelect />
           <div>
             <label className="label">Юридическое лицо</label>
             <input name="legalName" className="input" placeholder="ООО «Кадры»" />

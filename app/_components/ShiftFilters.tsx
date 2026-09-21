@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Search, X } from "lucide-react";
+import { CitySelect } from "./CitySelect";
 import { toggleDate, type AvailableDay } from "@/lib/domain/date-filter";
 
 export interface FilterValues {
@@ -48,16 +49,7 @@ export function ShiftFilters({
         <input type="hidden" name="dates" value={values.dates.join(",")} />
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label className="label">Город</label>
-            <input
-              name="city"
-              className="input"
-              defaultValue={values.city}
-              placeholder="Москва"
-              autoComplete="address-level2"
-            />
-          </div>
+          <CitySelect defaultValue={values.city} />
           <div>
             <label className="label">Профессия</label>
             <select name="position" className="input" defaultValue={values.positionId ?? ""}>

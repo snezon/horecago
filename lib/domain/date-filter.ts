@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { dayKey } from "@/lib/domain/feed-days";
 import { relativeDate } from "@/lib/datetime";
+import { cityKeyOf } from "@/lib/domain/city";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -64,9 +65,9 @@ export interface ShiftFilter {
 /**
  * Условие поиска смен.
  *
- * Город ищем и по своему полю, и по адресу: у большинства смен город отдельно
- * не заполнен, а в адресе он есть всегда — иначе фильтр молча не находил бы
- * ничего.
+ * Город сравниваем по ключу, а не по подстроке: SQLite не приводит кириллицу
+ * к нижнему регистру, и «москва» иначе не находила «Москва». Ключи у смен
+ * проставляет `scripts/backfill-city-keys.ts` и сама форма смены.
  */
 export function shiftWhere(
   filter: ShiftFilter,
@@ -89,10 +90,8 @@ export function shiftWhere(
     };
   }
 
-  const city = filter.city?.trim();
-  if (city) {
-    where.OR = [{ city: { contains: city } }, { address: { contains: city } }];
-  }
+  const cityKey = cityKeyOf(filter.city);
+  if (cityKey) where.cityKey = cityKey;
 
   const dates = filter.dates ?? [];
   if (dates.length > 0) {

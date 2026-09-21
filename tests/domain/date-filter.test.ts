@@ -83,11 +83,18 @@ describe("shiftWhere", () => {
     expect(w.payment).toEqual({ gte: 4000, lte: 8000 });
   });
 
-  it("город ищет и по полю города, и по адресу", () => {
-    // На проде у смен город почти нигде не заполнен, а в адресе он есть
-    // всегда — иначе фильтр молча не находил бы ничего.
-    const w = shiftWhere({ city: " Москва " }, NOW) as { OR?: unknown[] };
-    expect(w.OR).toHaveLength(2);
+  it("город сравнивается по ключу, а не по строке", () => {
+    // SQLite не приводит кириллицу к нижнему регистру: «москва» иначе не
+    // находила «Москва».
+    const a = shiftWhere({ city: " Москва " }, NOW) as Record<string, unknown>;
+    const b = shiftWhere({ city: "москва" }, NOW) as Record<string, unknown>;
+    expect(a.cityKey).toBe("москва");
+    expect(a.cityKey).toBe(b.cityKey);
+  });
+
+  it("приставка «г.» городу не мешает", () => {
+    const w = shiftWhere({ city: "г. Клин" }, NOW) as Record<string, unknown>;
+    expect(w.cityKey).toBe("клин");
   });
 
   it("выбранные даты сужают поиск по дням", () => {

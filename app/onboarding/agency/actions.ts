@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createOrg } from "@/lib/domain/orgs";
+import { cityKeyOf } from "@/lib/domain/city";
 
 export async function saveAgencyOnboarding(formData: FormData) {
   const user = await requireUser();
@@ -13,6 +14,7 @@ export async function saveAgencyOnboarding(formData: FormData) {
   const phone = String(formData.get("phone") ?? "").trim();
   const legalName = String(formData.get("legalName") ?? "").trim() || undefined;
   const inn = String(formData.get("inn") ?? "").trim() || undefined;
+  const city = String(formData.get("city") ?? "").trim().slice(0, 80) || undefined;
 
   if (!name) redirect("/onboarding/agency?error=name");
 
@@ -21,7 +23,7 @@ export async function saveAgencyOnboarding(formData: FormData) {
     data: { name: contactName, phone },
   });
 
-  await createOrg({ type: "AGENCY", name, legalName, inn, ownerUserId: user.id });
+  await createOrg({ type: "AGENCY", name, legalName, inn, city, ownerUserId: user.id });
 
   redirect("/agency");
 }

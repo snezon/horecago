@@ -1,4 +1,5 @@
 import { Search } from "lucide-react";
+import { CitySelect } from "./CitySelect";
 
 /**
  * Поиск подработки на главной. Отправляет в ленту: там живут результаты,
@@ -13,10 +14,7 @@ export function HomeSearch({
   return (
     <form action="/feed" method="get" className="card">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">
-        <div>
-          <label className="label">Город</label>
-          <input name="city" className="input" placeholder="Москва" autoComplete="address-level2" />
-        </div>
+        <CitySelect />
         <div>
           <label className="label">Профессия</label>
           <select name="position" className="input" defaultValue="">

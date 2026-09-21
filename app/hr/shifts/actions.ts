@@ -10,6 +10,7 @@ import { describeShiftChanges, notifyHiredAboutChanges } from "@/lib/domain/shif
 import { computeDecideAt, DEFAULT_AUTO_HIRE_WINDOW_MIN } from "@/lib/domain/auto-hire";
 import { formatMetroSelection } from "@/lib/domain/metro-input";
 import { resolveStations } from "@/lib/domain/metro";
+import { cityKeyOf } from "@/lib/domain/city";
 import { buildHourlyRange, buildDailyRange, type ShiftKind } from "@/lib/domain/shift-time";
 
 /**
@@ -55,6 +56,9 @@ async function parseRequirements(formData: FormData) {
   const rawWindow = Number(formData.get("autoHireWindowMin"));
   return {
     city,
+    // Ключ считается там же, где пишется город: разные формулы в разных
+    // местах и есть тот разнобой, когда смена не находится по своему городу.
+    cityKey: cityKeyOf(city),
     metro,
     requireMedBook: Boolean(formData.get("requireMedBook")),
     requireWorkPermit: Boolean(formData.get("requireWorkPermit")),

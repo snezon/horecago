@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { cityKeyOf } from "@/lib/domain/city";
 
 export type OrgType = "CLIENT" | "AGENCY";
 export type MemberRole = "OWNER" | "MANAGER" | "SUPERVISOR";
@@ -9,6 +10,7 @@ export async function createOrg(input: {
   legalName?: string;
   inn?: string;
   ownerUserId: string;
+  city?: string;
   verified?: boolean;
 }) {
   const org = await prisma.org.create({
@@ -17,6 +19,8 @@ export async function createOrg(input: {
       name: input.name,
       legalName: input.legalName ?? null,
       inn: input.inn ?? null,
+      city: input.city ?? null,
+      cityKey: cityKeyOf(input.city),
       verified: input.verified ?? false,
     },
   });

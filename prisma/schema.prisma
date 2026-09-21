@@ -47,6 +47,10 @@ model Org {
   name      String
   legalName String?
   inn       String?
+  // Город организации: показываем как выбрали, ищем по ключу — сравнение
+  // городов во всём продукте идёт только по ключу.
+  city      String?
+  cityKey   String?
   verified  Boolean  @default(false)
   createdAt DateTime @default(now())
 
@@ -75,6 +79,7 @@ model HRProfile {
   // Город заказчика: новая смена берёт его отсюда, чтобы не спрашивать одно
   // и то же в каждой форме.
   city      String?
+  cityKey   String?
   user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -172,6 +177,9 @@ model Shift {
 
   // Условия смены. Незаданное условие никого не отсеивает.
   city             String?
+  // Ключ города — по нему и идёт поиск: SQLite не сравнивает кириллицу без
+  // учёта регистра, и «москва» иначе не находит «Москва».
+  cityKey          String?
   metro            String?  // станции метро рядом со сменой
   requireMedBook   Boolean  @default(false)
   requireWorkPermit Boolean @default(false)
@@ -190,6 +198,7 @@ model Shift {
 
   @@index([shiftStart])
   @@index([status, shiftStart])
+  @@index([cityKey])
   @@index([autoHire, autoHireDoneAt, autoHireDecideAt])
 }
 

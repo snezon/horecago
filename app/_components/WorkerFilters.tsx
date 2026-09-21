@@ -1,4 +1,5 @@
 import type { WorkerFilters } from "@/lib/domain/worker-filter";
+import { CitySelect } from "./CitySelect";
 
 /** Ссылка на позицию, не теряющая уже выбранные фильтры. */
 export function positionHref(
@@ -36,8 +37,7 @@ export function WorkerFiltersForm({
       )}
 
       <div className="flex-1 min-w-[150px]">
-        <label className="label">Город</label>
-        <input name="city" className="input" defaultValue={filters.city ?? ""} placeholder="Москва" />
+        <CitySelect defaultValue={filters.city ?? ""} />
       </div>
 
       <div className="flex-1 min-w-[180px]">
