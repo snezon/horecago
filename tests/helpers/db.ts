@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 export { prisma };
 
 export async function resetDb() {
+  await prisma.review.deleteMany();
   await prisma.notification.deleteMany();
   await prisma.pushSubscription.deleteMany();
   await prisma.representation.deleteMany();

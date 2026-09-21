@@ -12,6 +12,8 @@ import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFiel
 import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
+import { ReviewForm } from "@/app/_components/ReviewForm";
+import { submitOutcome } from "@/app/reviews/actions";
 import { MatchBadge } from "@/app/_components/MatchBadge";
 import { shiftLabel, toDateInput, toTimeInput, formatRub } from "@/lib/datetime";
 import { representingAgencies } from "@/lib/domain/representation";
@@ -122,6 +124,7 @@ export default async function HRShiftPage({
     include: {
       position: true,
       files: true,
+      reviews: true,
       applications: {
         orderBy: { createdAt: "desc" },
         include: {
@@ -155,6 +158,14 @@ export default async function HRShiftPage({
   const rejected = shift.applications.filter((a) => a.status === "REJECTED");
 
   const progress = (shift.hiredCount / shift.headcount) * 100;
+
+  // Исход отмечают только после смены; отзыв заказчик пишет, когда хоть кто-то
+  // вышел и он ещё не высказался по этой смене.
+  const shiftIsOver = shift.shiftEnd.getTime() <= Date.now();
+  const showedUp = hired.filter((a) => a.outcome === "SHOWED");
+  const alreadyReviewed = shift.reviews.some((r) => r.authorId === user.id);
+  const canReview = shiftIsOver && showedUp.length > 0 && !alreadyReviewed;
+  const reviewSubject = showedUp[0]?.worker.name ?? "работника";
 
   return (
     <div className="space-y-6">
@@ -386,18 +397,49 @@ export default async function HRShiftPage({
                       <div className="font-medium text-sm truncate">{a.worker.name}</div>
                       <div className="text-xs text-ink-500">{a.worker.phone}</div>
                     </div>
-                    <form action={releaseApplicant}>
-                      <input type="hidden" name="appId" value={a.id} />
-                      <button className="btn-secondary !py-1 !px-2 text-xs" title="Снять найм — место вернётся в смену">
-                        Снять
-                      </button>
-                    </form>
+                    {shiftIsOver ? (
+                      a.outcome === null ? (
+                        <div className="flex gap-1.5 shrink-0">
+                          <form action={submitOutcome}>
+                            <input type="hidden" name="appId" value={a.id} />
+                            <input type="hidden" name="shiftId" value={shift.id} />
+                            <input type="hidden" name="outcome" value="SHOWED" />
+                            <button className="btn-secondary !py-1 !px-2 text-xs">Вышел</button>
+                          </form>
+                          <form action={submitOutcome}>
+                            <input type="hidden" name="appId" value={a.id} />
+                            <input type="hidden" name="shiftId" value={shift.id} />
+                            <input type="hidden" name="outcome" value="NO_SHOW" />
+                            <button className="btn-ghost !py-1 !px-2 text-xs">Не вышел</button>
+                          </form>
+                        </div>
+                      ) : (
+                        <span
+                          className={a.outcome === "SHOWED" ? "badge-success shrink-0" : "badge-warning shrink-0"}
+                        >
+                          {a.outcome === "SHOWED" ? "Вышел" : "Не вышел"}
+                        </span>
+                      )
+                    ) : (
+                      <form action={releaseApplicant}>
+                        <input type="hidden" name="appId" value={a.id} />
+                        <button className="btn-secondary !py-1 !px-2 text-xs" title="Снять найм — место вернётся в смену">
+                          Снять
+                        </button>
+                      </form>
+                    )}
                   </div>
                   <CandidateDocuments docs={wDocs} shiftStart={shift.shiftStart} urgent />
                 </li>
               );
             })}
           </ul>
+
+          {canReview && (
+            <div className="mt-4">
+              <ReviewForm shiftId={shift.id} subjectLabel={reviewSubject} />
+            </div>
+          )}
         </section>
       )}
 

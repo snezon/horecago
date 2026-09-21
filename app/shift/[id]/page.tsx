@@ -11,6 +11,7 @@ import { seatsLabelForWorker } from "@/lib/domain/seats";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
+import { ReviewForm } from "@/app/_components/ReviewForm";
 
 
 /** Условия смены человеческой строкой — работник должен понимать, за что борется. */
@@ -41,6 +42,14 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
         where: { shiftId_workerId: { shiftId: shift.id, workerId: user.id } },
       })
     : null;
+
+  // Отзыв доступен, когда заказчик отметил выход и человек ещё не высказался.
+  const myReview = user
+    ? await prisma.review.findUnique({
+        where: { shiftId_authorId: { shiftId: shift.id, authorId: user.id } },
+      })
+    : null;
+  const canReview = myApp?.status === "HIRED" && myApp.outcome === "SHOWED" && !myReview;
 
   const isClosed = shift.status === "CLOSED";
 
@@ -112,6 +121,13 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
 
         <ShiftFileList files={shift.files} />
       </article>
+
+      {canReview && (
+        <ReviewForm
+          shiftId={shift.id}
+          subjectLabel={shift.hr.hrProfile?.hotelName ?? "работодателя"}
+        />
+      )}
 
       {myApp ? (
         <ApplicationStatus app={myApp} shift={shift} isClosed={isClosed} />

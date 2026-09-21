@@ -8,7 +8,8 @@ export type NotificationKind =
   | "HIRE_RELEASED"
   | "SHIFT_CHANGED"
   | "NEW_APPLICATION"
-  | "AUTO_HIRE_DONE";
+  | "AUTO_HIRE_DONE"
+  | "REVIEW_REQUESTED";
 
 export interface NotificationInput {
   kind: NotificationKind;
