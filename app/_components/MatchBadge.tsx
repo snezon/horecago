@@ -22,7 +22,7 @@ export function MatchBadge({
   if (!hasConditions) return null;
 
   const { fits, failed } = matchShift(shift, profile);
-  const reasons = describeFailures(failed, profile);
+  const reasons = describeFailures(failed);
 
   return (
     <div className="mb-3">

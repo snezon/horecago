@@ -1,20 +1,13 @@
 import { isMedBookExpired } from "@/lib/domain/med-book";
 import { sanitizeMetroInput, stationKey } from "@/lib/domain/metro-input";
-import { formatRub } from "@/lib/datetime";
 
-export type CriterionKey =
-  | "city"
-  | "metro"
-  | "medBook"
-  | "workPermit"
-  | "payment";
+export type CriterionKey = "city" | "metro" | "medBook" | "workPermit";
 
 export const CRITERIA_LABELS: Record<CriterionKey, string> = {
   city: "город",
   metro: "метро",
   medBook: "медкнижка",
   workPermit: "разрешение на работу",
-  payment: "ставка",
 };
 
 export interface ShiftRequirements {
@@ -38,14 +31,10 @@ export interface WorkerMatchProfile {
 /**
  * Причины, по которым кандидат не подошёл, человеческими словами.
  *
- * Голая подпись условия («не хватает: ставка») читалась наоборот: заказчик
- * понимал её как «кандидат не указал ставку», хотя смысл в том, что нижняя
- * граница кандидата выше оплаты смены.
+ * Голая подпись условия («не хватает: медкнижка») читается двусмысленно —
+ * то ли её нет, то ли она не нужна. Причина должна быть сказана словами.
  */
-export function describeFailures(
-  failed: CriterionKey[],
-  worker: WorkerMatchProfile,
-): string[] {
+export function describeFailures(failed: CriterionKey[]): string[] {
   const texts: string[] = [];
   for (const key of failed) {
     switch (key) {
@@ -60,15 +49,6 @@ export function describeFailures(
         break;
       case "workPermit":
         texts.push("нет разрешения на работу");
-        break;
-      case "payment":
-        // Условие оплаты проверяется всегда, но объяснять нечего, когда
-        // нижней границы у человека нет вовсе.
-        if (worker.minPayment != null) {
-          texts.push(
-            `ожидает от ${formatRub(worker.minPayment)} ₽ — больше оплаты смены`,
-          );
-        }
         break;
     }
   }
@@ -95,8 +75,9 @@ function stationsOverlap(shiftMetro: string, workerMetro: string): boolean {
  * задал, не учитывается вовсе — иначе смена без требований считалась бы
  * «совпавшей на ноль из пяти» и порядок отбора терял смысл.
  *
- * Оплата — условие всегда: деньги на смене есть всегда, а работник, у которого
- * нижняя граница выше, автоматически нанят быть не должен.
+ * Ожидаемая ставка работника условием не является: в подбор он попадает
+ * только через отклик, а откликнуться — значит согласиться на названную
+ * оплату. Отсеивать согласившегося по его же прежним ожиданиям бессмысленно.
  */
 export function matchShift(
   shift: ShiftRequirements,
@@ -122,8 +103,6 @@ export function matchShift(
   }
 
   if (shift.requireWorkPermit) check("workPermit", worker.hasWorkPermit);
-
-  check("payment", worker.minPayment == null || worker.minPayment <= shift.payment);
 
   return { matched, failed, fits: failed.length === 0 };
 }

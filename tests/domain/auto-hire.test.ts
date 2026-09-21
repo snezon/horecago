@@ -90,16 +90,16 @@ describe("rankCandidates", () => {
 
   it("больше совпавших условий — выше", () => {
     const ranked = rankCandidates([
-      { applicationId: "a", createdAt: new Date(1), match: fits(["payment"]) },
-      { applicationId: "b", createdAt: new Date(2), match: fits(["city", "payment"]) },
+      { applicationId: "a", createdAt: new Date(1), match: fits([]) },
+      { applicationId: "b", createdAt: new Date(2), match: fits(["city"]) },
     ]);
     expect(ranked.map((c) => c.applicationId)).toEqual(["b", "a"]);
   });
 
   it("при равенстве выигрывает тот, кто откликнулся раньше", () => {
     const ranked = rankCandidates([
-      { applicationId: "late", createdAt: new Date(2), match: fits(["payment"]) },
-      { applicationId: "early", createdAt: new Date(1), match: fits(["payment"]) },
+      { applicationId: "late", createdAt: new Date(2), match: fits([]) },
+      { applicationId: "early", createdAt: new Date(1), match: fits([]) },
     ]);
     expect(ranked.map((c) => c.applicationId)).toEqual(["early", "late"]);
   });
