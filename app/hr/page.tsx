@@ -4,6 +4,7 @@ import { Plus, Users, Bell, Briefcase, MapPin, Calendar, Wallet } from "lucide-r
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shiftLabel, formatRub } from "@/lib/datetime";
+import { isBurned } from "@/lib/domain/feed-days";
 
 const SHIFTS_LIMIT = 100;
 
@@ -23,7 +24,15 @@ export default async function HRDashboardPage() {
     take: SHIFTS_LIMIT,
   });
 
-  const open = shifts.filter((s) => s.status === "OPEN").length;
+  // Прошедшие смены уходят в архив: открытая смена с прошедшим началом
+  // сгорела — никого она уже не наймёт, и висеть в работе ей незачем.
+  const now = new Date();
+  const active = shifts.filter((s) => s.shiftStart.getTime() > now.getTime());
+  const archived = shifts
+    .filter((s) => s.shiftStart.getTime() <= now.getTime())
+    .reverse();
+
+  const open = active.filter((s) => s.status === "OPEN").length;
   const totalHired = shifts.reduce((acc, s) => acc + s.hiredCount, 0);
   const totalPending = shifts.reduce((acc, s) => acc + s._count.applications, 0);
 
@@ -52,17 +61,19 @@ export default async function HRDashboardPage() {
 
       <section>
         <h2 className="section-title mb-4">Смены</h2>
-        {shifts.length === 0 ? (
+        {active.length === 0 ? (
           <div className="card text-center py-12">
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-ink-100 text-ink-500 mb-3">
               <Briefcase className="w-6 h-6" />
             </div>
-            <p className="text-ink-600 mb-4">Пока нет ни одной смены</p>
+            <p className="text-ink-600 mb-4">
+              {archived.length > 0 ? "Предстоящих смен нет" : "Пока нет ни одной смены"}
+            </p>
             <Link href="/hr/shifts/new" className="btn-primary">Создать первую</Link>
           </div>
         ) : (
           <ul className="space-y-3">
-            {shifts.map((s) => (
+            {active.map((s) => (
               <li key={s.id}>
                 <Link href={`/hr/shifts/${s.id}`} className="card-interactive block cursor-pointer">
                   <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -106,6 +117,35 @@ export default async function HRDashboardPage() {
           <p className="text-sm text-ink-500 mt-3">Показаны первые {SHIFTS_LIMIT} — уточните фильтр</p>
         )}
       </section>
+
+      {archived.length > 0 && (
+        <section>
+          <details className="card">
+            <summary className="cursor-pointer text-sm text-ink-600 select-none">
+              Архив ({archived.length})
+            </summary>
+            <ul className="mt-3 space-y-2">
+              {archived.map((s) => (
+                <li key={s.id} className="flex items-center justify-between gap-3 flex-wrap text-sm">
+                  <Link href={`/hr/shifts/${s.id}`} className="text-ink-700 hover:text-ink-900 underline">
+                    {s.title}
+                  </Link>
+                  <span className="text-ink-500">
+                    {shiftLabel(s.shiftStart, s.shiftEnd)} ·{" "}
+                    {isBurned(s, now) ? (
+                      <span className="text-red-600">
+                        сгорела, набрано {s.hiredCount} из {s.headcount}
+                      </span>
+                    ) : (
+                      <>набрана: {s.hiredCount} из {s.headcount}</>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </section>
+      )}
     </div>
   );
 }

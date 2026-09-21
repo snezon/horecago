@@ -14,6 +14,8 @@ export async function applyToShift(formData: FormData) {
   const shiftId = String(formData.get("shiftId"));
   const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
   if (!shift || shift.status === "CLOSED") return;
+  // Смена, у которой время начала прошло, сгорела: откликаться некуда.
+  if (shift.shiftStart.getTime() <= Date.now()) return;
 
   if (!user.workerProfile) redirect("/onboarding/worker");
 
