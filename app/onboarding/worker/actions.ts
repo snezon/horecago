@@ -34,6 +34,8 @@ export async function saveWorkerOnboarding(formData: FormData) {
   );
   // Три состояния, а не галочка: «не указано» — честный ответ, пока человек
   // не выбрал, и заказчик видит именно его, а не молчаливое «не гражданин».
+  const firstTime = !user.workerProfile;
+
   const citizenshipRaw = String(formData.get("citizenship") ?? "");
   const isRussianCitizen =
     citizenshipRaw === "RU" ? true : citizenshipRaw === "OTHER" ? false : null;
@@ -61,5 +63,7 @@ export async function saveWorkerOnboarding(formData: FormData) {
     await recordConsent(user.id);
   }
 
-  redirect("/feed");
+  // Первый раз ведём в профиль: там и фото, без которого отклик не пройдёт,
+  // и пароль, который снимает зависимость от писем.
+  redirect(firstTime ? "/profile?welcome=1" : "/feed");
 }
