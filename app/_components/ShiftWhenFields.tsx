@@ -54,6 +54,14 @@ export function ShiftWhenFields({ values = {} }: { values?: Values }) {
         </button>
       </div>
 
+      {kind === "DAILY" && (
+        <p className="text-xs text-ink-500 -mt-1">
+          Вахта — это та же смена с проживанием, только длинная: поставьте
+          заезд и выезд с разницей в неделю и больше, и она так и будет
+          называться.
+        </p>
+      )}
+
       {kind === "HOURLY" ? (
         <>
           <div>

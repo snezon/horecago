@@ -1,5 +1,14 @@
 import { shiftLabel, formatRub } from "@/lib/datetime";
 import { workHours, hourlyRate, type ShiftKind } from "@/lib/domain/shift-time";
+import { plural } from "@/lib/domain/seats";
+
+/**
+ * С какой длины суточная смена называется вахтой. Отдельной сущностью вахта
+ * не стала намеренно: это та же смена с проживанием, только длинная, и вся
+ * механика — занятость, оплата за сутки, найм — работает для неё как есть.
+ * Не хватало ровно слова.
+ */
+export const ROTATION_MIN_DAYS = 7;
 
 interface ShiftTimes {
   kind: string;
@@ -28,6 +37,10 @@ export function whenSummary(shift: ShiftTimes): string {
 
   if (kindOf(shift.kind) === "DAILY") {
     const tail = hours ? ` · работа ${hours} ч в сутки` : "";
+    const days = daysOf(shift);
+    if (days >= ROTATION_MIN_DAYS) {
+      return `${when} · Вахта: ${days} ${plural(days, "день", "дня", "дней")} с проживанием${tail}`;
+    }
     return `${when} · сутки с размещением${tail}`;
   }
   return hours ? `${when} · ${hours} часов` : when;

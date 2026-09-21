@@ -50,3 +50,35 @@ describe("paymentSummary", () => {
     expect(s).not.toContain("₽/ч");
   });
 });
+
+describe("вахта", () => {
+  const rotation = {
+    kind: "DAILY",
+    payment: 6000,
+    shiftStart: new Date(2026, 9, 1, 14),
+    shiftEnd: new Date(2026, 9, 15, 14),
+    workHoursPerDay: 12,
+  };
+
+  it("длинная суточная смена называется вахтой и указывает длину", () => {
+    // Отдельной сущности вахта не требует: это та же смена с проживанием,
+    // только длинная. Не хватало ровно слова.
+    const s = whenSummary(rotation);
+    expect(s).toContain("Вахта");
+    expect(s).toContain("14 дней");
+    expect(s).toContain("12 ч в сутки");
+  });
+
+  it("короткая суточная вахтой не называется", () => {
+    const s = whenSummary({ ...rotation, shiftEnd: new Date(2026, 9, 3, 14) });
+    expect(s).toContain("сутки с размещением");
+    expect(s).not.toContain("Вахта");
+  });
+
+  it("оплата вахты считается за все сутки", () => {
+    const s = paymentSummary(rotation).replace(/\s/g, " ");
+    expect(s).toContain("6 000 ₽ за сутки");
+    expect(s).toContain("84 000 ₽");
+  });
+});
+
