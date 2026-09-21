@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hireApplication, releaseHire, syncShiftStatus } from "@/lib/domain/hiring";
 import { notifyHired, notifyHireReleased } from "@/lib/domain/hire-notice";
+import { describeShiftChanges, notifyHiredAboutChanges } from "@/lib/domain/shift-changes";
 import { computeDecideAt, DEFAULT_AUTO_HIRE_WINDOW_MIN } from "@/lib/domain/auto-hire";
 import { formatMetroSelection } from "@/lib/domain/metro-input";
 import { resolveStations } from "@/lib/domain/metro";
@@ -141,6 +142,20 @@ export async function updateShift(formData: FormData) {
   // и этой записью параллельно мог пройти найм. syncShiftStatus сам перечитает
   // актуальный счётчик и условно обновит статус.
   await syncShiftStatus(id);
+
+  // Сравниваем снимок до правки с тем, что записали: нанятый должен узнать
+  // о сдвиге времени, переезде и смене оплаты, а не приехать не в тот час.
+  const changes = describeShiftChanges(v, {
+    title,
+    shiftStart,
+    shiftEnd,
+    address,
+    payment,
+    kind: when.kind,
+    workHoursPerDay: when.workHoursPerDay,
+  });
+  await notifyHiredAboutChanges(id, changes);
+
   revalidatePath(`/hr/shifts/${id}`);
 }
 
