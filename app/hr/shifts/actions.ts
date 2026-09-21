@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hireApplication, releaseHire, syncShiftStatus } from "@/lib/domain/hiring";
-import { notifyHired } from "@/lib/domain/hire-notice";
+import { notifyHired, notifyHireReleased } from "@/lib/domain/hire-notice";
 import { computeDecideAt, DEFAULT_AUTO_HIRE_WINDOW_MIN } from "@/lib/domain/auto-hire";
 import { formatMetroSelection } from "@/lib/domain/metro-input";
 import { resolveStations } from "@/lib/domain/metro";
@@ -178,5 +178,6 @@ export async function releaseApplicant(formData: FormData) {
   if (!app) return;
 
   await releaseHire(appId, user.id);
+  await notifyHireReleased(appId);
   revalidatePath(`/hr/shifts/${app.shiftId}`);
 }

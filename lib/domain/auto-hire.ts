@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { hireApplication } from "@/lib/domain/hiring";
 import { matchShift, type MatchResult } from "@/lib/domain/matching";
 import { notifyHired } from "@/lib/domain/hire-notice";
+import { notify } from "@/lib/domain/notify";
 import { busyWorkerIds } from "@/lib/domain/availability";
 
 /**
@@ -114,14 +115,29 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
   for (const shift of due) {
     const seats = shift.headcount - shift.hiredCount;
     const busy = await busyWorkerIds(shift.shiftStart, shift.shiftEnd, shift.id);
+    let hiredHere = 0;
     for (const candidate of rankCandidates(candidatesOf(shift, busy)).slice(0, seats)) {
       const result = await hireApplication(candidate.applicationId);
       if (result === "HIRED") {
         hired.push(candidate.applicationId);
+        hiredHere += 1;
         await notifyHired(candidate.applicationId);
       }
       if (result === "NO_SEATS") break;
     }
+
+    // Заказчик отдал решение автоматике и на экран не смотрит — о принятом
+    // решении он должен узнать сам, в том числе когда никого не нашлось.
+    await notify(shift.hrId, {
+      kind: "AUTO_HIRE_DONE",
+      title: `Авто-найм: ${shift.title}`,
+      body:
+        hiredHere > 0
+          ? `Занято мест: ${hiredHere}. Смена перешла в добор: подходящие отклики занимают оставшиеся места сразу.`
+          : "Подходящих откликов не нашлось. Смена перешла в добор — можно нанять вручную или дождаться новых.",
+      url: `/hr/shifts/${shift.id}`,
+    });
+
     // Отметку ставим в любом случае: окно закончилось, дальше смена работает
     // в доборе. Иначе прогон каждые пять минут разбирал бы её заново.
     await prisma.shift.update({
