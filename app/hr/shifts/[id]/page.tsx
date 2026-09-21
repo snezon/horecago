@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { AccessBadges } from "@/app/_components/AccessBadges";
 import { WorkerCommitments } from "@/app/_components/WorkerCommitments";
+import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 import { commitmentsFor } from "@/lib/domain/commitments";
 import { locationLine } from "@/lib/domain/location";
 import { updateShift, hireApplicant, rejectApplicant, releaseApplicant } from "../actions";
@@ -322,9 +323,11 @@ export default async function HRShiftPage({
                   <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-3 mb-2">
-                        <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-ink-900 text-accent-400 font-semibold">
-                          {(a.worker.name ?? "?").charAt(0).toUpperCase()}
-                        </div>
+                        <WorkerPhoto
+                          url={a.worker.workerProfile?.photoUrl}
+                          name={a.worker.name}
+                          size="md"
+                        />
                         <div>
                           <div className="font-semibold text-ink-900">{a.worker.name ?? "Без имени"}</div>
                           {locationLine(a.worker.workerProfile) && (

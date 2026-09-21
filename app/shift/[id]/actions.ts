@@ -18,6 +18,9 @@ export async function applyToShift(formData: FormData) {
   if (shift.shiftStart.getTime() <= Date.now()) return;
 
   if (!user.workerProfile) redirect("/onboarding/worker");
+  // Фото обязательно: заказчик нанимает человека, а не строку, и по безликим
+  // откликам он просто не выбирает.
+  if (!user.workerProfile.photoUrl) redirect("/profile?need=photo");
 
   // Повторное нажатие не должно порождать второе письмо заказчику, поэтому
   // отличаем новый отклик от уже существующего, а не полагаемся на upsert.

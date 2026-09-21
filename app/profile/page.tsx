@@ -11,11 +11,12 @@ import { saveWorkerOnboarding } from "@/app/onboarding/worker/actions";
 import { deleteDocument, revokeMyRepresentation } from "./actions";
 import { saveHrOnboarding } from "@/app/onboarding/hr/actions";
 import { PasswordSection } from "@/app/_components/PasswordSection";
+import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 
 export default async function ProfilePage({
   searchParams,
 }: {
-  searchParams: { password?: string };
+  searchParams: { password?: string; photo?: string; need?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
@@ -90,6 +91,36 @@ export default async function ProfilePage({
         <h1 className="text-3xl font-bold mb-1">Мой профиль</h1>
         <p className="text-ink-500 text-sm">Эти данные увидит работодатель в вашем отклике</p>
       </div>
+
+      <section className="card">
+        <h2 className="section-title mb-5">Фото</h2>
+        {searchParams.need === "photo" && (
+          <p className="text-sm text-red-600 mb-3">
+            Чтобы откликаться на смены, добавьте фото. Заказчик нанимает
+            человека, а не строку, — по безликим откликам он просто не выбирает.
+          </p>
+        )}
+        {searchParams.photo === "ok" && (
+          <p className="text-sm text-emerald-600 mb-3">Фото сохранено</p>
+        )}
+        <div className="flex items-center gap-4 flex-wrap">
+          <WorkerPhoto url={user.workerProfile?.photoUrl} name={user.name} size="lg" />
+          <form
+            action="/api/worker-photo"
+            method="post"
+            encType="multipart/form-data"
+            className="flex flex-wrap items-center gap-3"
+          >
+            <input type="file" name="file" accept="image/*" required className="text-sm" />
+            <button className="btn-secondary">
+              {user.workerProfile?.photoUrl ? "Заменить фото" : "Загрузить фото"}
+            </button>
+          </form>
+        </div>
+        <p className="text-xs text-ink-500 mt-3">
+          Обычное фото лица, как на пропуск. До 8 МБ.
+        </p>
+      </section>
 
       <section className="card">
         <h2 className="section-title mb-5">Личные данные</h2>
