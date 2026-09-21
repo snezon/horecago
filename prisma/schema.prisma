@@ -26,6 +26,8 @@ model User {
   representations Representation[]
   notifications     Notification[]
   pushSubscriptions PushSubscription[]
+  reviewsWritten    Review[] @relation("ReviewAuthor")
+  reviewsReceived   Review[] @relation("ReviewSubject")
 }
 
 model Org {
@@ -165,6 +167,7 @@ model Shift {
   position     Position      @relation(fields: [positionId], references: [id])
   applications Application[]
   files        ShiftFile[]
+  reviews      Review[]
 
   @@index([shiftStart])
   @@index([status, shiftStart])
@@ -178,6 +181,10 @@ model Application {
   initiator String   @default("WORKER") // "WORKER" (заявка) | "HR" (приглашение)
   message   String?  // опц. сопроводительное от HR при приглашении
   status    String   @default("PENDING") // "PENDING" | "HIRED" | "REJECTED"
+  // Исход смены отмечает заказчик после её окончания. Это же действие
+  // закрывает сотрудничество и открывает отзывы обеим сторонам.
+  outcome   String?   // null | "SHOWED" | "NO_SHOW"
+  outcomeAt DateTime?
   createdAt DateTime @default(now())
 
   shift  Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
@@ -279,4 +286,25 @@ model PushSubscription {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model Review {
+  id          String    @id @default(cuid())
+  shiftId     String
+  authorId    String
+  subjectId   String
+  authorRole  String    // "WORKER" | "HR" — кто пишет
+  rating      Int       // 1..5
+  text        String?
+  // Пусто, пока действует слепота: до раскрытия чужой отзыв не виден и в
+  // рейтинг не идёт.
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  shift   Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  author  User  @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  subject User  @relation("ReviewSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([shiftId, authorId])
+  @@index([subjectId, publishedAt])
 }
