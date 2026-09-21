@@ -1,0 +1,52 @@
+import { describe, it, expect } from "vitest";
+import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
+
+const hourly = {
+  kind: "HOURLY",
+  payment: 4500,
+  shiftStart: new Date(2026, 8, 23, 9),
+  shiftEnd: new Date(2026, 8, 23, 21),
+  workHoursPerDay: null,
+};
+
+const daily = {
+  kind: "DAILY",
+  payment: 6000,
+  shiftStart: new Date(2026, 8, 23, 14),
+  shiftEnd: new Date(2026, 8, 25, 14),
+  workHoursPerDay: 12,
+};
+
+describe("whenSummary", () => {
+  it("у почасовой показывает время и длину", () => {
+    const s = whenSummary(hourly);
+    expect(s).toContain("09:00–21:00");
+    expect(s).toContain("12 часов");
+  });
+
+  it("у суточной называет тип и рабочие часы в сутки", () => {
+    const s = whenSummary(daily);
+    expect(s).toContain("сутки с размещением");
+    expect(s).toContain("12 ч в сутки");
+  });
+});
+
+describe("paymentSummary", () => {
+  it("у почасовой даёт оплату за смену и ставку в час", () => {
+    const s = paymentSummary(hourly).replace(/\s/g, " ");
+    expect(s).toContain("4 500 ₽ за смену");
+    expect(s).toContain("375 ₽/ч");
+  });
+
+  it("у суточной даёт оплату за сутки, итог за период и ставку в час", () => {
+    const s = paymentSummary(daily).replace(/\s/g, " ");
+    expect(s).toContain("6 000 ₽ за сутки");
+    expect(s).toContain("12 000 ₽");
+    expect(s).toContain("500 ₽/ч");
+  });
+
+  it("без рабочих часов ставку в час не выдумывает", () => {
+    const s = paymentSummary({ ...daily, workHoursPerDay: null });
+    expect(s).not.toContain("₽/ч");
+  });
+});

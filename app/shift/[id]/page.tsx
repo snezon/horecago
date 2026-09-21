@@ -7,8 +7,9 @@ import {
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { applyToShift } from "./actions";
-import { shiftLabel, formatRub } from "@/lib/datetime";
 import { seatsLabelForWorker } from "@/lib/domain/seats";
+import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
+import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
 
 
 /** Условия смены человеческой строкой — работник должен понимать, за что борется. */
@@ -73,17 +74,19 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
           <InfoRow
             icon={<Calendar className="w-4 h-4 text-accent-500" />}
             label="Когда"
-            value={shiftLabel(shift.shiftStart, shift.shiftEnd)}
+            value={whenSummary(shift)}
             bold
           />
           <InfoRow
             icon={<Wallet className="w-4 h-4 text-accent-500" />}
-            label="Оплата за смену"
-            value={`${formatRub(shift.payment)} ₽${shift.paymentNote ? " " + shift.paymentNote : ""}`}
+            label="Оплата"
+            value={`${paymentSummary(shift)}${shift.paymentNote ? " " + shift.paymentNote : ""}`}
             bold
           />
           <InfoRow icon={<MapPin className="w-4 h-4 text-ink-400" />} label="Адрес" value={shift.address} />
         </div>
+
+        <ShiftPerksBadges shift={shift} />
 
         {shift.autoHire && (
           <div className="rounded-lg bg-ink-50 border border-ink-200/70 p-3 mb-6 text-sm text-ink-700">

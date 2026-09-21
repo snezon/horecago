@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { MapPin, Wallet, Building2, Calendar, Users } from "lucide-react";
 import { prisma } from "@/lib/db";
-import { shiftLabel, formatRub } from "@/lib/datetime";
 import { plural, seatsLabelForWorker } from "@/lib/domain/seats";
+import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 
 export const dynamic = "force-dynamic";
 
@@ -67,11 +67,11 @@ export default async function FeedPage({ searchParams }: { searchParams: { posit
                   <div className="space-y-1.5 text-sm">
                     <div className="flex items-center gap-2 text-ink-900 font-medium">
                       <Calendar className="w-4 h-4 text-accent-500 shrink-0" />
-                      {shiftLabel(s.shiftStart, s.shiftEnd)}
+                      {whenSummary(s)}
                     </div>
                     <div className="flex items-center gap-2 text-ink-900 font-semibold">
                       <Wallet className="w-4 h-4 text-accent-500 shrink-0" />
-                      {formatRub(s.payment)} ₽ {s.paymentNote ?? ""}
+                      {paymentSummary(s)} {s.paymentNote ?? ""}
                     </div>
                     <div className="flex items-center gap-2 text-ink-700 pt-1">
                       <Building2 className="w-4 h-4 text-ink-400 shrink-0" />
