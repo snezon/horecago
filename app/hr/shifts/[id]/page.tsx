@@ -196,9 +196,12 @@ export default async function HRShiftPage({
         </div>
 
         {shift.status === "OPEN" && (
-          <div className="mb-4">
+          <div className="mb-4 flex flex-wrap gap-2">
             <Link href={`/workers?shift=${shift.id}`} className="btn-secondary">
               Подобрать людей под эту смену
+            </Link>
+            <Link href={`/hr/shifts/new?from=${shift.id}`} className="btn-secondary">
+              Повторить
             </Link>
           </div>
         )}
