@@ -2,10 +2,23 @@ import { relativeDate } from "@/lib/datetime";
 
 const SOON_MS = 3 * 3600_000;
 
+/**
+ * Сколько дней показываем колонками — ближайшая неделя. Всё, что дальше,
+ * живёт в календаре: смены, расписанные на месяцы вперёд, иначе развернули бы
+ * ленту в сотню дневных колонок, и ближайшие дни в ней потерялись бы.
+ */
+export const FEED_HORIZON_DAYS = 7;
+
 function startOfDay(d: Date): Date {
   const x = new Date(d);
   x.setHours(0, 0, 0, 0);
   return x;
+}
+
+/** «2026-10-20» по местному календарю — ключ дня и в ленте, и в календаре. */
+export function dayKey(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function daysAhead(date: Date, now: Date): number {
@@ -40,20 +53,22 @@ export function groupShiftsByDay<T extends { shiftStart: Date }>(
   const byDay = new Map<string, T[]>();
 
   for (const shift of shifts) {
-    const key = startOfDay(shift.shiftStart).toISOString().slice(0, 10);
+    if (daysAhead(shift.shiftStart, now) >= FEED_HORIZON_DAYS) continue;
+    const key = dayKey(shift.shiftStart);
     const bucket = byDay.get(key);
     if (bucket) bucket.push(shift);
     else byDay.set(key, [shift]);
   }
+
+  const byTime = (a: { shiftStart: Date }, b: { shiftStart: Date }) =>
+    a.shiftStart.getTime() - b.shiftStart.getTime();
 
   return [...byDay.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, list]) => ({
       key,
       label: dayLabel(list[0]!.shiftStart, now),
-      shifts: [...list].sort(
-        (a, b) => a.shiftStart.getTime() - b.shiftStart.getTime(),
-      ),
+      shifts: [...list].sort(byTime),
     }));
 }
 
@@ -76,4 +91,44 @@ export function isBurned(
   now: Date = new Date(),
 ): boolean {
   return shift.status === "OPEN" && shift.shiftStart.getTime() <= now.getTime();
+}
+
+export interface MonthCell {
+  key: string;
+  date: Date;
+  inMonth: boolean;
+  count: number;
+}
+
+/**
+ * Сетка месяца для календаря: целые недели с понедельника, чтобы строки не
+ * съезжали. Клетки соседних месяцев остаются в сетке серыми — без них неделя
+ * разрывается, и глаз теряет столбец дня.
+ */
+export function buildMonthGrid(
+  monthStart: Date,
+  countsByDay: Map<string, number>,
+): MonthCell[] {
+  const first = new Date(monthStart.getFullYear(), monthStart.getMonth(), 1);
+  // getDay(): 0 — воскресенье, а неделя у нас начинается с понедельника.
+  const lead = (first.getDay() + 6) % 7;
+  const gridStart = new Date(first);
+  gridStart.setDate(first.getDate() - lead);
+
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+  const total = Math.ceil((lead + last.getDate()) / 7) * 7;
+
+  const cells: MonthCell[] = [];
+  for (let i = 0; i < total; i += 1) {
+    const date = new Date(gridStart);
+    date.setDate(gridStart.getDate() + i);
+    const key = dayKey(date);
+    cells.push({
+      key,
+      date,
+      inMonth: date.getMonth() === first.getMonth(),
+      count: countsByDay.get(key) ?? 0,
+    });
+  }
+  return cells;
 }
