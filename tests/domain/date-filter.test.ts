@@ -1,0 +1,102 @@
+import { describe, it, expect } from "vitest";
+import {
+  parseSelectedDates,
+  toggleDate,
+  availableDays,
+  shiftWhere,
+} from "@/lib/domain/date-filter";
+
+const NOW = new Date(2026, 8, 21, 10, 0);
+
+function shift(y: number, m: number, d: number, h = 9) {
+  return { shiftStart: new Date(y, m - 1, d, h) };
+}
+
+describe("parseSelectedDates", () => {
+  it("разбирает несколько дат через запятую", () => {
+    expect(parseSelectedDates("2026-09-24,2026-09-26")).toEqual([
+      "2026-09-24",
+      "2026-09-26",
+    ]);
+  });
+
+  it("мусор отбрасывает, порядок наводит", () => {
+    expect(parseSelectedDates("2026-09-26,мусор,2026-09-24")).toEqual([
+      "2026-09-24",
+      "2026-09-26",
+    ]);
+  });
+
+  it("пусто — пустой список", () => {
+    expect(parseSelectedDates(undefined)).toEqual([]);
+    expect(parseSelectedDates("")).toEqual([]);
+  });
+
+  it("дубли схлопывает", () => {
+    expect(parseSelectedDates("2026-09-24,2026-09-24")).toEqual(["2026-09-24"]);
+  });
+});
+
+describe("toggleDate", () => {
+  it("добавляет невыбранную дату", () => {
+    expect(toggleDate(["2026-09-24"], "2026-09-26")).toEqual([
+      "2026-09-24",
+      "2026-09-26",
+    ]);
+  });
+
+  it("снимает выбранную", () => {
+    expect(toggleDate(["2026-09-24", "2026-09-26"], "2026-09-24")).toEqual([
+      "2026-09-26",
+    ]);
+  });
+});
+
+describe("availableDays", () => {
+  it("отдаёт только дни, в которые смены есть, с их числом", () => {
+    // Пустые клетки в полосе не нужны: это список «когда работа вообще есть».
+    const days = availableDays(
+      [shift(2026, 9, 24), shift(2026, 9, 24, 18), shift(2026, 9, 26)],
+      NOW,
+    );
+    expect(days.map((d) => [d.key, d.count])).toEqual([
+      ["2026-09-24", 2],
+      ["2026-09-26", 1],
+    ]);
+  });
+
+  it("подписывает ближайшие дни словами", () => {
+    const days = availableDays([shift(2026, 9, 21, 18), shift(2026, 9, 22)], NOW);
+    expect(days.map((d) => d.label)).toEqual(["Сегодня", "Завтра"]);
+  });
+});
+
+describe("shiftWhere", () => {
+  it("пустой фильтр ищет только будущие открытые смены", () => {
+    const w = shiftWhere({}, NOW) as Record<string, unknown>;
+    expect(w.status).toBe("OPEN");
+    expect(w.shiftStart).toEqual({ gt: NOW });
+  });
+
+  it("ставка «от» и «до» задаёт границы оплаты", () => {
+    const w = shiftWhere({ payFrom: 4000, payTo: 8000 }, NOW) as Record<string, unknown>;
+    expect(w.payment).toEqual({ gte: 4000, lte: 8000 });
+  });
+
+  it("город ищет и по полю города, и по адресу", () => {
+    // На проде у смен город почти нигде не заполнен, а в адресе он есть
+    // всегда — иначе фильтр молча не находил бы ничего.
+    const w = shiftWhere({ city: " Москва " }, NOW) as { OR?: unknown[] };
+    expect(w.OR).toHaveLength(2);
+  });
+
+  it("выбранные даты сужают поиск по дням", () => {
+    const w = shiftWhere({ dates: ["2026-09-24"] }, NOW) as { OR?: unknown[]; AND?: unknown[] };
+    expect(w.AND).toBeTruthy();
+  });
+
+  it("профессия попадает в условие", () => {
+    const w = shiftWhere({ positionId: 3 }, NOW) as Record<string, unknown>;
+    expect(w.positionId).toBe(3);
+  });
+});
