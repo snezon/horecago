@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/app-url";
+import { sendPushToUser } from "@/lib/push";
 
 export type NotificationKind =
   | "HIRED"
@@ -55,8 +56,14 @@ export async function notify(
     },
   });
 
+  const pushed = await sendPushToUser(userId, {
+    title: input.title,
+    body: input.body,
+    url: input.url,
+  });
+
   const { html, text } = renderEmail(input);
   const delivery = await sendEmail(user.email, input.title, html, text);
 
-  return { saved: true, emailed: delivery.ok, pushed: 0 };
+  return { saved: true, emailed: delivery.ok, pushed };
 }
