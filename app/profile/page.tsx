@@ -9,11 +9,54 @@ import { representingAgencies } from "@/lib/domain/representation";
 import { hasConsent } from "@/lib/domain/consent";
 import { saveWorkerOnboarding } from "@/app/onboarding/worker/actions";
 import { deleteDocument, revokeMyRepresentation } from "./actions";
+import { saveHrOnboarding } from "@/app/onboarding/hr/actions";
+import { PasswordSection } from "@/app/_components/PasswordSection";
 
-export default async function ProfilePage() {
+export default async function ProfilePage({
+  searchParams,
+}: {
+  searchParams: { password?: string };
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.role !== "WORKER") redirect("/");
+  if (user.role !== "WORKER" && user.role !== "HR") redirect("/");
+
+  if (user.role === "HR") {
+    return (
+      <div className="max-w-2xl mx-auto space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold mb-1">Профиль</h1>
+          <p className="text-ink-500 text-sm">Эти данные соискатели видят в ваших сменах</p>
+        </div>
+
+        <form action={saveHrOnboarding} className="card space-y-4">
+          <h2 className="section-title mb-1">Данные работодателя</h2>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label className="label">Ваше имя</label>
+              <input name="name" className="input" defaultValue={user.name ?? ""} required />
+            </div>
+            <div>
+              <label className="label">Телефон</label>
+              <input name="phone" className="input" defaultValue={user.phone ?? ""} required placeholder="+7..." />
+            </div>
+          </div>
+          <div>
+            <label className="label">Название отеля или ресторана</label>
+            <input name="hotelName" className="input" defaultValue={user.hrProfile?.hotelName ?? ""} required />
+          </div>
+          <div>
+            <label className="label">Адрес</label>
+            <input name="address" className="input" defaultValue={user.hrProfile?.address ?? ""} required />
+          </div>
+          <button className="btn-primary">Сохранить</button>
+        </form>
+
+        <EmailNote email={user.email} />
+        <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
+      </div>
+    );
+  }
 
   const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
   const skills = await prisma.workerSkill.findMany({ where: { workerId: user.id } });
@@ -200,6 +243,24 @@ export default async function ProfilePage() {
           </ul>
         )}
       </section>
+
+      <EmailNote email={user.email} />
+
+      <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
+    </div>
+  );
+}
+
+/** Почта — ключ входа, менять её нужно с подтверждением на оба адреса. */
+function EmailNote({ email }: { email: string }) {
+  return (
+    <div className="card">
+      <div className="label">Почта</div>
+      <div className="text-ink-900">{email}</div>
+      <p className="text-xs text-ink-500 mt-1">
+        Почта — ключ входа, поэтому меняется не отсюда. Если нужен другой адрес,
+        напишите нам.
+      </p>
     </div>
   );
 }

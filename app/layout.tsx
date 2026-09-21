@@ -49,6 +49,7 @@ export default async function RootLayout({
                 <>
                   <NavLink href="/hr" icon={<LayoutDashboard className="w-4 h-4" />} label="Дашборд" />
                   <NavLink href="/workers" icon={<Users className="w-4 h-4" />} label="Соискатели" />
+                  <NavLink href="/profile" icon={<User className="w-4 h-4" />} label="Профиль" />
                   <Link href="/hr/shifts/new" className="btn-accent !py-2 !px-3">
                     <Plus className="w-4 h-4" />
                     <span className="hidden sm:inline">Смена</span>
