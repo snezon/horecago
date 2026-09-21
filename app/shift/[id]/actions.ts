@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { autoHireOnApplication } from "@/lib/domain/auto-hire";
+import { notifyNewApplication } from "@/lib/domain/application-notice";
 
 export async function applyToShift(formData: FormData) {
   const user = await requireUser();
@@ -16,15 +17,24 @@ export async function applyToShift(formData: FormData) {
 
   if (!user.workerProfile) redirect("/onboarding/worker");
 
-  const application = await prisma.application.upsert({
+  // Повторное нажатие не должно порождать второе письмо заказчику, поэтому
+  // отличаем новый отклик от уже существующего, а не полагаемся на upsert.
+  const existing = await prisma.application.findUnique({
     where: { shiftId_workerId: { shiftId, workerId: user.id } },
-    update: {},
-    create: { shiftId, workerId: user.id },
   });
+  const application =
+    existing ??
+    (await prisma.application.create({
+      data: { shiftId, workerId: user.id },
+    }));
 
   // Смена с авто-наймом, у которой окно сбора уже прошло, не ждёт человека:
   // подходящий отклик занимает свободное место сразу.
   await autoHireOnApplication(application.id);
+
+  // Письмо после найма, а не до: иначе заказчика звали бы «посмотреть отклик»
+  // на человека, которого автоматика уже взяла.
+  if (!existing) await notifyNewApplication(application.id);
 
   revalidatePath(`/shift/${shiftId}`);
 }

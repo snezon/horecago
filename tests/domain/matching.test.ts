@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { matchShift, CRITERIA_LABELS } from "@/lib/domain/matching";
+import { matchShift, CRITERIA_LABELS, describeFailures } from "@/lib/domain/matching";
 
 const SHIFT_START = new Date(2026, 9, 1, 9, 0);
 
@@ -112,5 +112,38 @@ describe("matchShift", () => {
     for (const key of ["city", "metro", "medBook", "workPermit", "payment"] as const) {
       expect(CRITERIA_LABELS[key]).toBeTruthy();
     }
+  });
+});
+
+describe("describeFailures", () => {
+  const worker = {
+    city: "Клин",
+    metro: null,
+    hasMedBook: false,
+    medBookExpiresAt: null,
+    hasWorkPermit: false,
+    minPayment: 6500,
+  };
+
+  it("про ставку говорит, что ожидания выше оплаты, а не что её не указали", () => {
+    // «Не хватает: ставка» заказчик читал как «кандидат не указал ставку»,
+    // хотя смысл обратный: его нижняя граница выше, чем платит смена.
+    const [text] = describeFailures(["payment"], worker);
+    // ru-RU разделяет разряды неразрывным пробелом — сравниваем по обычному.
+    expect(text.replace(/\s/g, " ")).toContain("6 500");
+    expect(text).not.toContain("не указан");
+  });
+
+  it("называет причину для каждого несовпавшего условия", () => {
+    const texts = describeFailures(["city", "medBook", "workPermit"], worker);
+    expect(texts).toHaveLength(3);
+    expect(texts.join(" ")).toContain("город");
+    expect(texts.join(" ")).toContain("медкнижк");
+    expect(texts.join(" ")).toContain("разрешени");
+  });
+
+  it("без ожиданий по оплате про ставку не заговаривает", () => {
+    const texts = describeFailures(["payment"], { ...worker, minPayment: null });
+    expect(texts).toHaveLength(0);
   });
 });

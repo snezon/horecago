@@ -11,6 +11,12 @@ export async function POST(req: NextRequest) {
     raw === "HR" ? "CLIENT" :
     raw === "AGENCY" || raw === "CLIENT" || raw === "WORKER" ? raw :
     undefined;
+  // Без внятной роли ссылка раньше уходила пустой, а её получатель молча
+  // становился работником — так заказчик и оказывался в кабинете соискателя.
+  // Экран входа роль требует всегда, значит её отсутствие здесь — ошибка.
+  if (!validRole) {
+    return NextResponse.json({ error: "role" }, { status: 400 });
+  }
   const { url, delivery } = await createMagicLink(email, validRole);
   if (!delivery.ok) {
     return NextResponse.json({ error: "mail" }, { status: 502 });

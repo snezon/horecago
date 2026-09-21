@@ -1,4 +1,4 @@
-import { matchShift, CRITERIA_LABELS, type ShiftRequirements, type WorkerMatchProfile } from "@/lib/domain/matching";
+import { matchShift, describeFailures, type ShiftRequirements, type WorkerMatchProfile } from "@/lib/domain/matching";
 
 /**
  * Насколько кандидат отвечает условиям смены. Показываем и то, чего не хватает:
@@ -22,6 +22,7 @@ export function MatchBadge({
   if (!hasConditions) return null;
 
   const { fits, failed } = matchShift(shift, profile);
+  const reasons = describeFailures(failed, profile);
 
   return (
     <div className="mb-3">
@@ -29,7 +30,7 @@ export function MatchBadge({
         <span className="badge-success">Отвечает условиям смены</span>
       ) : (
         <span className="badge-warning">
-          Не хватает: {failed.map((k) => CRITERIA_LABELS[k]).join(", ")}
+          Не подходит: {reasons.join(", ")}
         </span>
       )}
     </div>
