@@ -11,6 +11,7 @@ import { updateShift, hireApplicant, rejectApplicant, releaseApplicant } from ".
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
 import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
+import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { MatchBadge } from "@/app/_components/MatchBadge";
 import { shiftLabel, toDateInput, toTimeInput, formatRub } from "@/lib/datetime";
 import { representingAgencies } from "@/lib/domain/representation";
@@ -120,6 +121,7 @@ export default async function HRShiftPage({
     where: { id: params.id },
     include: {
       position: true,
+      files: true,
       applications: {
         orderBy: { createdAt: "desc" },
         include: {
@@ -208,6 +210,24 @@ export default async function HRShiftPage({
 
         <div className="h-1.5 rounded-full bg-ink-100 overflow-hidden mb-6">
           <div className="h-full bg-accent-500 transition-all" style={{ width: `${progress}%` }} />
+        </div>
+
+        <div className="mb-6">
+          <ShiftFileList files={shift.files} />
+          <form
+            action="/api/shift-files"
+            method="post"
+            encType="multipart/form-data"
+            className="flex flex-wrap items-center gap-3 mt-4"
+          >
+            <input type="hidden" name="shiftId" value={shift.id} />
+            <input type="file" name="file" required className="text-sm" />
+            <button className="btn-secondary">Приложить файл</button>
+          </form>
+          <p className="text-xs text-ink-500 mt-2">
+            Схема прохода, инструкция, фото входа. Видны соискателям — они нужны
+            до смены, а не после найма. PDF, документы и изображения.
+          </p>
         </div>
 
         <details className="text-sm">

@@ -162,6 +162,7 @@ model Shift {
   hr           User          @relation(fields: [hrId], references: [id], onDelete: Cascade)
   position     Position      @relation(fields: [positionId], references: [id])
   applications Application[]
+  files        ShiftFile[]
 
   @@index([shiftStart])
   @@index([status, shiftStart])
@@ -235,4 +236,16 @@ model Session {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ShiftFile {
+  id           String   @id @default(cuid())
+  shiftId      String
+  filename     String
+  url          String
+  uploadedById String?
+  createdAt    DateTime @default(now())
+  shift        Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@index([shiftId])
 }

@@ -10,6 +10,7 @@ import { applyToShift } from "./actions";
 import { seatsLabelForWorker } from "@/lib/domain/seats";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
+import { ShiftFileList } from "@/app/_components/ShiftFileList";
 
 
 /** Условия смены человеческой строкой — работник должен понимать, за что борется. */
@@ -30,7 +31,7 @@ function requirementsLine(shift: {
 export default async function ShiftPage({ params }: { params: { id: string } }) {
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
-    include: { position: true, hr: { include: { hrProfile: true } } },
+    include: { position: true, hr: { include: { hrProfile: true } }, files: true },
   });
   if (!shift) notFound();
 
@@ -108,6 +109,8 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
             {shift.description}
           </div>
         </div>
+
+        <ShiftFileList files={shift.files} />
       </article>
 
       {myApp ? (
