@@ -45,10 +45,20 @@ export async function fetchUnseen(
     await client.connect();
     const lock = await client.getMailboxLock("INBOX");
     try {
+      // Сначала вычитываем всё, и только потом обрабатываем: imapflow не даёт
+      // выполнять другие команды, пока идёт перебор результатов fetch, —
+      // пометка «прочитано» прямо в цикле заводит соединение в тупик.
+      const messages: RawMessage[] = [];
       for await (const message of client.fetch({ seen: false }, { source: true, uid: true })) {
-        const source = message.source?.toString("utf-8") ?? "";
+        messages.push({
+          uid: message.uid,
+          source: message.source?.toString("utf-8") ?? "",
+        });
+      }
+
+      for (const message of messages) {
         try {
-          await handle({ uid: message.uid, source });
+          await handle(message);
         } catch (e) {
           console.error("Отчёт о недоставке не разобран:", message.uid, e);
         }
