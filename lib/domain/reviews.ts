@@ -57,7 +57,13 @@ export async function leaveReview(
   }
 
   const already = await prisma.review.findUnique({
-    where: { shiftId_authorId: { shiftId, authorId } },
+    where: {
+      shiftId_authorId_subjectId: {
+        shiftId,
+        authorId,
+        subjectId: isEmployer ? application.workerId : shift.hrId,
+      },
+    },
   });
   if (already) return "DUPLICATE";
 

@@ -1,0 +1,94 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import { getHotelContext } from "@/lib/domain/permissions";
+import { agencyIdsOf } from "@/lib/domain/access";
+import { prisma } from "@/lib/db";
+import { buildHotelTimesheet } from "@/lib/domain/vms";
+import { generateUpdXml503 } from "@/lib/domain/diadoc-upd";
+
+export async function GET(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+
+  const { searchParams } = new URL(req.url);
+  const fromStr = searchParams.get("from");
+  const toStr = searchParams.get("to");
+  const agencyIdParam = searchParams.get("agencyId");
+  const clientOrgIdParam = searchParams.get("clientOrgId");
+  const docNumber = searchParams.get("docNumber") || String(Math.floor(1000 + Math.random() * 9000));
+
+  let targetOrgId: string | null = null;
+  let buyer: { legalName: string; inn: string; kpp?: string | null; edoId?: string | null } | null = null;
+  let targetAgencyId: string | null = agencyIdParam;
+
+  if (user.role === "HR") {
+    const ctx = await getHotelContext(user.id);
+    if (!ctx || !ctx.can("TIMESHEET")) {
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+    }
+    targetOrgId = ctx.org.id;
+    buyer = {
+      legalName: ctx.org.legalName || ctx.org.name,
+      inn: ctx.org.inn || "0000000000",
+      kpp: ctx.org.kpp,
+      edoId: ctx.org.edoId,
+    };
+  } else if (user.role === "AGENCY") {
+    const [myAgencyId] = await agencyIdsOf(user.id);
+    if (!myAgencyId || !clientOrgIdParam) {
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+    }
+    const clientOrg = await prisma.org.findUnique({ where: { id: clientOrgIdParam } });
+    if (!clientOrg) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    targetOrgId = clientOrg.id;
+    targetAgencyId = myAgencyId;
+    buyer = {
+      legalName: clientOrg.legalName || clientOrg.name,
+      inn: clientOrg.inn || "0000000000",
+      kpp: clientOrg.kpp,
+      edoId: clientOrg.edoId,
+    };
+  }
+
+  if (!targetOrgId || !buyer) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
+
+  const now = new Date();
+  const from = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
+  const to = toStr ? new Date(`${toStr}T23:59:59`) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+
+  const ts = await buildHotelTimesheet({
+    orgId: targetOrgId,
+    from,
+    to,
+    agencyId: targetAgencyId,
+  });
+
+  const summary = targetAgencyId
+    ? ts.byAgency.find((a) => a.agencyId === targetAgencyId)
+    : ts.byAgency[0];
+
+  if (!summary || summary.groupedLines.length === 0) {
+    return NextResponse.json(
+      { error: "Нет подтверждённых часов за выбранный период для формирования УПД." },
+      { status: 400 },
+    );
+  }
+
+  const upd = generateUpdXml503({
+    docNumber,
+    docDate: to,
+    periodFrom: from,
+    periodTo: to,
+    buyer,
+    summary,
+  });
+
+  return new NextResponse(new Uint8Array(upd.buffer), {
+    headers: {
+      "Content-Type": "application/xml; charset=windows-1251",
+      "Content-Disposition": `attachment; filename="${upd.filename}"`,
+    },
+  });
+}

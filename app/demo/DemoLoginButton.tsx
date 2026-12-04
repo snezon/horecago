@@ -9,7 +9,7 @@ export default function DemoLoginButton({
   compact,
 }: {
   email: string;
-  role: "HR" | "WORKER";
+  role: "HR" | "WORKER" | "AGENCY";
   compact?: boolean;
 }) {
   const [loading, setLoading] = useState(false);
@@ -27,7 +27,8 @@ export default function DemoLoginButton({
       return;
     }
     const j = await res.json();
-    window.location.href = j.role === "HR" ? "/hr" : "/applications";
+    window.location.href =
+      j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency/shifts" : "/applications";
   }
 
   return (

@@ -1,0 +1,47 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import { getHotelContext } from "@/lib/domain/permissions";
+import { buildHotelTimesheet } from "@/lib/domain/vms";
+import {
+  decodeDiadocBuffer,
+  parseUpdXml,
+  reconcileUpdWithTimesheet,
+} from "@/lib/domain/diadoc-upd";
+
+export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("TIMESHEET")) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
+
+  const formData = await req.formData();
+  const file = formData.get("file");
+  const fromStr = String(formData.get("from") ?? "");
+  const toStr = String(formData.get("to") ?? "");
+
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "Приложите XML-файл УПД из Диадока (ON_NSCHFDOPPR_*.xml)" }, { status: 400 });
+  }
+
+  const buf = Buffer.from(await file.arrayBuffer());
+  const xml = decodeDiadocBuffer(buf);
+  const upd = parseUpdXml(xml);
+
+  if (upd.lines.length === 0) {
+    return NextResponse.json(
+      { error: "Не удалось найти строки <СведТов> в XML. Загрузите основной файл УПД ON_NSCHFDOPPR_*.xml." },
+      { status: 400 },
+    );
+  }
+
+  const now = new Date();
+  const from = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
+  const to = toStr ? new Date(`${toStr}T23:59:59`) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+
+  const ts = await buildHotelTimesheet({ orgId: ctx.org.id, from, to });
+  const result = reconcileUpdWithTimesheet(upd, ts.byAgency);
+
+  return NextResponse.json(result);
+}

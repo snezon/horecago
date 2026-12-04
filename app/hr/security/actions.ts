@@ -1,0 +1,115 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { getHotelContext } from "@/lib/domain/permissions";
+import { normalizeDigits, runCandidateVerification } from "@/lib/domain/verification";
+
+export async function saveAndVerifyCandidate(formData: FormData) {
+  const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
+
+  const workerId = String(formData.get("workerId") ?? "");
+  if (!workerId) return;
+
+  const inn = normalizeDigits(String(formData.get("inn") ?? ""), 12) || null;
+  const birthDate = String(formData.get("birthDate") ?? "").trim() || null;
+  const passportSeries = normalizeDigits(String(formData.get("passportSeries") ?? ""), 4) || null;
+  const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
+  const medBookNumber = String(formData.get("medBookNumber") ?? "").trim().slice(0, 40) || null;
+  const medExpiresRaw = String(formData.get("medBookExpiresAt") ?? "").trim();
+  const medBookExpiresAt = medExpiresRaw ? new Date(`${medExpiresRaw}T00:00:00`) : null;
+
+  await prisma.workerProfile.upsert({
+    where: { userId: workerId },
+    update: {
+      inn,
+      birthDate,
+      passportSeries,
+      passportNumber,
+      medBookNumber,
+      ...(medBookNumber ? { hasMedBook: true } : {}),
+      ...(medBookExpiresAt ? { medBookExpiresAt } : {}),
+    },
+    create: {
+      userId: workerId,
+      inn,
+      birthDate,
+      passportSeries,
+      passportNumber,
+      medBookNumber,
+      hasMedBook: Boolean(medBookNumber),
+      medBookExpiresAt,
+    },
+  });
+
+  await runCandidateVerification({
+    workerId,
+    orgId: ctx.org.id,
+    checkedById: user.id,
+  });
+
+  revalidatePath("/hr/security");
+  revalidatePath("/hr");
+}
+
+export async function setSecurityStatus(formData: FormData) {
+  const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
+
+  const workerId = String(formData.get("workerId") ?? "");
+  const status = String(formData.get("sbStatus") ?? "PENDING");
+  if (!workerId || !["APPROVED", "REJECTED", "PENDING"].includes(status)) return;
+
+  const now = new Date();
+  const expires = status === "APPROVED" ? new Date(now.getTime() + 365 * 86_400_000) : null;
+
+  await prisma.workerOrgClearance.upsert({
+    where: { orgId_workerId: { orgId: ctx.org.id, workerId } },
+    update: {
+      sbStatus: status,
+      sbReviewedAt: now,
+      sbReviewedById: user.id,
+      sbExpiresAt: expires,
+    },
+    create: {
+      orgId: ctx.org.id,
+      workerId,
+      sbStatus: status,
+      sbReviewedAt: now,
+      sbReviewedById: user.id,
+      sbExpiresAt: expires,
+    },
+  });
+
+  revalidatePath("/hr/security");
+  revalidatePath("/hr/checkin");
+  revalidatePath("/hr");
+}
+
+export async function setWorkerListStatus(formData: FormData) {
+  const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || (!ctx.can("SECURITY") && !ctx.can("CHECKIN") && !ctx.can("ANALYTICS"))) {
+    redirect("/hr");
+  }
+
+  const workerId = String(formData.get("workerId") ?? "");
+  const listStatus = String(formData.get("listStatus") ?? "NONE");
+  const gradeNote = String(formData.get("gradeNote") ?? "").trim() || undefined;
+  if (!workerId || !["NONE", "TOP", "BLACKLIST"].includes(listStatus)) return;
+
+  await prisma.workerOrgClearance.upsert({
+    where: { orgId_workerId: { orgId: ctx.org.id, workerId } },
+    update: { listStatus, ...(gradeNote !== undefined ? { gradeNote } : {}) },
+    create: { orgId: ctx.org.id, workerId, listStatus, gradeNote: gradeNote ?? null },
+  });
+
+  revalidatePath("/hr/security");
+  revalidatePath("/hr/checkin");
+  revalidatePath("/hr/analytics");
+}

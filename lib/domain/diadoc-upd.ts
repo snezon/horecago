@@ -1,0 +1,455 @@
+import crypto from "crypto";
+import type { AgencyTimesheetSummary, TimesheetDetailRow } from "./vms";
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function fmtDateRu(d: Date): string {
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}.${mm}.${yyyy}`;
+}
+
+function fmtDateCompact(d: Date): string {
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${yyyy}${mm}${dd}`;
+}
+
+function fmtTimeDot(d: Date): string {
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  return `${hh}.${mm}.${ss}`;
+}
+
+function fmtDec(n: number): string {
+  return n.toFixed(2);
+}
+
+/**
+ * Кодирует UTF-8 строку в буфер Windows-1251 — стандартная кодировка для
+ * XML-файлов УПД ФНС 5.03 (Приказ 970) при загрузке в Контур.Диадок.
+ */
+export function encodeWindows1251(str: string): Buffer {
+  const bytes: number[] = [];
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) {
+      bytes.push(code);
+    } else if (code >= 0x0410 && code <= 0x044f) {
+      bytes.push(code - 0x0410 + 0xc0);
+    } else if (code === 0x0401) {
+      bytes.push(0xa8); // Ё
+    } else if (code === 0x0451) {
+      bytes.push(0xb8); // ё
+    } else if (code === 0x2116) {
+      bytes.push(0xb9); // №
+    } else if (code === 0x00ab) {
+      bytes.push(0xab); // «
+    } else if (code === 0x00bb) {
+      bytes.push(0xbb); // »
+    } else if (code === 0x2013) {
+      bytes.push(0x96); // –
+    } else if (code === 0x2014) {
+      bytes.push(0x97); // —
+    } else if (code === 0x00a0) {
+      bytes.push(0xa0); // NBSP
+    } else {
+      bytes.push(0x3f); // '?'
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+/**
+ * Декодирует буфер Windows-1251 или UTF-8 в JS-строку.
+ */
+export function decodeDiadocBuffer(buf: Buffer): string {
+  const head = buf.subarray(0, 120).toString("latin1").toLowerCase();
+  if (head.includes("utf-8")) {
+    return buf.toString("utf-8");
+  }
+  const chars: string[] = [];
+  for (let i = 0; i < buf.length; i++) {
+    const b = buf[i];
+    if (b < 0x80) {
+      chars.push(String.fromCharCode(b));
+    } else if (b >= 0xc0 && b <= 0xff) {
+      chars.push(String.fromCharCode(b - 0xc0 + 0x0410));
+    } else if (b === 0xa8) {
+      chars.push("\u0401");
+    } else if (b === 0xb8) {
+      chars.push("\u0451");
+    } else if (b === 0xb9) {
+      chars.push("\u2116");
+    } else if (b === 0xab) {
+      chars.push("\u00ab");
+    } else if (b === 0xbb) {
+      chars.push("\u00bb");
+    } else if (b === 0x96) {
+      chars.push("\u2013");
+    } else if (b === 0x97) {
+      chars.push("\u2014");
+    } else if (b === 0xa0) {
+      chars.push(" ");
+    } else {
+      chars.push("?");
+    }
+  }
+  return chars.join("");
+}
+
+export interface GenerateUpdInput {
+  docNumber: string;
+  docDate: Date;
+  periodFrom: Date;
+  periodTo: Date;
+  buyer: {
+    legalName: string;
+    inn: string;
+    kpp?: string | null;
+    edoId?: string | null;
+  };
+  summary: AgencyTimesheetSummary;
+  now?: Date;
+}
+
+/**
+ * Генерирует XML УПД формата ФНС 5.03 (КНД 1115131, ON_NSCHFDOPPR),
+ * совместимый с реальными документами Контур.Диадок для отелей Cosmos:
+ * - ОКЕИ 356 («Час»), ПрТовРаб="3" (услуга)
+ * - Группировка строк по подразделениям (ЦФО) и ставке
+ * - Поддержка НДС 22% / 20% / 7% / 5% / без НДС
+ */
+export function generateUpdXml503(input: GenerateUpdInput): {
+  filename: string;
+  xml: string;
+  buffer: Buffer;
+} {
+  const now = input.now ?? new Date();
+  const seller = input.summary;
+  const sellerName = seller.agencyLegalName || seller.agencyName;
+  const sellerInn = seller.agencyInn || "0000000000";
+  const sellerKpp = seller.agencyKpp || "000000000";
+  const buyerInn = input.buyer.inn || "0000000000";
+  const buyerKpp = input.buyer.kpp || "000000000";
+
+  const buyerEdo = input.buyer.edoId || `2BM-${buyerInn}-${buyerKpp}`;
+  const sellerEdo = seller.agencyEdoId || `2BM-${sellerInn}-${sellerKpp}`;
+  const guid = crypto.randomUUID();
+  const idFile = `ON_NSCHFDOPPR_${buyerEdo}_${sellerEdo}_${fmtDateCompact(now)}_${guid}_0_0_0_0_0_00`;
+
+  const periodStr = `за период с ${fmtDateRu(input.periodFrom)} по ${fmtDateRu(input.periodTo)} г.`;
+  const contractSuffix = seller.contractNumber
+    ? `, согласно Приложению № 1 к Договору № ${seller.contractNumber}${seller.contractDate ? ` от ${seller.contractDate} г.` : ""}`
+    : "";
+
+  const vatLabel = seller.vatRate > 0 ? `${seller.vatRate}%` : "без НДС";
+
+  const rowsXml = seller.groupedLines
+    .map((line, idx) => {
+      const name = `${line.serviceName} ${periodStr}${contractSuffix} ${line.departmentName}`;
+      const sumNalBlock =
+        seller.vatRate > 0
+          ? `<СумНал><СумНал>${fmtDec(line.vatAmount)}</СумНал></СумНал>`
+          : `<СумНал><БезНДС>без НДС</БезНДС></СумНал>`;
+
+      return `      <СведТов НомСтр="${idx + 1}" НаимТов="${escapeXml(name)}" ОКЕИ_Тов="356" НаимЕдИзм="Час" КолТов="${fmtDec(line.hours)}" ЦенаТов="${fmtDec(line.hourlyRate)}" СтТовБезНДС="${fmtDec(line.subtotal)}" НалСт="${vatLabel}" СтТовУчНал="${fmtDec(line.totalWithVat)}">
+        <ДопСведТов ПрТовРаб="3" />
+        <Акциз><БезАкциз>без акциза</БезАкциз></Акциз>
+        ${sumNalBlock}
+      </СведТов>`;
+    })
+    .join("\r\n");
+
+  const totalVatBlock =
+    seller.vatRate > 0
+      ? `<СумНалВсего><СумНал>${fmtDec(seller.vatAmount)}</СумНал></СумНалВсего>`
+      : `<СумНалВсего><БезНДС>без НДС</БезНДС></СумНалВсего>`;
+
+  const osnPerXml = seller.contractNumber
+    ? `<ОснПер РеквНаимДок="Договор" РеквНомерДок="${escapeXml(seller.contractNumber)}"${seller.contractDate ? ` РеквДатаДок="${escapeXml(seller.contractDate)}"` : ""} />`
+    : `<ОснПер РеквНаимДок="Без документа-основания" />`;
+
+  const xml = `<?xml version="1.0" encoding="windows-1251"?>\r\n<Файл ИдФайл="${escapeXml(idFile)}" ВерсФорм="5.03" ВерсПрог="HoReCaGo VMS 1.0">\r\n  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="${fmtDateRu(now)}" ВремИнфПр="${fmtTimeDot(now)}" НаимЭконСубСост="${escapeXml(`${sellerName}, ИНН/КПП ${sellerInn}/${sellerKpp}`)}">\r\n    <СвСчФакт НомерДок="${escapeXml(input.docNumber)}" ДатаДок="${fmtDateRu(input.docDate)}">\r\n      <СвПрод>\r\n        <ИдСв>\r\n          <СвЮЛУч НаимОрг="${escapeXml(sellerName)}" ИННЮЛ="${escapeXml(sellerInn)}" КПП="${escapeXml(sellerKpp)}" />\r\n        </ИдСв>\r\n      </СвПрод>\r\n      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${escapeXml(input.docNumber)}" РеквДатаДок="${fmtDateRu(input.docDate)}" />\r\n      <СвПокуп>\r\n        <ИдСв>\r\n          <СвЮЛУч НаимОрг="${escapeXml(input.buyer.legalName)}" ИННЮЛ="${escapeXml(buyerInn)}" КПП="${escapeXml(buyerKpp)}" />\r\n        </ИдСв>\r\n      </СвПокуп>\r\n      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль" />\r\n    </СвСчФакт>\r\n    <ТаблСчФакт>\r\n${rowsXml}\r\n      <ВсегоОпл СтТовБезНДСВсего="${fmtDec(seller.subtotal)}" СтТовУчНалВсего="${fmtDec(seller.totalWithVat)}">\r\n        ${totalVatBlock}\r\n      </ВсегоОпл>\r\n    </ТаблСчФакт>\r\n    <СвПродПер>\r\n      <СвПер СодОпер="Товары переданы, работы сданы, услуги оказаны" ДатаПер="${fmtDateRu(input.docDate)}">\r\n        ${osnPerXml}\r\n      </СвПер>\r\n    </СвПродПер>\r\n  </Документ>\r\n</Файл>\r\n`;
+
+  return {
+    filename: `${idFile}.xml`,
+    xml,
+    buffer: encodeWindows1251(xml),
+  };
+}
+
+export interface ParsedUpdLine {
+  lineNumber: number;
+  name: string;
+  unit: string;
+  hours: number;
+  hourlyRate: number;
+  subtotal: number;
+  vatRate: string;
+  totalWithVat: number;
+}
+
+export interface ParsedUpdDocument {
+  docNumber: string;
+  docDate: string;
+  sellerName: string;
+  sellerInn: string;
+  buyerName: string;
+  buyerInn: string;
+  lines: ParsedUpdLine[];
+  totalHours: number;
+  subtotal: number;
+  totalWithVat: number;
+}
+
+function getAttr(tag: string, name: string): string {
+  const re = new RegExp(`${name}="([^"]*)"`, "i");
+  const m = tag.match(re);
+  if (!m) return "";
+  return m[1]
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+/**
+ * Парсит входящий XML УПД из Контур.Диадок (`ON_NSCHFDOPPR_*.xml`) для мгновенной
+ * авто-сверки бухгалтерией против подтверждённого табеля отеля.
+ */
+export function parseUpdXml(xml: string): ParsedUpdDocument {
+  const sfMatch = xml.match(/<СвСчФакт(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
+  const docNumber = getAttr(sfMatch, "НомерДок");
+  const docDate = getAttr(sfMatch, "ДатаДок");
+
+  const sellerBlock = xml.match(/<СвПрод(?=\s|\/|>)[\s\S]*?<\/СвПрод>/i)?.[0] ?? "";
+  const sellerTag = sellerBlock.match(/<СвЮЛУч(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
+  const sellerName = getAttr(sellerTag, "НаимОрг");
+  const sellerInn = getAttr(sellerTag, "ИННЮЛ");
+
+  const buyerBlock = xml.match(/<СвПокуп(?=\s|\/|>)[\s\S]*?<\/СвПокуп>/i)?.[0] ?? "";
+  const buyerTag = buyerBlock.match(/<СвЮЛУч(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
+  const buyerName = getAttr(buyerTag, "НаимОрг");
+  const buyerInn = getAttr(buyerTag, "ИННЮЛ");
+
+  const lines: ParsedUpdLine[] = [];
+  const rowMatches = xml.matchAll(/<СведТов(?=\s|\/|>)([^>]*)>/gi);
+  for (const m of rowMatches) {
+    const attrs = m[1];
+    lines.push({
+      lineNumber: Number(getAttr(attrs, "НомСтр")) || lines.length + 1,
+      name: getAttr(attrs, "НаимТов"),
+      unit: getAttr(attrs, "НаимЕдИзм"),
+      hours: Number(getAttr(attrs, "КолТов")) || 0,
+      hourlyRate: Number(getAttr(attrs, "ЦенаТов")) || 0,
+      subtotal: Number(getAttr(attrs, "СтТовБезНДС")) || 0,
+      vatRate: getAttr(attrs, "НалСт"),
+      totalWithVat: Number(getAttr(attrs, "СтТовУчНал")) || 0,
+    });
+  }
+
+  const totalTag = xml.match(/<ВсегоОпл(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
+  const subtotal =
+    Number(getAttr(totalTag, "СтТовБезНДСВсего")) ||
+    lines.reduce((acc, l) => acc + l.subtotal, 0);
+  const totalWithVat =
+    Number(getAttr(totalTag, "СтТовУчНалВсего")) ||
+    lines.reduce((acc, l) => acc + l.totalWithVat, 0);
+  const totalHours = Math.round(lines.reduce((acc, l) => acc + l.hours, 0) * 100) / 100;
+
+  return {
+    docNumber,
+    docDate,
+    sellerName,
+    sellerInn,
+    buyerName,
+    buyerInn,
+    lines,
+    totalHours,
+    subtotal: Math.round(subtotal * 100) / 100,
+    totalWithVat: Math.round(totalWithVat * 100) / 100,
+  };
+}
+
+export interface UpdReconciliationResult {
+  upd: ParsedUpdDocument;
+  matchedAgency: string | null;
+  systemHours: number;
+  systemSubtotal: number;
+  systemTotalWithVat: number;
+  hoursDiff: number;
+  subtotalDiff: number;
+  totalWithVatDiff: number;
+  status: "EXACT_MATCH" | "DISCREPANCY" | "AGENCY_NOT_FOUND";
+  lineChecks: Array<{
+    updLine: ParsedUpdLine;
+    matchedDepartment: string | null;
+    systemHours: number;
+    systemRate: number | null;
+    hoursDiff: number;
+    rateDiff: number;
+    ok: boolean;
+  }>;
+}
+
+/**
+ * Сверяет входящий УПД из Диадока с подтверждённым табелем отеля за период.
+ */
+export function reconcileUpdWithTimesheet(
+  upd: ParsedUpdDocument,
+  agencies: AgencyTimesheetSummary[],
+): UpdReconciliationResult {
+  const matched =
+    agencies.find((a) => a.agencyInn && upd.sellerInn && a.agencyInn === upd.sellerInn) ??
+    (agencies.length === 1 ? agencies[0] : undefined);
+
+  if (!matched) {
+    return {
+      upd,
+      matchedAgency: null,
+      systemHours: 0,
+      systemSubtotal: 0,
+      systemTotalWithVat: 0,
+      hoursDiff: upd.totalHours,
+      subtotalDiff: upd.subtotal,
+      totalWithVatDiff: upd.totalWithVat,
+      status: "AGENCY_NOT_FOUND",
+      lineChecks: upd.lines.map((l) => ({
+        updLine: l,
+        matchedDepartment: null,
+        systemHours: 0,
+        systemRate: null,
+        hoursDiff: l.hours,
+        rateDiff: l.hourlyRate,
+        ok: false,
+      })),
+    };
+  }
+
+  const lineChecks = upd.lines.map((l) => {
+    const lowerName = l.name.toLowerCase();
+    const match = matched.groupedLines.find((g) =>
+      lowerName.includes(g.departmentName.toLowerCase()),
+    );
+    const systemHours = match?.hours ?? 0;
+    const systemRate = match?.hourlyRate ?? null;
+    const hoursDiff = Math.round((l.hours - systemHours) * 100) / 100;
+    const rateDiff = systemRate != null ? Math.round((l.hourlyRate - systemRate) * 100) / 100 : l.hourlyRate;
+    const ok = Boolean(match) && Math.abs(hoursDiff) < 0.01 && Math.abs(rateDiff) < 0.01;
+    return {
+      updLine: l,
+      matchedDepartment: match?.departmentName ?? null,
+      systemHours,
+      systemRate,
+      hoursDiff,
+      rateDiff,
+      ok,
+    };
+  });
+
+  const hoursDiff = Math.round((upd.totalHours - matched.totalHours) * 100) / 100;
+  const subtotalDiff = Math.round((upd.subtotal - matched.subtotal) * 100) / 100;
+  const totalWithVatDiff = Math.round((upd.totalWithVat - matched.totalWithVat) * 100) / 100;
+  const exact =
+    Math.abs(hoursDiff) < 0.01 &&
+    Math.abs(subtotalDiff) < 0.01 &&
+    lineChecks.every((c) => c.ok);
+
+  return {
+    upd,
+    matchedAgency: matched.agencyName,
+    systemHours: matched.totalHours,
+    systemSubtotal: matched.subtotal,
+    systemTotalWithVat: matched.totalWithVat,
+    hoursDiff,
+    subtotalDiff,
+    totalWithVatDiff,
+    status: exact ? "EXACT_MATCH" : "DISCREPANCY",
+    lineChecks,
+  };
+}
+
+function csvCell(val: string | number | null | undefined): string {
+  const s = val == null ? "" : String(val);
+  if (s.includes(";") || s.includes('"') || s.includes("\n")) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+/**
+ * Генерирует CSV с UTF-8 BOM и разделителем «;» — открывается в Excel и грузится
+ * в 1С без кракозябр и без ручной правки колонок.
+ */
+export function generateTimesheetCsvFor1C(rows: TimesheetDetailRow[]): string {
+  const header = [
+    "Дата",
+    "Подразделение (ЦФО)",
+    "Код ЦФО",
+    "Агентство / Канал",
+    "ИНН агентства",
+    "ФИО работника",
+    "Телефон",
+    "Позиция",
+    "Грейд",
+    "Экстрастафф",
+    "План, ч",
+    "Факт, ч",
+    "Опоздание, мин",
+    "Ставка, ₽/ч",
+    "Сумма без НДС, ₽",
+    "НДС, %",
+    "Сумма НДС, ₽",
+    "Итого с НДС, ₽",
+    "Комиссия платформы, %",
+    "Комиссия платформы, ₽",
+    "Оценка супервайзера",
+    "Статус",
+  ];
+
+  const lines = [header.map(csvCell).join(";")];
+  for (const r of rows) {
+    lines.push(
+      [
+        fmtDateRu(r.date),
+        r.departmentName,
+        r.departmentCode ?? "",
+        r.agencyName,
+        r.agencyInn ?? "",
+        r.workerName,
+        r.workerPhone ?? "",
+        r.positionName,
+        r.gradeName ?? "",
+        r.isUrgent ? "Да" : "Нет",
+        String(r.plannedHours).replace(".", ","),
+        String(r.actualHours).replace(".", ","),
+        r.lateMinutes,
+        String(r.hourlyRate).replace(".", ","),
+        String(r.subtotal).replace(".", ","),
+        r.vatRate,
+        String(r.vatAmount).replace(".", ","),
+        String(r.totalWithVat).replace(".", ","),
+        String(r.commissionPct).replace(".", ","),
+        String(r.commissionAmount).replace(".", ","),
+        r.supervisorRating ?? "",
+        r.outcome === "NO_SHOW" ? "Невыход" : r.confirmed ? "Подтверждено" : "Ожидает",
+      ]
+        .map(csvCell)
+        .join(";"),
+    );
+  }
+
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
+}

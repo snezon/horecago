@@ -75,6 +75,7 @@ export function shiftWhere(
 ): Prisma.ShiftWhereInput {
   const where: Prisma.ShiftWhereInput = {
     status: "OPEN",
+    visibility: "PUBLIC",
     // Только будущее: смена с прошедшим началом сгорела.
     shiftStart: { gt: now },
   };

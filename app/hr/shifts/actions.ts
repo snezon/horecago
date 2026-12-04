@@ -12,11 +12,9 @@ import { formatMetroSelection } from "@/lib/domain/metro-input";
 import { resolveStations } from "@/lib/domain/metro";
 import { cityKeyOf } from "@/lib/domain/city";
 import { buildHourlyRange, buildDailyRange, type ShiftKind } from "@/lib/domain/shift-time";
+import { getHotelContext } from "@/lib/domain/permissions";
+import { isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
 
-/**
- * Блок «Когда» из формы. Даты и время приходят отдельными полями: слитый
- * datetime-local позволял завести смену на 36 часов, не заметив этого.
- */
 function parseWhen(formData: FormData): {
   kind: ShiftKind;
   shiftStart: Date;
@@ -32,7 +30,6 @@ function parseWhen(formData: FormData): {
       String(formData.get("checkInTime") ?? "09:00"),
     );
     const raw = Number(formData.get("workHoursPerDay"));
-    // Вне суток число смысла не имеет; лучше пусто, чем «работа 30 ч в сутки».
     const workHoursPerDay =
       Number.isInteger(raw) && raw >= 1 && raw <= 24 ? raw : null;
     return { kind, shiftStart, shiftEnd, workHoursPerDay };
@@ -46,8 +43,6 @@ function parseWhen(formData: FormData): {
   return { kind, shiftStart, shiftEnd, workHoursPerDay: null };
 }
 
-
-/** Условия смены из формы: город, станции и галочки допуска. */
 async function parseRequirements(formData: FormData) {
   const city = String(formData.get("city") ?? "").trim().slice(0, 80);
   const metro = formatMetroSelection(
@@ -56,8 +51,6 @@ async function parseRequirements(formData: FormData) {
   const rawWindow = Number(formData.get("autoHireWindowMin"));
   return {
     city,
-    // Ключ считается там же, где пишется город: разные формулы в разных
-    // местах и есть тот разнобой, когда смена не находится по своему городу.
     cityKey: cityKeyOf(city),
     metro,
     requireMedBook: Boolean(formData.get("requireMedBook")),
@@ -75,25 +68,71 @@ async function parseRequirements(formData: FormData) {
 export async function createShift(formData: FormData) {
   const user = await requireUser();
   if (user.role !== "HR") redirect("/");
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("SHIFTS")) redirect("/hr");
 
   const title = String(formData.get("title") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
-  const payment = Math.max(0, Number(formData.get("payment") ?? 0));
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim();
   const positionId = Number(formData.get("positionId"));
   const headcount = Math.max(1, Number(formData.get("headcount") ?? 1));
+  const departmentId = String(formData.get("departmentId") ?? "").trim() || null;
+  const gradeId = String(formData.get("gradeId") ?? "").trim() || null;
+  const visibility =
+    String(formData.get("visibility") ?? "AGENCIES_ONLY") === "PUBLIC"
+      ? "PUBLIC"
+      : "AGENCIES_ONLY";
+
   const when = parseWhen(formData);
   const { shiftStart, shiftEnd } = when;
+  const publishedAt = new Date();
+  const isUrgent = isUrgentShift(shiftStart, publishedAt);
+
+  let hourlyRate = Number(formData.get("hourlyRate") ?? 0) || null;
+  if (!hourlyRate && gradeId) {
+    const grade = await prisma.positionGrade.findUnique({ where: { id: gradeId } });
+    if (grade) {
+      hourlyRate = isUrgent
+        ? Math.round(grade.baseHourlyRate * grade.urgentMultiplier)
+        : grade.baseHourlyRate;
+    }
+  }
+
+  const hours = plannedHoursOf({
+    kind: when.kind,
+    shiftStart,
+    shiftEnd,
+    workHoursPerDay: when.workHoursPerDay,
+  });
+  const rawPayment = Number(formData.get("payment") ?? 0);
+  const payment =
+    rawPayment > 0
+      ? rawPayment
+      : hourlyRate
+        ? Math.round(hourlyRate * hours)
+        : 0;
 
   const requirements = await parseRequirements(formData);
-  const publishedAt = new Date();
 
   const v = await prisma.shift.create({
     data: {
-      hrId: user.id, positionId, title, description,
-      payment, paymentNote, address, headcount,
-      shiftStart, shiftEnd,
+      hrId: user.id,
+      orgId: ctx.org.id,
+      departmentId,
+      gradeId,
+      positionId,
+      title,
+      description,
+      payment,
+      hourlyRate,
+      isUrgent,
+      visibility,
+      paymentNote,
+      address,
+      headcount,
+      shiftStart,
+      shiftEnd,
       kind: when.kind,
       workHoursPerDay: when.workHoursPerDay,
       ...requirements,
@@ -108,25 +147,32 @@ export async function createShift(formData: FormData) {
 
 export async function updateShift(formData: FormData) {
   const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
   const id = String(formData.get("id"));
   const v = await prisma.shift.findUnique({ where: { id } });
-  if (!v || v.hrId !== user.id) redirect("/hr");
+  const allowed =
+    v &&
+    (v.hrId === user.id || (ctx && ctx.can("SHIFTS") && v.orgId === ctx.org.id));
+  if (!allowed || !v) redirect("/hr");
 
   const title = String(formData.get("title") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
   const payment = Math.max(0, Number(formData.get("payment") ?? v.payment));
+  const hourlyRate = Number(formData.get("hourlyRate") ?? 0) || v.hourlyRate;
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim();
   const headcount = Math.max(v.hiredCount, Number(formData.get("headcount") ?? 1));
+  const visibility =
+    formData.get("visibility") === "PUBLIC"
+      ? "PUBLIC"
+      : formData.get("visibility") === "AGENCIES_ONLY"
+        ? "AGENCIES_ONLY"
+        : v.visibility;
+
   const when = parseWhen(formData);
   const { shiftStart, shiftEnd } = when;
-
   const requirements = await parseRequirements(formData);
-  // Отсчёт идёт от публикации смены, а не от правки: иначе заказчик,
-  // поправивший опечатку, каждый раз отодвигал бы авто-найм. Но окно, которое
-  // он только что выбрал, учитывается — раньше однажды вычисленный срок
-  // замерзал навсегда, и выбор «через 12 часов» ничего не менял: окно в базу
-  // ложилось, а момент решения оставался прежним.
+
   const autoHireDecideAt = requirements.autoHire
     ? computeDecideAt(v.createdAt, requirements.autoHireWindowMin, shiftStart)
     : null;
@@ -134,21 +180,24 @@ export async function updateShift(formData: FormData) {
   await prisma.shift.update({
     where: { id },
     data: {
-      title, description, payment, paymentNote, address, headcount,
-      shiftStart, shiftEnd,
+      title,
+      description,
+      payment,
+      hourlyRate,
+      visibility,
+      paymentNote,
+      address,
+      headcount,
+      shiftStart,
+      shiftEnd,
       kind: when.kind,
       workHoursPerDay: when.workHoursPerDay,
       ...requirements,
       autoHireDecideAt,
     },
   });
-  // Статус не вычисляем здесь по снимку v, прочитанному выше: между чтением
-  // и этой записью параллельно мог пройти найм. syncShiftStatus сам перечитает
-  // актуальный счётчик и условно обновит статус.
   await syncShiftStatus(id);
 
-  // Сравниваем снимок до правки с тем, что записали: нанятый должен узнать
-  // о сдвиге времени, переезде и смене оплаты, а не приехать не в тот час.
   const changes = describeShiftChanges(v, {
     title,
     shiftStart,
@@ -165,11 +214,12 @@ export async function updateShift(formData: FormData) {
 
 export async function hireApplicant(formData: FormData) {
   const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
   const appId = String(formData.get("appId"));
   const app = await prisma.application.findUnique({ where: { id: appId } });
   if (!app) return;
 
-  const result = await hireApplication(appId, user.id);
+  const result = await hireApplication(appId, user.id, ctx?.can("AGENCIES") ? ctx.org.id : undefined);
   if (result === "NO_SEATS") {
     redirect(`/hr/shifts/${app.shiftId}?error=no_seats`);
   }
@@ -179,12 +229,16 @@ export async function hireApplicant(formData: FormData) {
 
 export async function rejectApplicant(formData: FormData) {
   const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
   const appId = String(formData.get("appId"));
   const app = await prisma.application.findUnique({
     where: { id: appId },
     include: { shift: true },
   });
-  if (!app || app.shift.hrId !== user.id) return;
+  const allowed =
+    app &&
+    (app.shift.hrId === user.id || (ctx && ctx.can("AGENCIES") && app.shift.orgId === ctx.org.id));
+  if (!allowed || !app) return;
   if (app.status !== "PENDING") return;
   await prisma.application.update({ where: { id: appId }, data: { status: "REJECTED" } });
   revalidatePath(`/hr/shifts/${app.shiftId}`);
@@ -192,11 +246,12 @@ export async function rejectApplicant(formData: FormData) {
 
 export async function releaseApplicant(formData: FormData) {
   const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
   const appId = String(formData.get("appId"));
   const app = await prisma.application.findUnique({ where: { id: appId } });
   if (!app) return;
 
-  await releaseHire(appId, user.id);
+  await releaseHire(appId, user.id, ctx?.can("AGENCIES") ? ctx.org.id : undefined);
   await notifyHireReleased(appId);
   revalidatePath(`/hr/shifts/${app.shiftId}`);
 }

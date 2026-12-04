@@ -24,6 +24,8 @@ import { shiftLabel, toDateInput, toTimeInput, formatRub } from "@/lib/datetime"
 import { representingAgencies } from "@/lib/domain/representation";
 import { agencyLabel } from "@/lib/agency-label";
 import { isExpiredForShift, expiredDocumentsBannerText } from "@/lib/domain/documents";
+import { getHotelContext } from "@/lib/domain/permissions";
+import { ShieldCheck, ShieldAlert, Star, Ban, Zap } from "lucide-react";
 
 const APPLICATIONS_LIMIT = 200;
 
@@ -123,16 +125,20 @@ export default async function HRShiftPage({
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
   if (user.role !== "HR") redirect("/");
+  const ctx = await getHotelContext(user.id);
 
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
     include: {
       position: true,
+      department: true,
+      grade: true,
       files: true,
       reviews: true,
       applications: {
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ quotedHourlyRate: "asc" }, { createdAt: "desc" }],
         include: {
+          agency: true,
           worker: {
             include: {
               workerProfile: { include: { skills: { include: { position: true } } } },
@@ -143,12 +149,33 @@ export default async function HRShiftPage({
       },
     },
   });
-  if (!shift || shift.hrId !== user.id) notFound();
+  const canView =
+    shift &&
+    (shift.hrId === user.id || (ctx && shift.orgId === ctx.org.id));
+  if (!canView || !shift) notFound();
 
   const workerIds = shift.applications.map((a) => a.workerId);
-  const docs = workerIds.length
-    ? await prisma.document.findMany({ where: { workerId: { in: workerIds } } })
-    : [];
+  const [docs, clearances, checks] = await Promise.all([
+    workerIds.length
+      ? prisma.document.findMany({ where: { workerId: { in: workerIds } } })
+      : Promise.resolve([]),
+    workerIds.length && ctx
+      ? prisma.workerOrgClearance.findMany({
+          where: { orgId: ctx.org.id, workerId: { in: workerIds } },
+        })
+      : Promise.resolve([]),
+    workerIds.length
+      ? prisma.candidateCheck.findMany({
+          where: { workerId: { in: workerIds } },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve([]),
+  ]);
+  const clearanceByWorker = new Map(clearances.map((c) => [c.workerId, c]));
+  const checkByWorker = new Map<string, (typeof checks)[number]>();
+  for (const ch of checks) {
+    if (!checkByWorker.has(ch.workerId)) checkByWorker.set(ch.workerId, ch);
+  }
   const docsByWorker = new Map<string, typeof docs>();
   for (const d of docs) {
     const list = docsByWorker.get(d.workerId) ?? [];
@@ -199,6 +226,13 @@ export default async function HRShiftPage({
           <div>
             <div className="flex items-center gap-2 mb-2 flex-wrap">
               <span className="badge-neutral">{shift.position.name}</span>
+              {shift.grade && <span className="badge-muted">{shift.grade.name}</span>}
+              {shift.department && <span className="badge-muted">{shift.department.name}</span>}
+              {shift.isUrgent && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">
+                  <Zap className="w-3 h-3" /> Экстрастафф
+                </span>
+              )}
               {shift.status === "CLOSED" && <span className="badge-muted">Закрыта</span>}
               {shift.autoHire && (
                 <span className="badge-warning">
@@ -322,6 +356,10 @@ export default async function HRShiftPage({
               const wDocs = docsByWorker.get(a.workerId) ?? [];
               const skills = a.worker.workerProfile?.skills.map((s) => s.position.name) ?? [];
               const agencies = agencyMap.get(a.workerId) ?? [];
+              const clearance = clearanceByWorker.get(a.workerId);
+              const check = checkByWorker.get(a.workerId);
+              const overpriced =
+                a.quotedHourlyRate && shift.hourlyRate && a.quotedHourlyRate > shift.hourlyRate;
               return (
                 <li key={a.id} className="card">
                   <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
@@ -333,14 +371,70 @@ export default async function HRShiftPage({
                           size="md"
                         />
                         <div>
-                          <div className="font-semibold text-ink-900">{a.worker.name ?? "Без имени"}</div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-ink-900">{a.worker.name ?? "Без имени"}</span>
+                            {a.quotedHourlyRate && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                                  overpriced
+                                    ? "bg-red-100 text-red-800"
+                                    : "bg-emerald-50 text-emerald-800"
+                                }`}
+                              >
+                                {formatRub(a.quotedHourlyRate)} ₽/ч
+                                {overpriced && shift.hourlyRate
+                                  ? ` (+${a.quotedHourlyRate - shift.hourlyRate} ₽ к сетке)`
+                                  : ""}
+                              </span>
+                            )}
+                            {clearance?.sbStatus === "APPROVED" && (
+                              <span className="badge-success inline-flex items-center gap-1">
+                                <ShieldCheck className="w-3 h-3" /> СБ ок
+                              </span>
+                            )}
+                            {clearance?.sbStatus === "REJECTED" && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800">
+                                <ShieldAlert className="w-3 h-3" /> Отказ СБ
+                              </span>
+                            )}
+                            {clearance?.listStatus === "TOP" && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900">
+                                <Star className="w-3 h-3" /> Топ
+                              </span>
+                            )}
+                            {clearance?.listStatus === "BLACKLIST" && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-ink-900 text-white">
+                                <Ban className="w-3 h-3" /> Чёрный список
+                              </span>
+                            )}
+                            {check && (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                                  check.trafficLight === "GREEN"
+                                    ? "bg-emerald-100 text-emerald-900"
+                                    : check.trafficLight === "YELLOW"
+                                      ? "bg-amber-100 text-amber-900"
+                                      : "bg-red-100 text-red-900"
+                                }`}
+                                title="Светофор проверки документов (подробности доступны только СБ)"
+                              >
+                                {check.trafficLight === "GREEN"
+                                  ? "🟢 Документы ок"
+                                  : check.trafficLight === "YELLOW"
+                                    ? "🟡 На проверке СБ"
+                                    : "🔴 Риск СБ"}
+                              </span>
+                            )}
+                          </div>
                           {locationLine(a.worker.workerProfile) && (
                             <div className="flex items-center gap-1 text-xs text-ink-500">
                               <MapPin className="w-3 h-3" /> {locationLine(a.worker.workerProfile)}
                             </div>
                           )}
-                          {agencies.length > 0 && (
-                            <span className="badge-muted mt-1 inline-block">{agencyLabel(agencies)}</span>
+                          {(a.agency || agencies.length > 0) && (
+                            <span className="badge-muted mt-1 inline-block">
+                              {a.agency ? `Агентство: ${a.agency.name}` : agencyLabel(agencies)}
+                            </span>
                           )}
                           <AccessBadges profile={a.worker.workerProfile} className="mt-1" />
                         </div>

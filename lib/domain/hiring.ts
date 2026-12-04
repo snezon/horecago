@@ -13,6 +13,7 @@ export type HireResult = "HIRED" | "NO_SEATS" | "NOT_FOUND" | "ALREADY";
 export async function hireApplication(
   applicationId: string,
   expectHrId?: string,
+  expectOrgId?: string,
 ): Promise<HireResult> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const application = await prisma.application.findUnique({
@@ -20,7 +21,13 @@ export async function hireApplication(
       include: { shift: true },
     });
     if (!application) return "NOT_FOUND";
-    if (expectHrId && application.shift.hrId !== expectHrId) return "NOT_FOUND";
+    if (expectOrgId) {
+      const sameOrg = application.shift.orgId === expectOrgId;
+      const sameHr = expectHrId ? application.shift.hrId === expectHrId : false;
+      if (!sameOrg && !sameHr) return "NOT_FOUND";
+    } else if (expectHrId && application.shift.hrId !== expectHrId) {
+      return "NOT_FOUND";
+    }
     if (application.status === "HIRED") return "ALREADY";
     if (application.status !== "PENDING") return "NOT_FOUND";
 
@@ -108,13 +115,15 @@ export type ReleaseResult = "RELEASED" | "NOT_HIRED" | "NOT_FOUND";
 export async function releaseHire(
   applicationId: string,
   expectHrId: string,
+  expectOrgId?: string,
 ): Promise<ReleaseResult> {
   const application = await prisma.application.findUnique({
     where: { id: applicationId },
     include: { shift: true },
   });
   if (!application) return "NOT_FOUND";
-  if (application.shift.hrId !== expectHrId) return "NOT_FOUND";
+  const sameOrg = expectOrgId ? application.shift.orgId === expectOrgId : false;
+  if (application.shift.hrId !== expectHrId && !sameOrg) return "NOT_FOUND";
   if (application.status !== "HIRED") return "NOT_HIRED";
 
   const taken = await prisma.application.updateMany({

@@ -1,0 +1,120 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { getHotelContext } from "@/lib/domain/permissions";
+import { parseBrunoXlsx } from "@/lib/domain/bruno";
+
+function normalizeName(s: string): string {
+  return s.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+}
+
+function samePerson(a: string, b: string): boolean {
+  const pa = normalizeName(a).split(" ").filter(Boolean).sort();
+  const pb = normalizeName(b).split(" ").filter(Boolean).sort();
+  if (pa.length === 0 || pb.length === 0) return false;
+  return pa.every((token) => pb.includes(token)) || pb.every((token) => pa.includes(token));
+}
+
+function ymdOf(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("TIMESHEET")) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
+
+  const formData = await req.formData();
+  const file = formData.get("file");
+  const applyClean = String(formData.get("applyClean") ?? "") === "1";
+
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "Приложите выгрузку Bruno в формате .xlsx" }, { status: 400 });
+  }
+
+  let parsed;
+  try {
+    const buf = Buffer.from(await file.arrayBuffer());
+    parsed = parseBrunoXlsx(buf);
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Не удалось прочитать файл Bruno .xlsx" },
+      { status: 400 },
+    );
+  }
+
+  if (parsed.shifts.length === 0) {
+    return NextResponse.json(
+      { error: "В файле не найден лист «Смены сотрудников» со строками смен." },
+      { status: 400 },
+    );
+  }
+
+  // Подтягиваем подтверждённые смены отеля за диапазон дат из файла Bruno
+  const isoDates = parsed.shifts.map((s) => s.dateIso).filter((d): d is string => Boolean(d)).sort();
+  const minDate = isoDates[0] ? new Date(`${isoDates[0]}T00:00:00`) : new Date(0);
+  const maxDate = isoDates[isoDates.length - 1]
+    ? new Date(`${isoDates[isoDates.length - 1]}T23:59:59`)
+    : new Date();
+
+  const apps = await prisma.application.findMany({
+    where: {
+      status: "HIRED",
+      shift: {
+        OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
+        shiftStart: { gte: minDate, lte: maxDate },
+      },
+    },
+    include: { worker: true, shift: true },
+  });
+
+  let appliedCount = 0;
+  const matchedRows = [];
+
+  for (const row of parsed.shifts) {
+    const match = apps.find(
+      (a) =>
+        row.dateIso &&
+        ymdOf(a.shift.shiftStart) === row.dateIso &&
+        a.worker.name &&
+        samePerson(a.worker.name, row.employeeName),
+    );
+    const hasHardAnomaly = row.anomalies.some((an) => an.severity === "error");
+
+    let applied = false;
+    if (applyClean && match && !hasHardAnomaly) {
+      await prisma.application.update({
+        where: { id: match.id },
+        data: {
+          actualMinutes: row.durationMinutes,
+          outcome: "SHOWED",
+          outcomeAt: new Date(),
+          supervisorConfirmedAt: new Date(),
+          supervisorNote: `Импорт Bruno (${row.startTime}–${row.endTime}, ${row.startLocation})`,
+        },
+      });
+      applied = true;
+      appliedCount += 1;
+    }
+
+    matchedRows.push({
+      ...row,
+      matchedAppId: match?.id ?? null,
+      matchedShiftTitle: match?.shift.title ?? null,
+      applied,
+    });
+  }
+
+  return NextResponse.json({
+    ...parsed,
+    shifts: matchedRows,
+    matchedCount: matchedRows.filter((r) => Boolean(r.matchedAppId)).length,
+    appliedCount,
+  });
+}

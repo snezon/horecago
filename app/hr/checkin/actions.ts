@@ -1,0 +1,145 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { getHotelContext } from "@/lib/domain/permissions";
+import { plannedHoursOf } from "@/lib/domain/vms";
+
+async function loadAuthorizedApp(appId: string) {
+  const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("CHECKIN")) redirect("/hr");
+
+  const app = await prisma.application.findUnique({
+    where: { id: appId },
+    include: { shift: true },
+  });
+  if (!app) return null;
+  const sameOrg = app.shift.orgId === ctx.org.id || app.shift.hrId === user.id;
+  if (!sameOrg) return null;
+
+  return { user, ctx, app };
+}
+
+export async function checkInWorker(formData: FormData) {
+  const appId = String(formData.get("appId") ?? "");
+  const loaded = await loadAuthorizedApp(appId);
+  if (!loaded) return;
+
+  const now = new Date();
+  const lateMs = now.getTime() - loaded.app.shift.shiftStart.getTime();
+  const lateMinutes = lateMs > 5 * 60_000 ? Math.round(lateMs / 60_000) : 0;
+
+  await prisma.application.update({
+    where: { id: appId },
+    data: {
+      checkedInAt: now,
+      lateMinutes,
+      outcome: "SHOWED",
+      outcomeAt: now,
+    },
+  });
+
+  revalidatePath("/hr/checkin");
+  revalidatePath("/hr/timesheet");
+}
+
+export async function markWorkerNoShow(formData: FormData) {
+  const appId = String(formData.get("appId") ?? "");
+  const loaded = await loadAuthorizedApp(appId);
+  if (!loaded) return;
+
+  const now = new Date();
+  await prisma.application.update({
+    where: { id: appId },
+    data: {
+      outcome: "NO_SHOW",
+      outcomeAt: now,
+      actualMinutes: 0,
+      supervisorConfirmedAt: now,
+    },
+  });
+
+  revalidatePath("/hr/checkin");
+  revalidatePath("/hr/timesheet");
+}
+
+export async function confirmCheckoutAndRate(formData: FormData) {
+  const appId = String(formData.get("appId") ?? "");
+  const loaded = await loadAuthorizedApp(appId);
+  if (!loaded) return;
+
+  const { user, ctx, app } = loaded;
+  const now = new Date();
+  const planned = plannedHoursOf(app.shift);
+  const rawHours = Number(String(formData.get("actualHours") ?? "").replace(",", "."));
+  const actualHours = Number.isFinite(rawHours) && rawHours >= 0 ? rawHours : planned;
+  const actualMinutes = Math.round(actualHours * 60);
+  const lateMinutes = Math.max(0, Number(formData.get("lateMinutes") ?? app.lateMinutes) || 0);
+  const ratingRaw = Number(formData.get("rating") ?? 0);
+  const supervisorRating = ratingRaw >= 1 && ratingRaw <= 5 ? ratingRaw : null;
+  const supervisorNote = String(formData.get("note") ?? "").trim() || null;
+  const listAction = String(formData.get("listStatus") ?? "");
+
+  await prisma.application.update({
+    where: { id: appId },
+    data: {
+      checkedInAt: app.checkedInAt ?? app.shift.shiftStart,
+      checkedOutAt: now,
+      actualMinutes,
+      lateMinutes,
+      outcome: actualMinutes > 0 ? "SHOWED" : "NO_SHOW",
+      outcomeAt: now,
+      supervisorConfirmedAt: now,
+      supervisorRating,
+      supervisorNote,
+      payoutStatus: app.payoutChannel === "JUMP_DIRECT" ? "READY" : "PENDING",
+    },
+  });
+
+  if (supervisorRating) {
+    await prisma.review.upsert({
+      where: {
+        shiftId_authorId_subjectId: {
+          shiftId: app.shiftId,
+          authorId: user.id,
+          subjectId: app.workerId,
+        },
+      },
+      update: {
+        rating: supervisorRating,
+        text: supervisorNote,
+        publishedAt: now,
+      },
+      create: {
+        shiftId: app.shiftId,
+        authorId: user.id,
+        subjectId: app.workerId,
+        authorRole: "HR",
+        rating: supervisorRating,
+        text: supervisorNote,
+        publishedAt: now,
+      },
+    });
+  }
+
+  if (["TOP", "BLACKLIST", "NONE"].includes(listAction)) {
+    await prisma.workerOrgClearance.upsert({
+      where: { orgId_workerId: { orgId: ctx.org.id, workerId: app.workerId } },
+      update: { listStatus: listAction, ...(supervisorNote ? { gradeNote: supervisorNote } : {}) },
+      create: {
+        orgId: ctx.org.id,
+        workerId: app.workerId,
+        listStatus: listAction,
+        gradeNote: supervisorNote,
+      },
+    });
+  }
+
+  revalidatePath("/hr/checkin");
+  revalidatePath("/hr/timesheet");
+  revalidatePath("/hr/analytics");
+  revalidatePath("/hr/security");
+}

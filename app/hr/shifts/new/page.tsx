@@ -9,6 +9,7 @@ import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
 import { ShiftBasicsFields } from "@/app/_components/ShiftBasicsFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 import { repeatDefaults } from "@/lib/domain/repeat-shift";
+import { getHotelContext } from "@/lib/domain/permissions";
 
 export default async function NewShiftPage({
   searchParams,
@@ -18,14 +19,26 @@ export default async function NewShiftPage({
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
   if (user.role !== "HR") redirect("/");
-  if (!user.hrProfile) redirect("/onboarding/hr");
 
-  const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("SHIFTS")) redirect("/hr");
 
-  // Повтор смены: берём образец только среди своих, чужой id ничего не даст.
+  const [positions, departments, grades] = await Promise.all([
+    prisma.position.findMany({ orderBy: { id: "asc" } }),
+    prisma.department.findMany({ where: { orgId: ctx.org.id }, orderBy: { name: "asc" } }),
+    prisma.positionGrade.findMany({
+      where: { orgId: ctx.org.id },
+      include: { position: true },
+      orderBy: [{ positionId: "asc" }, { baseHourlyRate: "asc" }],
+    }),
+  ]);
+
   const source = searchParams.from
     ? await prisma.shift.findFirst({
-        where: { id: searchParams.from, hrId: user.id },
+        where: {
+          id: searchParams.from,
+          OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
+        },
       })
     : null;
   const defaults = source ? repeatDefaults(source) : null;
@@ -33,14 +46,12 @@ export default async function NewShiftPage({
   return (
     <div className="max-w-2xl mx-auto">
       <Link href="/hr" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 mb-6">
-        <ArrowLeft className="w-4 h-4" /> К дашборду
+        <ArrowLeft className="w-4 h-4" /> К сменам отеля
       </Link>
       <div className="mb-6">
-        <h1 className="text-3xl font-bold mb-1">{defaults ? "Повтор смены" : "Новая смена"}</h1>
+        <h1 className="text-3xl font-bold mb-1">{defaults ? "Повтор заявки" : "Новая заявка на смену"}</h1>
         <p className="text-ink-500 text-sm">
-          {defaults
-            ? "Поля заполнены по прошлой смене — выберите новую дату"
-            : "Опубликуйте — и сразу начнёте получать заявки"}
+          Заявки ближе 72 часов автоматически помечаются как <b>Экстрастафф</b>. Аккредитованные агентства увидят заявку сразу.
         </p>
       </div>
       <form action={createShift} className="card space-y-5">
@@ -54,29 +65,109 @@ export default async function NewShiftPage({
           }}
         />
 
+        {/* VMS поля: ЦФО (для УПД) + Грейд + Видимость */}
+        <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-ink-100">
+          <div>
+            <label className="label">Подразделение / ЦФО (для 1С и УПД)</label>
+            <select name="departmentId" className="input" defaultValue={source?.departmentId ?? ""}>
+              <option value="">Не выбрано</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </select>
+            {departments.length === 0 && (
+              <p className="text-xs text-ink-400 mt-1">
+                ЦФО настраиваются в разделе <Link href="/hr/settings" className="underline">Настройки</Link>.
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="label">Грейд и целевая тарифная сетка</label>
+            <select name="gradeId" className="input" defaultValue={source?.gradeId ?? ""}>
+              <option value="">Без грейда (свободная ставка)</option>
+              {grades.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.position.name} · {g.name} ({g.baseHourlyRate} ₽/ч)
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
         <ShiftWhenFields values={{ kind: defaults?.kind, workHoursPerDay: defaults?.workHoursPerDay }} />
 
-        <div className="grid sm:grid-cols-[1fr,160px] gap-4">
+        <div className="grid sm:grid-cols-3 gap-4">
           <div>
-            <label className="label">Оплата за смену, ₽</label>
-            <input name="payment" type="number" min={0} step={100} className="input" required placeholder="4500" defaultValue={defaults?.payment ?? ""} />
+            <label className="label">Целевая ставка, ₽/час</label>
+            <input
+              name="hourlyRate"
+              type="number"
+              min={0}
+              step={10}
+              className="input"
+              placeholder="550"
+              defaultValue={source?.hourlyRate ?? ""}
+            />
+          </div>
+          <div>
+            <label className="label">Итого за смену, ₽</label>
+            <input
+              name="payment"
+              type="number"
+              min={0}
+              step={100}
+              className="input"
+              placeholder="Авто из ₽/ч"
+              defaultValue={defaults?.payment ?? ""}
+            />
           </div>
           <div>
             <label className="label">Доп. (опц.)</label>
-            <input name="paymentNote" className="input" placeholder="+ чай" defaultValue={defaults?.paymentNote ?? ""} />
+            <input name="paymentNote" className="input" placeholder="форма, обед" defaultValue={defaults?.paymentNote ?? ""} />
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-ink-50 border border-ink-200/70 space-y-2">
+          <div className="text-xs font-semibold uppercase tracking-wide text-ink-600">
+            Кому отправить заявку
+          </div>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="radio"
+                name="visibility"
+                value="AGENCIES_ONLY"
+                defaultChecked={(source?.visibility ?? "AGENCIES_ONLY") === "AGENCIES_ONLY"}
+              />
+              <span>Только аккредитованным агентствам отеля</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="radio"
+                name="visibility"
+                value="PUBLIC"
+                defaultChecked={source?.visibility === "PUBLIC"}
+              />
+              <span>Агентствам + открытая биржа (самозанятые / Jump)</span>
+            </label>
           </div>
         </div>
 
         <div>
-          <label className="label">Адрес</label>
-          <input name="address" className="input" required defaultValue={defaults?.address ?? user.hrProfile.address} />
+          <label className="label">Адрес объекта</label>
+          <input
+            name="address"
+            className="input"
+            required
+            defaultValue={defaults?.address ?? ctx.org.address ?? user.hrProfile?.address ?? ""}
+          />
         </div>
 
         <ShiftPerksFields values={defaults ?? {}} kind={defaults?.kind} />
 
-        <ShiftRequirementsFields values={defaults ?? {}} employerCity={user.hrProfile.city ?? ""} />
+        <ShiftRequirementsFields values={defaults ?? {}} employerCity={ctx.org.city ?? user.hrProfile?.city ?? ""} />
 
-        <button className="btn-primary w-full !py-3">Опубликовать</button>
+        <button className="btn-primary w-full !py-3">Отправить заявку агентствам</button>
       </form>
     </div>
   );

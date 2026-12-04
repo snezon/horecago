@@ -117,7 +117,10 @@ export default async function AgencyDashboardPage({
         </div>
       )}
 
-      <div>
+      <div className="flex flex-wrap gap-3">
+        <Link href="/agency/shifts" className="btn-primary">
+          Заявки отелей и УПД
+        </Link>
         <Link href="/agency/workers" className="btn-secondary">
           Наши работники и отбор
         </Link>

@@ -1,0 +1,364 @@
+import { prisma } from "@/lib/db";
+
+export const URGENT_THRESHOLD_HOURS = 72;
+
+/**
+ * Определяет, является ли заявка экстрастаффом (<72 часов до начала смены).
+ */
+export function isUrgentShift(shiftStart: Date, createdAt: Date = new Date()): boolean {
+  const diffHours = (shiftStart.getTime() - createdAt.getTime()) / 3_600_000;
+  return diffHours < URGENT_THRESHOLD_HOURS;
+}
+
+/**
+ * Плановая длительность смены в часах (для почасовой — разница между началом и концом,
+ * для суточной — workHoursPerDay * дней).
+ */
+export function plannedHoursOf(shift: {
+  kind: string;
+  shiftStart: Date;
+  shiftEnd: Date;
+  workHoursPerDay: number | null;
+}): number {
+  const rawHours = (shift.shiftEnd.getTime() - shift.shiftStart.getTime()) / 3_600_000;
+  if (shift.kind === "DAILY" && shift.workHoursPerDay) {
+    const days = Math.max(1, Math.round(rawHours / 24));
+    return days * shift.workHoursPerDay;
+  }
+  return Math.max(1, Math.round(rawHours * 100) / 100);
+}
+
+/**
+ * Итоговая часовая ставка для расчёта табеля и УПД:
+ * 1) ставка, предложенная агентством в отклике (`quotedHourlyRate`),
+ * 2) либо целевая часовая ставка смены (`shift.hourlyRate`),
+ * 3) либо расчёт из `shift.payment / plannedHours`.
+ */
+export function effectiveHourlyRate(
+  app: { quotedHourlyRate: number | null },
+  shift: {
+    hourlyRate: number | null;
+    payment: number;
+    kind: string;
+    shiftStart: Date;
+    shiftEnd: Date;
+    workHoursPerDay: number | null;
+  },
+): number {
+  if (app.quotedHourlyRate && app.quotedHourlyRate > 0) return app.quotedHourlyRate;
+  if (shift.hourlyRate && shift.hourlyRate > 0) return shift.hourlyRate;
+  const hours = plannedHoursOf(shift);
+  return Math.round(shift.payment / hours);
+}
+
+/**
+ * Фактические оплачиваемые часы:
+ * - если есть `actualMinutes` (чекин/чекаут или ручное подтверждение супервайзера) — берём их;
+ * - если отмечено `outcome === "NO_SHOW"` — 0;
+ * - если отмечено `outcome === "SHOWED"` без точных минут — плановые часы.
+ */
+export function billableHoursOf(
+  app: { actualMinutes: number | null; outcome: string | null },
+  shift: {
+    kind: string;
+    shiftStart: Date;
+    shiftEnd: Date;
+    workHoursPerDay: number | null;
+  },
+): number {
+  if (app.outcome === "NO_SHOW") return 0;
+  if (app.actualMinutes != null) {
+    return Math.round((app.actualMinutes / 60) * 100) / 100;
+  }
+  if (app.outcome === "SHOWED") {
+    return plannedHoursOf(shift);
+  }
+  return 0;
+}
+
+/**
+ * Проверка допуска работника в отель перед подачей кандидатуры агентством:
+ * блокирует Чёрный список и отклонённых СБ независимо от того, какое агентство
+ * пытается провести человека.
+ */
+export async function checkWorkerEligibility(
+  clientOrgId: string,
+  workerId: string,
+): Promise<{ allowed: boolean; reason?: string; clearance?: { sbStatus: string; listStatus: string } }> {
+  const clearance = await prisma.workerOrgClearance.findUnique({
+    where: { orgId_workerId: { orgId: clientOrgId, workerId } },
+  });
+
+  if (!clearance) {
+    return { allowed: true, clearance: { sbStatus: "PENDING", listStatus: "NONE" } };
+  }
+
+  if (clearance.listStatus === "BLACKLIST") {
+    return {
+      allowed: false,
+      reason: "Работник находится в чёрном списке отеля и заблокирован для всех агентств.",
+      clearance,
+    };
+  }
+
+  if (clearance.sbStatus === "REJECTED") {
+    return {
+      allowed: false,
+      reason: "Служба безопасности отеля отклонила допуск этого работника.",
+      clearance,
+    };
+  }
+
+  return { allowed: true, clearance };
+}
+
+export interface TimesheetDetailRow {
+  applicationId: string;
+  shiftId: string;
+  date: Date;
+  departmentName: string;
+  departmentCode: string | null;
+  positionName: string;
+  serviceName: string;
+  gradeName: string | null;
+  isUrgent: boolean;
+  agencyId: string | null;
+  agencyName: string;
+  agencyInn: string | null;
+  workerId: string;
+  workerName: string;
+  workerPhone: string | null;
+  plannedHours: number;
+  actualHours: number;
+  lateMinutes: number;
+  hourlyRate: number;
+  subtotal: number;
+  vatRate: number;
+  vatAmount: number;
+  totalWithVat: number;
+  commissionPct: number;
+  commissionAmount: number;
+  supervisorRating: number | null;
+  confirmed: boolean;
+  outcome: string | null;
+  payoutChannel: string;
+}
+
+export interface AgencyTimesheetSummary {
+  agencyId: string | null;
+  agencyName: string;
+  agencyLegalName: string | null;
+  agencyInn: string | null;
+  agencyKpp: string | null;
+  agencyEdoId: string | null;
+  agencyAddress: string | null;
+  contractNumber: string | null;
+  contractDate: string | null;
+  vatRate: number;
+  commissionPct: number;
+  paymentDays: number;
+  shiftsCount: number;
+  totalHours: number;
+  subtotal: number;
+  vatAmount: number;
+  totalWithVat: number;
+  commissionAmount: number;
+  groupedLines: Array<{
+    departmentName: string;
+    serviceName: string;
+    hourlyRate: number;
+    hours: number;
+    subtotal: number;
+    vatAmount: number;
+    totalWithVat: number;
+  }>;
+}
+
+function roundMoney(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Строит табель и финансовую сводку за период по отелю:
+ * - детальные строки (для выгрузки в 1С),
+ * - сгруппированные строки по агентствам и ЦФО (для генерации УПД Диадок и биллинга 3%).
+ */
+export async function buildHotelTimesheet(params: {
+  orgId: string;
+  from: Date;
+  to: Date;
+  agencyId?: string | null;
+}): Promise<{
+  details: TimesheetDetailRow[];
+  byAgency: AgencyTimesheetSummary[];
+  totals: {
+    shiftsCount: number;
+    totalHours: number;
+    subtotal: number;
+    vatAmount: number;
+    totalWithVat: number;
+    commissionAmount: number;
+  };
+}> {
+  const links = await prisma.hotelAgencyLink.findMany({
+    where: { clientOrgId: params.orgId },
+    include: { agencyOrg: true },
+  });
+  const linkByAgencyId = new Map(links.map((l) => [l.agencyOrgId, l]));
+
+  const applications = await prisma.application.findMany({
+    where: {
+      status: "HIRED",
+      ...(params.agencyId ? { agencyId: params.agencyId } : {}),
+      shift: {
+        OR: [{ orgId: params.orgId }, { hr: { memberships: { some: { orgId: params.orgId } } } }],
+        shiftStart: { gte: params.from, lte: params.to },
+      },
+    },
+    include: {
+      worker: true,
+      agency: true,
+      shift: {
+        include: {
+          position: true,
+          department: true,
+          grade: true,
+        },
+      },
+    },
+    orderBy: [{ shift: { shiftStart: "asc" } }, { createdAt: "asc" }],
+  });
+
+  const details: TimesheetDetailRow[] = [];
+  const agencyBuckets = new Map<string, AgencyTimesheetSummary>();
+
+  for (const app of applications) {
+    const shift = app.shift;
+    const plannedHours = plannedHoursOf(shift);
+    const actualHours = billableHoursOf(app, shift);
+    const hourlyRate = effectiveHourlyRate(app, shift);
+
+    const link = app.agencyId ? linkByAgencyId.get(app.agencyId) : undefined;
+    const vatRate = link?.vatRate ?? (app.payoutChannel === "JUMP_DIRECT" ? 0 : 22);
+    const commissionPct = link?.commissionPct ?? (app.payoutChannel === "JUMP_DIRECT" ? 12 : 3);
+
+    const subtotal = roundMoney(actualHours * hourlyRate);
+    const vatAmount = roundMoney((subtotal * vatRate) / 100);
+    const totalWithVat = roundMoney(subtotal + vatAmount);
+    const commissionAmount = roundMoney((subtotal * commissionPct) / 100);
+
+    const departmentName = shift.department?.name ?? "Без подразделения";
+    const serviceName =
+      shift.grade?.serviceName?.trim() || `Услуги персонала (${shift.position.name})`;
+
+    const agencyKey = app.agencyId ?? "__DIRECT__";
+    const agencyName =
+      app.agency?.name ??
+      (app.payoutChannel === "JUMP_DIRECT" ? "Прямой пул (Jump Т-Банк)" : "Прямой найм");
+
+    details.push({
+      applicationId: app.id,
+      shiftId: shift.id,
+      date: shift.shiftStart,
+      departmentName,
+      departmentCode: shift.department?.code ?? null,
+      positionName: shift.position.name,
+      serviceName,
+      gradeName: shift.grade?.name ?? null,
+      isUrgent: shift.isUrgent,
+      agencyId: app.agencyId,
+      agencyName,
+      agencyInn: app.agency?.inn ?? null,
+      workerId: app.workerId,
+      workerName: app.worker.name ?? app.worker.email,
+      workerPhone: app.worker.phone,
+      plannedHours,
+      actualHours,
+      lateMinutes: app.lateMinutes,
+      hourlyRate,
+      subtotal,
+      vatRate,
+      vatAmount,
+      totalWithVat,
+      commissionPct,
+      commissionAmount,
+      supervisorRating: app.supervisorRating,
+      confirmed: Boolean(app.supervisorConfirmedAt || app.outcome),
+      outcome: app.outcome,
+      payoutChannel: app.payoutChannel,
+    });
+
+    if (actualHours <= 0) continue;
+
+    let bucket = agencyBuckets.get(agencyKey);
+    if (!bucket) {
+      bucket = {
+        agencyId: app.agencyId,
+        agencyName,
+        agencyLegalName: app.agency?.legalName ?? app.agency?.name ?? null,
+        agencyInn: app.agency?.inn ?? null,
+        agencyKpp: app.agency?.kpp ?? null,
+        agencyEdoId: app.agency?.edoId ?? null,
+        agencyAddress: app.agency?.address ?? null,
+        contractNumber: link?.contractNumber ?? null,
+        contractDate: link?.contractDate ?? null,
+        vatRate,
+        commissionPct,
+        paymentDays: link?.paymentDays ?? 14,
+        shiftsCount: 0,
+        totalHours: 0,
+        subtotal: 0,
+        vatAmount: 0,
+        totalWithVat: 0,
+        commissionAmount: 0,
+        groupedLines: [],
+      };
+      agencyBuckets.set(agencyKey, bucket);
+    }
+
+    bucket.shiftsCount += 1;
+    bucket.totalHours = roundMoney(bucket.totalHours + actualHours);
+    bucket.subtotal = roundMoney(bucket.subtotal + subtotal);
+    bucket.vatAmount = roundMoney(bucket.vatAmount + vatAmount);
+    bucket.totalWithVat = roundMoney(bucket.totalWithVat + totalWithVat);
+    bucket.commissionAmount = roundMoney(bucket.commissionAmount + commissionAmount);
+
+    const line = bucket.groupedLines.find(
+      (g) =>
+        g.departmentName === departmentName &&
+        g.serviceName === serviceName &&
+        g.hourlyRate === hourlyRate,
+    );
+    if (line) {
+      line.hours = roundMoney(line.hours + actualHours);
+      line.subtotal = roundMoney(line.subtotal + subtotal);
+      line.vatAmount = roundMoney(line.vatAmount + vatAmount);
+      line.totalWithVat = roundMoney(line.totalWithVat + totalWithVat);
+    } else {
+      bucket.groupedLines.push({
+        departmentName,
+        serviceName,
+        hourlyRate,
+        hours: actualHours,
+        subtotal,
+        vatAmount,
+        totalWithVat,
+      });
+    }
+  }
+
+  const byAgency = Array.from(agencyBuckets.values()).sort((a, b) => b.subtotal - a.subtotal);
+  const totals = byAgency.reduce(
+    (acc, a) => ({
+      shiftsCount: acc.shiftsCount + a.shiftsCount,
+      totalHours: roundMoney(acc.totalHours + a.totalHours),
+      subtotal: roundMoney(acc.subtotal + a.subtotal),
+      vatAmount: roundMoney(acc.vatAmount + a.vatAmount),
+      totalWithVat: roundMoney(acc.totalWithVat + a.totalWithVat),
+      commissionAmount: roundMoney(acc.commissionAmount + a.commissionAmount),
+    }),
+    { shiftsCount: 0, totalHours: 0, subtotal: 0, vatAmount: 0, totalWithVat: 0, commissionAmount: 0 },
+  );
+
+  return { details, byAgency, totals };
+}

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { Building2, UserRound, ArrowRight } from "lucide-react";
+import { Building2, UserRound, ArrowRight, Handshake } from "lucide-react";
 import DemoLoginButton from "./DemoLoginButton";
 
 const DEMO_DOMAIN = "demo.horecago.test";
@@ -18,12 +18,14 @@ export default async function DemoPage() {
     where: { email: { endsWith: `@${DEMO_DOMAIN}` } },
     include: {
       hrProfile: true,
+      memberships: { include: { org: true } },
       workerProfile: { include: { skills: { include: { position: true } } } },
     },
     orderBy: [{ role: "asc" }, { name: "asc" }],
   });
 
   const hrs = users.filter((u) => u.role === "HR");
+  const agencies = users.filter((u) => u.role === "AGENCY");
   const workers = users.filter((u) => u.role === "WORKER");
 
   if (users.length === 0) {
@@ -48,21 +50,56 @@ export default async function DemoPage() {
       <section>
         <div className="flex items-center gap-2 mb-4">
           <Building2 className="w-4 h-4 text-ink-500" />
-          <h2 className="section-title">Работодатели</h2>
+          <h2 className="section-title">Команда отеля (разные галочки доступа)</h2>
         </div>
         <ul className="grid sm:grid-cols-3 gap-4">
-          {hrs.map((u) => (
-            <li key={u.id} className="card flex flex-col">
-              <div className="flex-1">
-                <div className="text-xs text-ink-500 mb-1">{u.name}</div>
-                <div className="font-semibold text-ink-900 mb-1">{u.hrProfile?.hotelName}</div>
-                <div className="text-xs text-ink-500">{u.hrProfile?.address}</div>
-              </div>
-              <DemoLoginButton email={u.email} role="HR" />
-            </li>
-          ))}
+          {hrs.map((u) => {
+            const mem = u.memberships[0];
+            return (
+              <li key={u.id} className="card flex flex-col">
+                <div className="flex-1">
+                  <div className="text-xs text-ink-500 mb-1">{u.name}</div>
+                  <div className="font-semibold text-ink-900 mb-1">
+                    {mem?.org.name || u.hrProfile?.hotelName || "Отель"}
+                  </div>
+                  <div className="text-xs text-ink-500">
+                    {mem?.department || u.hrProfile?.address || u.email}
+                  </div>
+                </div>
+                <DemoLoginButton email={u.email} role="HR" />
+              </li>
+            );
+          })}
         </ul>
       </section>
+
+      {agencies.length > 0 && (
+        <section>
+          <div className="flex items-center gap-2 mb-4">
+            <Handshake className="w-4 h-4 text-ink-500" />
+            <h2 className="section-title">HR-агентства (аутсорсинг)</h2>
+          </div>
+          <ul className="grid sm:grid-cols-2 gap-4">
+            {agencies.map((u) => {
+              const mem = u.memberships[0];
+              return (
+                <li key={u.id} className="card flex flex-col">
+                  <div className="flex-1">
+                    <div className="text-xs text-ink-500 mb-1">{u.name}</div>
+                    <div className="font-semibold text-ink-900 mb-1">
+                      {mem?.org.name || "HR-агентство"}
+                    </div>
+                    <div className="text-xs text-ink-500">
+                      {mem?.org.inn ? `ИНН ${mem.org.inn}` : u.email}
+                    </div>
+                  </div>
+                  <DemoLoginButton email={u.email} role="AGENCY" />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <section>
         <div className="flex items-center gap-2 mb-4">

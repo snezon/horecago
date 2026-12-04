@@ -39,6 +39,8 @@ model User {
   pushSubscriptions PushSubscription[]
   reviewsWritten    Review[] @relation("ReviewAuthor")
   reviewsReceived   Review[] @relation("ReviewSubject")
+  clearances        WorkerOrgClearance[]
+  candidateChecks   CandidateCheck[]
 }
 
 model Org {
@@ -47,6 +49,11 @@ model Org {
   name      String
   legalName String?
   inn       String?
+  kpp       String?
+  okpo      String?
+  address   String?
+  edoId     String?  // ID участника ЭДО (Диадок) для генерации/сверки УПД
+  plan      String   @default("FREE") // "FREE" | "PREMIUM"
   // Город организации: показываем как выбрали, ищем по ключу — сравнение
   // городов во всём продукте идёт только по ключу.
   city      String?
@@ -54,22 +61,137 @@ model Org {
   verified  Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  memberships     Membership[]
-  representations Representation[] @relation("AgencyRepresentations")
-  invites         AgencyInvite[]   @relation("AgencyInvites")
+  memberships          Membership[]
+  representations      Representation[]     @relation("AgencyRepresentations")
+  invites              AgencyInvite[]       @relation("AgencyInvites")
+  shifts               Shift[]              @relation("OrgShifts")
+  departments          Department[]
+  grades               PositionGrade[]
+  agencyLinksAsClient  HotelAgencyLink[]    @relation("ClientAgencyLinks")
+  agencyLinksAsAgency  HotelAgencyLink[]    @relation("AgencyClientLinks")
+  workerClearances     WorkerOrgClearance[]
+  applicationsAsAgency Application[]        @relation("AgencyApplications")
 }
 
 model Membership {
-  userId    String
-  orgId     String
-  role      String   // "OWNER" | "MANAGER" | "SUPERVISOR"
-  createdAt DateTime @default(now())
+  userId      String
+  orgId       String
+  role        String   // "OWNER" | "MANAGER" | "SUPERVISOR"
+  // JSON-массив ключей прав (галочки доступа, которые раздаёт управляющий).
+  // OWNER всегда имеет полный доступ ко всем разделам.
+  permissions String   @default("[]")
+  department  String?
+  createdAt   DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@id([userId, orgId])
   @@index([orgId])
+}
+
+/// Подразделение / ЦФО отеля (например «ИЗЛС.Ресторан Форрест», «Служба банкетов»).
+/// По нему группируются строки в табеле 1С и в УПД Диадока.
+model Department {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String
+  code      String?
+  createdAt DateTime @default(now())
+
+  org    Org     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  shifts Shift[]
+
+  @@unique([orgId, name])
+  @@index([orgId])
+}
+
+/// Тарифная сетка и грейды позиций отеля (например Официант G1 / G2 / G3).
+model PositionGrade {
+  id               String   @id @default(cuid())
+  orgId            String
+  positionId       Int
+  name             String
+  serviceName      String?  // Формулировка услуги для УПД (напр. «Услуги по приготовлению пищи»)
+  baseHourlyRate   Int
+  urgentMultiplier Float    @default(2.5)
+  createdAt        DateTime @default(now())
+
+  org      Org      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  shifts   Shift[]
+
+  @@unique([orgId, positionId, name])
+  @@index([orgId])
+}
+
+/// Связка отель ↔ аккредитованное HR-агентство (договор, НДС, комиссия 3%, отсрочка).
+model HotelAgencyLink {
+  id             String   @id @default(cuid())
+  clientOrgId    String
+  agencyOrgId    String
+  contractNumber String?
+  contractDate   String?  // Формат ДД.ММ.ГГГГ для УПД
+  commissionPct  Float    @default(3.0)
+  vatRate        Int      @default(22) // 0 | 5 | 7 | 20 | 22
+  paymentDays    Int      @default(14)
+  priority       Int      @default(1)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  clientOrg Org @relation("ClientAgencyLinks", fields: [clientOrgId], references: [id], onDelete: Cascade)
+  agencyOrg Org @relation("AgencyClientLinks", fields: [agencyOrgId], references: [id], onDelete: Cascade)
+
+  @@unique([clientOrgId, agencyOrgId])
+  @@index([clientOrgId, active])
+  @@index([agencyOrgId, active])
+}
+
+/// Статус допуска СБ и Топ/Чёрный список работника в рамках отеля.
+model WorkerOrgClearance {
+  id             String    @id @default(cuid())
+  orgId          String
+  workerId       String
+  sbStatus       String    @default("PENDING") // "PENDING" | "APPROVED" | "REJECTED"
+  sbReviewedAt   DateTime?
+  sbReviewedById String?
+  sbExpiresAt    DateTime?
+  listStatus     String    @default("NONE")    // "NONE" | "TOP" | "BLACKLIST"
+  gradeNote      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  org    Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  worker User @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, workerId])
+  @@index([orgId, sbStatus])
+  @@index([orgId, listStatus])
+}
+
+/// Результат автопроверки кандидата (паспорт, ИНН/НПД через Jump/ФНС, медкнижка, открытые риски).
+/// Детали (`detailsJson`) показываются строго пользователям с галочкой SECURITY;
+/// HR и супервайзеры видят только безопасный «светофор» (`trafficLight`).
+model CandidateCheck {
+  id             String   @id @default(cuid())
+  workerId       String
+  orgId          String?
+  provider       String   // "PRECHECK" | "SPECTRUM_DATA" | "CHECK_PERSON" | "JUMP_FINANCE"
+  trafficLight   String   // "GREEN" | "YELLOW" | "RED"
+  passportValid  Boolean?
+  innValid       Boolean?
+  npdActive      Boolean?
+  medBookValid   Boolean?
+  openRisksCount Int      @default(0)
+  summary        String
+  detailsJson    String?
+  checkedById    String?
+  createdAt      DateTime @default(now())
+
+  worker User @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@index([workerId, createdAt])
+  @@index([orgId, createdAt])
 }
 
 model HRProfile {
@@ -96,6 +218,14 @@ model WorkerProfile {
   // Допуск со слов работника: площадка его не проверяет, скан — отдельно в Document
   hasMedBook       Boolean  @default(false)
   medBookExpiresAt DateTime?
+  // Структурированные реквизиты для автопроверки (паспорт / ЛМК / ФССП) и выплат через Jump Т-Банк
+  inn              String?
+  birthDate        String?  // YYYY-MM-DD
+  passportSeries   String?  // 4 цифры
+  passportNumber   String?  // 6 цифр
+  medBookNumber    String?  // номер бланка ЛМК / ЭЛМК
+  npdStatus        String?  // "ACTIVE" | "INACTIVE" | "UNKNOWN"
+  jumpContractorId String?  // ID исполнителя в Jump.Finance (Т-Банк)
   // Гражданство РФ: null — не указано. Гражданину разрешение на работу не
   // нужно вовсе, поэтому условие смены его не отсеивает.
   isRussianCitizen Boolean?
@@ -122,10 +252,11 @@ model WorkerMetro {
 }
 
 model Position {
-  id      Int           @id @default(autoincrement())
-  name    String        @unique
+  id      Int             @id @default(autoincrement())
+  name    String          @unique
   shifts  Shift[]
   workers WorkerSkill[]
+  grades  PositionGrade[]
 }
 
 model WorkerSkill {
@@ -150,13 +281,19 @@ model Document {
 }
 
 model Shift {
-  id          String   @id @default(cuid())
-  hrId        String
-  positionId  Int
-  title       String
-  description String
-  payment     Int      // в рублях за смену
-  paymentNote String?  // опц.: "+ чай", "наличными"
+  id           String   @id @default(cuid())
+  hrId         String
+  orgId        String?
+  departmentId String?
+  gradeId      String?
+  positionId   Int
+  title        String
+  description  String
+  payment      Int      // в рублях за смену
+  hourlyRate   Int?     // целевая ставка ₽/час
+  isUrgent     Boolean  @default(false) // экстрастафф (<72ч)
+  visibility   String   @default("PUBLIC") // "PUBLIC" | "AGENCIES_ONLY"
+  paymentNote  String?  // опц.: "+ чай", "наличными"
   shiftStart  DateTime
   shiftEnd    DateTime
   address     String
@@ -190,8 +327,11 @@ model Shift {
   autoHireDecideAt  DateTime?
   autoHireDoneAt    DateTime?
 
-  hr           User          @relation(fields: [hrId], references: [id], onDelete: Cascade)
-  position     Position      @relation(fields: [positionId], references: [id])
+  hr           User           @relation(fields: [hrId], references: [id], onDelete: Cascade)
+  org          Org?           @relation("OrgShifts", fields: [orgId], references: [id], onDelete: SetNull)
+  department   Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  grade        PositionGrade? @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  position     Position       @relation(fields: [positionId], references: [id])
   applications Application[]
   files        ShiftFile[]
   reviews      Review[]
@@ -199,6 +339,8 @@ model Shift {
   @@index([shiftStart])
   @@index([status, shiftStart])
   @@index([cityKey])
+  @@index([orgId, shiftStart])
+  @@index([visibility, status, shiftStart])
   @@index([autoHire, autoHireDoneAt, autoHireDecideAt])
 }
 
@@ -206,19 +348,36 @@ model Application {
   id        String   @id @default(cuid())
   shiftId   String
   workerId  String
-  initiator String   @default("WORKER") // "WORKER" (заявка) | "HR" (приглашение)
+  agencyId  String?  // если кандидата подало HR-агентство
+  quotedHourlyRate Int? // ставка ₽/час, предложенная агентством
+  initiator String   @default("WORKER") // "WORKER" (заявка) | "HR" (приглашение) | "AGENCY"
   message   String?  // опц. сопроводительное от HR при приглашении
   status    String   @default("PENDING") // "PENDING" | "HIRED" | "REJECTED"
   // Исход смены отмечает заказчик после её окончания. Это же действие
   // закрывает сотрудничество и открывает отзывы обеим сторонам.
   outcome   String?   // null | "SHOWED" | "NO_SHOW"
   outcomeAt DateTime?
-  createdAt DateTime @default(now())
+
+  // Фактический чекин/чекаут и подтверждение часов супервайзером (замена Бруно + бумаги)
+  checkedInAt           DateTime?
+  checkedOutAt          DateTime?
+  actualMinutes         Int?
+  lateMinutes           Int       @default(0)
+  supervisorConfirmedAt DateTime?
+  supervisorRating      Int?      // быстрая оценка 1..5 на чекауте
+  supervisorNote        String?
+
+  // Канал выплаты: агентство (Фаза 1) или прямой самозанятый через Jump Т-Банк (Фаза 2)
+  payoutChannel String @default("AGENCY")  // "AGENCY" | "JUMP_DIRECT"
+  payoutStatus  String @default("PENDING") // "PENDING" | "READY" | "PAID"
+  createdAt     DateTime @default(now())
 
   shift  Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
   worker User  @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  agency Org?  @relation("AgencyApplications", fields: [agencyId], references: [id], onDelete: SetNull)
 
   @@unique([shiftId, workerId])
+  @@index([agencyId, status])
 }
 
 model MagicLink {
@@ -333,7 +492,7 @@ model Review {
   author  User  @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   subject User  @relation("ReviewSubject", fields: [subjectId], references: [id], onDelete: Cascade)
 
-  @@unique([shiftId, authorId])
+  @@unique([shiftId, authorId, subjectId])
   @@index([subjectId, publishedAt])
 }
 

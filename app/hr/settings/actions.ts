@@ -1,0 +1,234 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import {
+  getHotelContext,
+  PERMISSIONS,
+  ROLE_PRESETS,
+  serializePermissions,
+  type Permission,
+} from "@/lib/domain/permissions";
+
+async function requireTeamAccess() {
+  const user = await requireUser();
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("TEAM")) redirect("/hr");
+  return { user, ctx };
+}
+
+function readPermissionsFromForm(formData: FormData): Permission[] {
+  const presetKey = String(formData.get("preset") ?? "");
+  if (presetKey && ROLE_PRESETS[presetKey]) {
+    return ROLE_PRESETS[presetKey].permissions;
+  }
+  const selected: Permission[] = [];
+  for (const p of PERMISSIONS) {
+    if (formData.get(`perm_${p}`)) selected.push(p);
+  }
+  return selected;
+}
+
+export async function addTeamMember(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const name = String(formData.get("name") ?? "").trim() || null;
+  const department = String(formData.get("department") ?? "").trim() || null;
+  const presetKey = String(formData.get("preset") ?? "SUPERVISOR");
+  if (!email || !email.includes("@")) return;
+
+  const preset = ROLE_PRESETS[presetKey];
+  const role = preset?.role ?? "MANAGER";
+  const perms = readPermissionsFromForm(formData);
+
+  let target = await prisma.user.findUnique({ where: { email } });
+  if (!target) {
+    target = await prisma.user.create({
+      data: {
+        email,
+        name,
+        role: "HR",
+        emailVerifiedAt: new Date(),
+      },
+    });
+  } else if (name && !target.name) {
+    await prisma.user.update({ where: { id: target.id }, data: { name } });
+  }
+
+  await prisma.membership.upsert({
+    where: { userId_orgId: { userId: target.id, orgId: ctx.org.id } },
+    update: {
+      role,
+      permissions: serializePermissions(perms),
+      department,
+    },
+    create: {
+      userId: target.id,
+      orgId: ctx.org.id,
+      role,
+      permissions: serializePermissions(perms),
+      department,
+    },
+  });
+
+  revalidatePath("/hr/settings");
+}
+
+export async function updateMemberPermissions(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const targetUserId = String(formData.get("userId") ?? "");
+  const department = String(formData.get("department") ?? "").trim() || null;
+  const role = String(formData.get("role") ?? "MANAGER");
+  if (!targetUserId) return;
+
+  const perms: Permission[] = [];
+  for (const p of PERMISSIONS) {
+    if (formData.get(`perm_${p}`)) perms.push(p);
+  }
+
+  await prisma.membership.updateMany({
+    where: { userId: targetUserId, orgId: ctx.org.id },
+    data: {
+      role: role === "OWNER" ? "OWNER" : role === "SUPERVISOR" ? "SUPERVISOR" : "MANAGER",
+      permissions: serializePermissions(perms),
+      department,
+    },
+  });
+
+  revalidatePath("/hr/settings");
+}
+
+export async function removeTeamMember(formData: FormData) {
+  const { user, ctx } = await requireTeamAccess();
+  const targetUserId = String(formData.get("userId") ?? "");
+  if (!targetUserId || targetUserId === user.id) return;
+
+  await prisma.membership.deleteMany({
+    where: { userId: targetUserId, orgId: ctx.org.id },
+  });
+  revalidatePath("/hr/settings");
+}
+
+export async function createDepartment(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const name = String(formData.get("name") ?? "").trim();
+  const code = String(formData.get("code") ?? "").trim() || null;
+  if (!name) return;
+
+  await prisma.department.upsert({
+    where: { orgId_name: { orgId: ctx.org.id, name } },
+    update: { code },
+    create: { orgId: ctx.org.id, name, code },
+  });
+  revalidatePath("/hr/settings");
+}
+
+export async function deleteDepartment(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const id = String(formData.get("id") ?? "");
+  if (!id) return;
+  await prisma.department.deleteMany({ where: { id, orgId: ctx.org.id } });
+  revalidatePath("/hr/settings");
+}
+
+export async function upsertPositionGrade(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const positionId = Number(formData.get("positionId"));
+  const name = String(formData.get("name") ?? "").trim();
+  const serviceName = String(formData.get("serviceName") ?? "").trim() || null;
+  const baseHourlyRate = Math.max(100, Number(formData.get("baseHourlyRate") ?? 500));
+  const urgentMultiplier = Math.max(1, Number(formData.get("urgentMultiplier") ?? 2.5));
+  if (!positionId || !name) return;
+
+  await prisma.positionGrade.upsert({
+    where: { orgId_positionId_name: { orgId: ctx.org.id, positionId, name } },
+    update: { serviceName, baseHourlyRate, urgentMultiplier },
+    create: {
+      orgId: ctx.org.id,
+      positionId,
+      name,
+      serviceName,
+      baseHourlyRate,
+      urgentMultiplier,
+    },
+  });
+  revalidatePath("/hr/settings");
+}
+
+export async function deletePositionGrade(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const id = String(formData.get("id") ?? "");
+  if (!id) return;
+  await prisma.positionGrade.deleteMany({ where: { id, orgId: ctx.org.id } });
+  revalidatePath("/hr/settings");
+}
+
+export async function linkAgencyToHotel(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const agencyOrgId = String(formData.get("agencyOrgId") ?? "");
+  const contractNumber = String(formData.get("contractNumber") ?? "").trim() || null;
+  const contractDate = String(formData.get("contractDate") ?? "").trim() || null;
+  const commissionPct = Math.max(0, Math.min(30, Number(formData.get("commissionPct") ?? 3)));
+  const vatRate = Number(formData.get("vatRate") ?? 22);
+  const paymentDays = Math.max(1, Number(formData.get("paymentDays") ?? 14));
+  const priority = Math.max(1, Number(formData.get("priority") ?? 1));
+  if (!agencyOrgId) return;
+
+  await prisma.hotelAgencyLink.upsert({
+    where: { clientOrgId_agencyOrgId: { clientOrgId: ctx.org.id, agencyOrgId } },
+    update: {
+      contractNumber,
+      contractDate,
+      commissionPct,
+      vatRate,
+      paymentDays,
+      priority,
+      active: true,
+    },
+    create: {
+      clientOrgId: ctx.org.id,
+      agencyOrgId,
+      contractNumber,
+      contractDate,
+      commissionPct,
+      vatRate,
+      paymentDays,
+      priority,
+      active: true,
+    },
+  });
+  revalidatePath("/hr/settings");
+}
+
+export async function toggleAgencyLink(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const id = String(formData.get("id") ?? "");
+  const active = String(formData.get("active")) === "true";
+  if (!id) return;
+
+  await prisma.hotelAgencyLink.updateMany({
+    where: { id, clientOrgId: ctx.org.id },
+    data: { active },
+  });
+  revalidatePath("/hr/settings");
+}
+
+export async function updateOrgRequisites(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const name = String(formData.get("name") ?? "").trim() || ctx.org.name;
+  const legalName = String(formData.get("legalName") ?? "").trim() || null;
+  const inn = String(formData.get("inn") ?? "").trim() || null;
+  const kpp = String(formData.get("kpp") ?? "").trim() || null;
+  const edoId = String(formData.get("edoId") ?? "").trim() || null;
+  const address = String(formData.get("address") ?? "").trim() || null;
+  const plan = String(formData.get("plan")) === "PREMIUM" ? "PREMIUM" : "FREE";
+
+  await prisma.org.update({
+    where: { id: ctx.org.id },
+    data: { name, legalName, inn, kpp, edoId, address, plan },
+  });
+  revalidatePath("/hr/settings");
+  revalidatePath("/hr/analytics");
+}

@@ -45,8 +45,8 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
 
   // Отзыв доступен, когда заказчик отметил выход и человек ещё не высказался.
   const myReview = user
-    ? await prisma.review.findUnique({
-        where: { shiftId_authorId: { shiftId: shift.id, authorId: user.id } },
+    ? await prisma.review.findFirst({
+        where: { shiftId: shift.id, authorId: user.id },
       })
     : null;
   const canReview = myApp?.status === "HIRED" && myApp.outcome === "SHOWED" && !myReview;
