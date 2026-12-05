@@ -124,20 +124,12 @@ export default async function RootLayout({
                     </form>
                   </>
                 ) : (
-                  <div className="flex items-center gap-1 sm:gap-1.5">
-                    <Link
-                      href="/login"
-                      className="inline-flex items-center px-3 sm:px-4 py-1.5 rounded-full text-[12px] sm:text-[13px] font-medium text-[#111111]/75 hover:text-[#111111] hover:bg-black/[0.05] transition-colors"
-                    >
-                      Войти
-                    </Link>
-                    <Link
-                      href="/demo"
-                      className="inline-flex items-center px-4 sm:px-5 py-1.5 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-[12px] sm:text-[13px] font-medium transition-colors"
-                    >
-                      Демо
-                    </Link>
-                  </div>
+                  <Link
+                    href="/login"
+                    className="inline-flex items-center px-5 py-1.5 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-[13px] font-medium transition-colors"
+                  >
+                    Войти
+                  </Link>
                 )}
               </div>
             </div>

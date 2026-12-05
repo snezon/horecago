@@ -18,10 +18,10 @@ export function HorecaShowcase() {
         </p>
         <div className="flex items-center justify-center gap-3 pt-2 flex-wrap">
           <Link
-            href="/demo"
+            href="/login"
             className="inline-flex items-center justify-center px-8 py-3.5 rounded-full bg-[#111111] text-white text-[15px] font-medium hover:bg-[#2A2A2A] transition-all active:scale-[0.98]"
           >
-            Открыть демо
+            Войти
           </Link>
           <Link
             href="#consultation"
@@ -38,7 +38,7 @@ export function HorecaShowcase() {
         <MonolithCard
           title="Планирование смен"
           desc="Прозрачный график смен по подразделениям и грейдам. Понятные условия для заказчиков и подключённых HR-партнёров."
-          href="/demo"
+          href="/login"
         >
           <div className="relative h-[250px] w-full flex items-center justify-center select-none">
             <div className="absolute left-2 top-3 w-[138px] bg-white rounded-2xl p-3.5 shadow-[0_12px_30px_rgba(0,0,0,0.07)] transition-transform duration-300 group-hover:-translate-y-1">
@@ -92,7 +92,7 @@ export function HorecaShowcase() {
         <MonolithCard
           title="История смен и чекин"
           desc="Фиксация прихода и ухода на объекте, фактические часы, оценки супервайзеров и полная история выходов по каждому сотруднику."
-          href="/demo"
+          href="/login"
         >
           <div className="relative h-[250px] w-full rounded-2xl bg-[#EEF2FA] overflow-hidden shadow-[0_10px_30px_rgba(0,0,0,0.06)] transition-transform duration-300 group-hover:-translate-y-1">
             <div
@@ -143,7 +143,7 @@ export function HorecaShowcase() {
         <MonolithCard
           title="Документы и допуск СБ"
           desc="Чистота персонала по документам: паспорта, сроки действия медкнижек, ИНН и единая карточка допуска по каждому сотруднику."
-          href="/demo"
+          href="/login"
         >
           <div className="w-full bg-white rounded-2xl p-4 shadow-[0_12px_32px_rgba(0,0,0,0.07)] text-left transition-transform duration-300 group-hover:-translate-y-1">
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-black/[0.06]">
@@ -193,7 +193,7 @@ export function HorecaShowcase() {
         <MonolithCard
           title="Диадок и 1С"
           desc="Закрытие периода без ручной сверки в таблицах. Авторасчёт часов по подразделениям, реестр для 1С и готовый УПД 5.03 в Диадок."
-          href="/demo"
+          href="/login"
         >
           <div className="w-full bg-white rounded-2xl overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.07)] text-left transition-transform duration-300 group-hover:-translate-y-1">
             <div className="bg-[#5250F7] text-white px-3.5 py-2 grid grid-cols-[1.5fr,0.7fr,0.9fr] text-[10px] font-medium">
@@ -222,7 +222,7 @@ export function HorecaShowcase() {
         <MonolithCard
           title="Автоотчёты и прозрачность"
           desc="Мгновенная сводка по подразделениям, фактическим часам, бюджету и сверка входящих УПД без потери дней на переписки."
-          href="/demo"
+          href="/login"
         >
           <div className="w-full space-y-3 text-left transition-transform duration-300 group-hover:-translate-y-1">
             <div className="bg-white rounded-2xl p-4 shadow-[0_10px_28px_rgba(0,0,0,0.06)] space-y-3">
@@ -259,7 +259,7 @@ export function HorecaShowcase() {
         <MonolithCard
           title="Для HR-агентств"
           desc="Заявки на сменный персонал от заказчиков — отелей и ресторанов. База сотрудников, прозрачные начисления и быстрое закрытие УПД."
-          href="/demo"
+          href="/register?role=AGENCY"
         >
           <div className="w-full bg-white rounded-2xl overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.07)] text-left transition-transform duration-300 group-hover:-translate-y-1">
             <div className="bg-[#5250F7] text-white px-3.5 py-2 grid grid-cols-[1.5fr,0.7fr,0.75fr] text-[10px] font-medium">

@@ -350,12 +350,6 @@ function LoginForm() {
               Регистрация
             </Link>
           </span>
-          <Link
-            href="/demo"
-            className="font-medium text-[#5250F7] hover:underline"
-          >
-            Открыть демо →
-          </Link>
         </div>
       </div>
     </div>

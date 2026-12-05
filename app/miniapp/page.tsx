@@ -141,10 +141,10 @@ function MiniAppEntryInner() {
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
-                href="/demo"
+                href="/register"
                 className="inline-flex items-center justify-center w-full rounded-full border border-black/15 py-2.5 text-sm font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
               >
-                Открыть демо
+                Создать аккаунт
               </Link>
             </div>
           </div>
