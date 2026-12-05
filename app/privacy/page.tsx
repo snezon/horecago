@@ -1,5 +1,5 @@
 export const metadata = {
-  title: "Обработка персональных данных — HoReCaGo",
+  title: "Обработка персональных данных — Horeca.tech",
 };
 
 export default function PrivacyPage() {
@@ -16,7 +16,7 @@ export default function PrivacyPage() {
       <section className="card space-y-2">
         <h2 className="section-title">Кто оператор</h2>
         <p className="text-sm text-ink-700">
-          Оператором обработки персональных данных является сервис HoReCaGo.
+          Оператором обработки персональных данных является сервис Horeca.tech.
           По всем вопросам, связанным с обработкой ваших данных, можно написать
           на <a href="mailto:privacy@horecago.tech" className="underline">privacy@horecago.tech</a>.
         </p>

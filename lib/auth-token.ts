@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import type { MagicLink } from "@prisma/client";
 import { prisma } from "./db";
 import { sendEmail } from "./email";
+import { renderBrandedEmail } from "./email-template";
 import { appUrl } from "./app-url";
 
 const LOGIN_TTL_MIN = 60;
@@ -37,13 +38,25 @@ export async function createMagicLink(
     },
   });
   const url = appUrl(`/auth/verify?token=${token}`).toString();
-  const html = `
-    <p>Здравствуйте,</p>
-    <p>Чтобы войти в HoReCaGo, перейдите по ссылке (действует ${ttlLabel(ttlMinutes)}):</p>
-    <p><a href="${url}">${url}</a></p>
-    <p>Если вы не запрашивали ссылку — просто проигнорируйте письмо.</p>
-  `;
-  const delivery = await sendEmail(email, "Вход в HoReCaGo", html, `Войти: ${url}`, "login");
+  const isAgencyInvite = Boolean(agencyId);
+  const subject = isAgencyInvite
+    ? "Приглашение на платформу Horeca.tech"
+    : "Подтверждение почты и вход в Horeca.tech";
+  const { html, text } = renderBrandedEmail({
+    badge: isAgencyInvite ? "Приглашение" : "Подтверждение и вход",
+    heading: isAgencyInvite
+      ? "Вас пригласили в Horeca.tech"
+      : "Подтвердите почту и войдите в Horeca.tech",
+    paragraphs: [
+      isAgencyInvite
+        ? `HR-агентство пригласило вас на платформу Horeca.tech. Перейдите по кнопке ниже, чтобы подтвердить профиль и видеть смены (ссылка действует ${ttlLabel(ttlMinutes)}).`
+        : `Нажмите на кнопку ниже, чтобы подтвердить адрес электронной почты и войти в личный кабинет Horeca.tech. Ссылка действует ${ttlLabel(ttlMinutes)}.`,
+    ],
+    ctaLabel: isAgencyInvite ? "Принять приглашение" : "Подтвердить и войти",
+    ctaUrl: url,
+    footnote: "Если вы не запрашивали это письмо — просто проигнорируйте его.",
+  });
+  const delivery = await sendEmail(email, subject, html, text, "login");
   if (!process.env.SMTP_HOST) {
     console.log("\n=== MAGIC LINK ===");
     console.log(`To: ${email}`);

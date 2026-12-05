@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { renderBrandedEmail } from "@/lib/email-template";
 import { appUrl } from "@/lib/app-url";
 import { sendPushToUser } from "@/lib/push";
 import { sendMessengerNotification } from "@/lib/messenger-notify";
@@ -44,17 +45,46 @@ function isSyntheticEmail(email: string): boolean {
   );
 }
 
+const KIND_BADGE: Partial<Record<NotificationKind, string>> = {
+  HIRED: "Смена подтверждена",
+  HIRE_RELEASED: "Изменение по смене",
+  SHIFT_CHANGED: "Изменение смены",
+  NEW_APPLICATION: "Новый отклик",
+  AUTO_HIRE_DONE: "Автоподбор",
+  REVIEW_REQUESTED: "Оценка смены",
+  SHIFT_INVITED: "Приглашение на смену",
+  SHIFT_REQUESTED: "Заявка супервайзера",
+  SHIFT_PUBLISHED: "Смена опубликована",
+  AGENCY_INVITE: "Запрос от агентства",
+  JOIN_REQUEST: "Заявка в команду",
+  JOIN_APPROVED: "Доступ подтверждён",
+  MONTHLY_REPORT: "Ежемесячный отчёт",
+  SHIFT_REMINDER: "Напоминание о смене",
+  MORNING_DIGEST: "Утренняя сводка",
+  SHIFT_UNDERSTAFFED: "Срочный подбор",
+  SECURITY_PENDING: "Проверка СБ",
+  SECURITY_REJECTED: "Решение СБ",
+  MEDBOOK_EXPIRING: "Срок медкнижки",
+  FORGOT_CHECKOUT: "Чекин смены",
+  WORKER_NO_SHOW: "Невыход на смену",
+};
+
 function renderEmail(input: NotificationInput): { html: string; text: string } {
   const link = appUrl(input.url).toString();
   const paragraphs = input.body
     .split("\n")
-    .filter(Boolean)
-    .map((line) => `<p>${line}</p>`)
-    .join("");
-  return {
-    html: `<p>Здравствуйте!</p>${paragraphs}<p><a href="${link}">Открыть в Horeca.tech</a></p>`,
-    text: `${input.body}\n\n${link}`,
-  };
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return renderBrandedEmail({
+    badge: KIND_BADGE[input.kind] ?? "Уведомление",
+    heading: input.title,
+    paragraphs,
+    ctaLabel: input.buttonText || "Открыть в Horeca.tech",
+    ctaUrl: link,
+    footnote:
+      "Вы можете также подключить мгновенные уведомления в Telegram или MAX в разделе «Уведомления» или «Профиль».",
+  });
 }
 
 /**

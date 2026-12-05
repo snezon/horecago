@@ -35,7 +35,8 @@ export async function sendEmail(
   kind = "other",
 ): Promise<{ ok: boolean; error?: string; deliveryId?: string }> {
   const transport = getTransport();
-  const from = process.env.SMTP_FROM ?? "noreply@horecago.tech";
+  const rawFrom = (process.env.SMTP_FROM ?? "noreply@horecago.tech").trim();
+  const from = rawFrom.includes("<") ? rawFrom : `Horeca.tech <${rawFrom}>`;
   if (!transport) {
     console.log("\n=== EMAIL (dev, no SMTP) ===");
     console.log(`From: ${from}`);
