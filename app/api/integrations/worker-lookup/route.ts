@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { lookupWorkerFromDatabases } from "@/lib/domain/worker-lookup";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 /**
  * POST /api/integrations/worker-lookup
@@ -18,6 +19,18 @@ export async function POST(req: NextRequest) {
   }
   if (user.role !== "AGENCY" && user.role !== "HR") {
     return NextResponse.json({ error: "Недостаточно прав" }, { status: 403 });
+  }
+
+  const rl = checkRateLimit({
+    key: `worker-lookup:${user.id}`,
+    windowMs: 10 * 60_000,
+    max: 25,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Слишком много запросов к Jump/ФНС. Подождите пару минут." },
+      { status: 429 },
+    );
   }
 
   let body: { inn?: string; phone?: string };

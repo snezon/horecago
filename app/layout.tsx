@@ -6,7 +6,6 @@ import { getCurrentSession } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { getUserWorkspaces } from "@/lib/domain/workspace";
 import { ResendVerification } from "@/app/_components/ResendVerification";
-import { GravityProvider } from "@/app/_components/GravityProvider";
 import { SupportWidget } from "@/app/_components/SupportWidget";
 import { WorkspaceSwitcher } from "@/app/_components/WorkspaceSwitcher";
 
@@ -37,8 +36,7 @@ export default async function RootLayout({
 
   return (
     <html lang="ru" className={`${inter.variable} ${inter.className}`}>
-      <body className={`${inter.className} g-root g-root_theme_light bg-white text-[#111111]`}>
-        <GravityProvider>
+      <body className={`${inter.className} bg-white text-[#111111]`}>
           <div className="min-h-screen flex flex-col">
             {/* Чистая плавающая шапка-пилюля */}
           <header className="sticky top-4 z-30 px-6 lg:px-10 pointer-events-none">
@@ -170,7 +168,6 @@ export default async function RootLayout({
               </div>
             </footer>
           </div>
-        </GravityProvider>
       </body>
     </html>
   );

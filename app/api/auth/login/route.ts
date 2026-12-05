@@ -3,8 +3,18 @@ import { createMagicLink, createSession, switchActiveWorkspace } from "@/lib/aut
 import { prisma } from "@/lib/db";
 import { attemptPasswordLogin } from "@/lib/domain/password-auth";
 import { requestJoinByCode } from "@/lib/domain/workspace";
+import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit({
+    key: `login:${clientIpOf(req)}`,
+    windowMs: 10 * 60_000,
+    max: 15,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "locked" }, { status: 429 });
+  }
+
   const { email, role, password, joinCode, joinNote } = await req.json();
   if (!email || typeof email !== "string") {
     return NextResponse.json({ error: "Email required" }, { status: 400 });

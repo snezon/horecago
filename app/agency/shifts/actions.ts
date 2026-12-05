@@ -11,18 +11,7 @@ import { syncContractorToJump } from "@/lib/domain/jump-finance";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { buildHourlyRange } from "@/lib/domain/shift-time";
 import { cityKeyOf } from "@/lib/domain/city";
-
-function normalizePhone(raw: string): string {
-  return raw.replace(/[^\d+]/g, "").slice(0, 20);
-}
-
-function parseCoord(raw: FormDataEntryValue | null): number | null {
-  if (raw === null || raw === undefined) return null;
-  const s = String(raw).trim();
-  if (!s) return null;
-  const n = Number(s);
-  return Number.isFinite(n) && n !== 0 ? n : null;
-}
+import { normalizePhone, parseCoord } from "@/lib/format";
 
 /**
  * Подача кандидата от HR-агентства на смену отеля:

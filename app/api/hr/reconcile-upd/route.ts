@@ -24,6 +24,9 @@ export async function POST(req: Request) {
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "Приложите XML-файл УПД из Диадока (ON_NSCHFDOPPR_*.xml)" }, { status: 400 });
   }
+  if (file.size === 0 || file.size > 10 * 1024 * 1024) {
+    return NextResponse.json({ error: "XML-файл УПД не должен превышать 10 МБ" }, { status: 400 });
+  }
 
   const buf = Buffer.from(await file.arrayBuffer());
   const xml = decodeDiadocBuffer(buf);

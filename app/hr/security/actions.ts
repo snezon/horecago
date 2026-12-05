@@ -7,6 +7,20 @@ import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { normalizeDigits, runCandidateVerification } from "@/lib/domain/verification";
 
+async function workerRelatedToOrg(workerId: string, orgId: string): Promise<boolean> {
+  const [clearance, application] = await Promise.all([
+    prisma.workerOrgClearance.findUnique({
+      where: { orgId_workerId: { orgId, workerId } },
+      select: { id: true },
+    }),
+    prisma.application.findFirst({
+      where: { workerId, shift: { orgId } },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(clearance || application);
+}
+
 export async function saveAndVerifyCandidate(formData: FormData) {
   const user = await requireUser();
   const ctx = await getHotelContext(user.id);
@@ -14,6 +28,7 @@ export async function saveAndVerifyCandidate(formData: FormData) {
 
   const workerId = String(formData.get("workerId") ?? "");
   if (!workerId) return;
+  if (!(await workerRelatedToOrg(workerId, ctx.org.id))) return;
 
   const inn = normalizeDigits(String(formData.get("inn") ?? ""), 12) || null;
   const birthDate = String(formData.get("birthDate") ?? "").trim() || null;

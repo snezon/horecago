@@ -9,6 +9,10 @@ import { canUploadFor } from "@/lib/domain/documents";
 import { parseLocalDateInput } from "@/lib/datetime";
 import { appUrl } from "@/lib/app-url";
 
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
+const ALLOWED_DOC_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic"]);
+const ALLOWED_DOC_KINDS = new Set(["PASSPORT", "MED_BOOK", "OTHER"]);
+
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user || (user.role !== "WORKER" && user.role !== "AGENCY")) {
@@ -40,7 +44,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const kind = String(form.get("kind") ?? "OTHER");
+  const rawKind = String(form.get("kind") ?? "OTHER");
+  const kind = ALLOWED_DOC_KINDS.has(rawKind) ? rawKind : "OTHER";
   const expiresAtRaw = form.get("expiresAt");
   const expiresAtStr = expiresAtRaw ? String(expiresAtRaw).trim() : "";
 
@@ -67,8 +72,17 @@ export async function POST(req: NextRequest) {
 
   const file = form.get("file") as File | null;
   if (!file) return NextResponse.json({ error: "No file" }, { status: 400 });
+  if (file.size === 0 || file.size > MAX_DOC_BYTES) {
+    return NextResponse.json({ error: "Размер файла не должен превышать 10 МБ" }, { status: 400 });
+  }
 
-  const ext = path.extname(file.name) || "";
+  const ext = path.extname(file.name).toLowerCase();
+  if (!ALLOWED_DOC_EXTS.has(ext)) {
+    return NextResponse.json(
+      { error: "Допустимы только PDF, JPG, PNG, WEBP или HEIC" },
+      { status: 400 },
+    );
+  }
   const safeName = `${randomBytes(12).toString("hex")}${ext}`;
   const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
   await mkdir(uploadDir, { recursive: true });

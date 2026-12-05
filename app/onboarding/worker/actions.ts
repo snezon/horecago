@@ -11,14 +11,7 @@ import { formatMetroSelection } from "@/lib/domain/metro-input";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { normalizeDigits, validateRussianInn } from "@/lib/domain/verification";
 import { syncContractorToJump } from "@/lib/domain/jump-finance";
-
-function parseCoord(raw: FormDataEntryValue | null): number | null {
-  if (raw === null || raw === undefined) return null;
-  const s = String(raw).trim();
-  if (!s) return null;
-  const n = Number(s);
-  return Number.isFinite(n) && n !== 0 ? n : null;
-}
+import { parseCoord } from "@/lib/format";
 
 export async function saveWorkerOnboarding(formData: FormData) {
   const user = await requireUser();

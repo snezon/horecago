@@ -28,16 +28,31 @@ export async function canViewWorkerDocuments(
   if (agencyLink) return true;
 
   const application = await prisma.application.findFirst({
-    where: { workerId: workerUserId, shift: { hrId: viewerUserId } },
+    where: {
+      workerId: workerUserId,
+      shift: {
+        OR: [
+          { hrId: viewerUserId },
+          { org: { memberships: { some: { userId: viewerUserId } } } },
+        ],
+      },
+    },
   });
   return Boolean(application);
 }
 
 export async function canViewDocumentUrl(viewerUserId: string, url: string) {
   const doc = await prisma.document.findFirst({ where: { url } });
-  if (!doc) return false;
+  if (doc) {
+    return canViewWorkerDocuments(viewerUserId, doc.workerId);
+  }
 
-  return canViewWorkerDocuments(viewerUserId, doc.workerId);
+  // Фото профиля и вложения смен доступны авторизованным пользователям площадки
+  const [photoOwner, shiftFile] = await Promise.all([
+    prisma.workerProfile.findFirst({ where: { photoUrl: url }, select: { userId: true } }),
+    prisma.shiftFile.findFirst({ where: { url }, select: { id: true } }),
+  ]);
+  return Boolean(photoOwner || shiftFile);
 }
 
 /**

@@ -37,6 +37,9 @@ export async function POST(req: Request) {
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "Приложите выгрузку Bruno в формате .xlsx" }, { status: 400 });
   }
+  if (file.size === 0 || file.size > 15 * 1024 * 1024) {
+    return NextResponse.json({ error: "Файл Bruno не должен превышать 15 МБ" }, { status: 400 });
+  }
 
   let parsed;
   try {

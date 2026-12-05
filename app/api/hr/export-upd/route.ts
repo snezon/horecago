@@ -38,8 +38,16 @@ export async function GET(req: Request) {
     if (!myAgencyId || !clientOrgIdParam) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     }
-    const clientOrg = await prisma.org.findUnique({ where: { id: clientOrgIdParam } });
-    if (!clientOrg) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    const link = await prisma.hotelAgencyLink.findUnique({
+      where: {
+        clientOrgId_agencyOrgId: { clientOrgId: clientOrgIdParam, agencyOrgId: myAgencyId },
+      },
+      include: { clientOrg: true },
+    });
+    if (!link || !link.active) {
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+    }
+    const clientOrg = link.clientOrg;
     targetOrgId = clientOrg.id;
     targetAgencyId = myAgencyId;
     buyer = {

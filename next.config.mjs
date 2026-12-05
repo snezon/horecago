@@ -1,6 +1,28 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  transpilePackages: ["@gravity-ui/uikit", "@gravity-ui/icons"],
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=(self)",
+          },
+          {
+            // Защита от clickjacking с разрешением официальных WebView Telegram и MAX Mini Apps
+            key: "Content-Security-Policy",
+            value:
+              "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://max.ru https://*.max.ru",
+          },
+        ],
+      },
+    ];
+  },
 };
+
 export default nextConfig;

@@ -1,21 +1,6 @@
 import { NextResponse } from "next/server";
 import { sendTelegramNotification } from "@/lib/telegram";
-
-const RATE_WINDOW_MS = 10 * 60_000;
-const RATE_MAX = 5;
-const rateBuckets = new Map<string, number[]>();
-
-function isRateLimited(key: string): boolean {
-  const now = Date.now();
-  const prev = (rateBuckets.get(key) ?? []).filter((ts) => now - ts < RATE_WINDOW_MS);
-  if (prev.length >= RATE_MAX) {
-    rateBuckets.set(key, prev);
-    return true;
-  }
-  prev.push(now);
-  rateBuckets.set(key, prev);
-  return false;
-}
+import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 
 function clean(value: unknown, maxLen: number): string {
   if (typeof value !== "string") return "";
@@ -35,12 +20,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "local";
-
-  if (isRateLimited(ip)) {
+  const rl = checkRateLimit({
+    key: `consult:${clientIpOf(request)}`,
+    windowMs: 10 * 60_000,
+    max: 5,
+  });
+  if (!rl.allowed) {
     return NextResponse.json(
       { ok: false, error: "Слишком много заявок за короткое время. Попробуйте через пару минут." },
       { status: 429 },

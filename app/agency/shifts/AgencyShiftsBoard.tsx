@@ -20,6 +20,7 @@ import {
   Star,
   Loader2,
 } from "lucide-react";
+import { formatRub } from "@/lib/datetime";
 import { createAgencyShift, submitAgencyCandidate } from "./actions";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
@@ -95,10 +96,6 @@ type TabKey = "active" | "in_progress" | "completed";
 type ViewMode = "table" | "schedule";
 
 const DAY_NAMES_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
-
-function formatRub(n: number): string {
-  return n.toLocaleString("ru-RU");
-}
 
 function startOfWeekMonday(d: Date): Date {
   const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());

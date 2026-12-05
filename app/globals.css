@@ -1,21 +1,6 @@
-@import "@gravity-ui/uikit/styles/fonts.css";
-@import "@gravity-ui/uikit/styles/styles.css";
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-.g-root.g-root_theme_light {
-  --g-font-family-sans: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  --g-color-base-brand: #111111;
-  --g-color-base-brand-hover: #2C2C2E;
-  --g-color-text-brand: #4F46E5;
-  --g-color-text-brand-heavy: #3730A3;
-  --g-color-text-brand-contrast: #FFFFFF;
-  --g-color-base-selection: rgba(79, 70, 229, 0.09);
-  --g-color-base-selection-hover: rgba(79, 70, 229, 0.15);
-  --g-color-line-brand: #4F46E5;
-}
 
 @layer base {
   html {

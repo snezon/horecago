@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, switchActiveWorkspace } from "@/lib/auth";
 import { requestJoinByCode } from "@/lib/domain/workspace";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 /**
  * POST /api/workspace/join
@@ -11,6 +12,18 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Необходима авторизация" }, { status: 401 });
+  }
+
+  const rl = checkRateLimit({
+    key: `workspace-join:${user.id}`,
+    windowMs: 10 * 60_000,
+    max: 10,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "Слишком много попыток ввода кода. Попробуйте через 10 минут." },
+      { status: 429 },
+    );
   }
 
   let body: { code?: string; note?: string };

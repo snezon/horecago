@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { FileCode2, FileSpreadsheet, Building2, Check, RotateCcw } from "lucide-react";
+import { formatRub } from "@/lib/datetime";
 import { markHotelPayoutPaid, toggleApplicationPaid } from "./actions";
 
 export interface AccrualRow {
@@ -51,10 +52,6 @@ interface Props {
 
 type TabKey = "accruals" | "payouts" | "documents";
 type StatusFilter = "ALL" | "TO_PAY" | "PAID" | "PENDING";
-
-function formatRub(n: number): string {
-  return Math.round(n).toLocaleString("ru-RU");
-}
 
 function accrualStatusPill(state: AccrualRow["payoutState"]) {
   if (state === "PAID") {

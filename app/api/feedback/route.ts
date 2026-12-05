@@ -2,23 +2,9 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { sendTelegramAttachment, sendTelegramNotification } from "@/lib/telegram";
+import { checkRateLimit } from "@/lib/rate-limit";
 
-const RATE_WINDOW_MS = 10 * 60_000;
-const RATE_MAX = 10;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 МБ
-const buckets = new Map<string, number[]>();
-
-function isRateLimited(userId: string): boolean {
-  const now = Date.now();
-  const prev = (buckets.get(userId) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-  if (prev.length >= RATE_MAX) {
-    buckets.set(userId, prev);
-    return true;
-  }
-  prev.push(now);
-  buckets.set(userId, prev);
-  return false;
-}
 
 const CATEGORY_LABELS: Record<string, string> = {
   question: "❓ Вопрос",
@@ -41,7 +27,12 @@ export async function POST(request: Request) {
     );
   }
 
-  if (isRateLimited(user.id)) {
+  const rl = checkRateLimit({
+    key: `feedback:${user.id}`,
+    windowMs: 10 * 60_000,
+    max: 10,
+  });
+  if (!rl.allowed) {
     return NextResponse.json(
       { ok: false, error: "Слишком много сообщений за короткое время. Попробуйте чуть позже." },
       { status: 429 },

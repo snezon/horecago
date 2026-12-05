@@ -3,6 +3,7 @@ import { busyWorkerIds } from "@/lib/domain/availability";
 import { formatDistanceKm, haversineDistanceKm } from "@/lib/domain/geo";
 import { sanitizeMetroInput, stationKey } from "@/lib/domain/metro-input";
 import { cityKeyOf } from "@/lib/domain/city";
+import { initialsOf } from "@/lib/format";
 
 export interface RecommendedCandidate {
   id: string;
@@ -35,13 +36,6 @@ export interface RecommendedCandidate {
 export interface ShiftWorkerRecommendations {
   agencyCandidates: RecommendedCandidate[];
   selfRegisteredCandidates: RecommendedCandidate[];
-}
-
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "??";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 function tokenizeAddress(raw: string | null | undefined): Set<string> {

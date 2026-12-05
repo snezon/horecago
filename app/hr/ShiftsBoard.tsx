@@ -13,6 +13,7 @@ import {
   Zap,
   Users,
 } from "lucide-react";
+import { formatRub } from "@/lib/datetime";
 import { publishShiftToAgencies } from "./shifts/actions";
 
 export interface ShiftBoardItem {
@@ -52,10 +53,6 @@ type TabKey = "open" | "in_progress" | "archive";
 type ViewMode = "table" | "schedule";
 
 const DAY_NAMES_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
-
-function formatRub(n: number): string {
-  return n.toLocaleString("ru-RU");
-}
 
 function startOfWeekMonday(d: Date): Date {
   const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
