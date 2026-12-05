@@ -1,11 +1,10 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { appUrl } from "@/lib/app-url";
 
 /**
  * POST /api/max/webhook
  * Обрабатывает события запуска (`bot_started` / `/start`) из MAX Bot API
- * (`https://platform-api2.max.ru`) и отправляет кнопку запуска Mini App (`open_app`).
+ * (`https://platform-api.max.ru`) и отправляет кнопку запуска Mini App (`open_app`).
  */
 export async function POST(req: NextRequest) {
   const expectedSecret = process.env.MAX_WEBHOOK_SECRET?.trim();
@@ -42,16 +41,14 @@ export async function POST(req: NextRequest) {
 
   const chatId = update.chat_id ?? update.message?.recipient?.chat_id;
   const text = (update.message?.body?.text ?? "").trim();
-  const isStart = update.update_type === "bot_started" || /^\/start/i.test(text);
+  const isStart = update.update_type === "bot_started" || /^\/(start|app)/i.test(text);
 
   if (chatId && isStart) {
     const startParam = update.payload?.trim() || "";
-    const baseMiniApp = appUrl("/miniapp").toString();
-    const targetUrl = startParam
-      ? `${baseMiniApp}?platform=max&startapp=${encodeURIComponent(startParam)}`
-      : `${baseMiniApp}?platform=max`;
+    const botUsername = process.env.MAX_BOT_USERNAME?.trim() || "id310259579703_1_bot";
+    const botContactId = Number(process.env.MAX_BOT_CONTACT_ID || 587462383);
 
-    await fetch(`https://platform-api2.max.ru/messages?chat_id=${encodeURIComponent(String(chatId))}`, {
+    await fetch(`https://platform-api.max.ru/messages?chat_id=${encodeURIComponent(String(chatId))}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -68,7 +65,11 @@ export async function POST(req: NextRequest) {
                   {
                     type: "open_app",
                     text: "Открыть Horeca.tech",
-                    url: targetUrl,
+                    web_app: botUsername,
+                    ...(Number.isFinite(botContactId) && botContactId > 0
+                      ? { contact_id: botContactId }
+                      : {}),
+                    ...(startParam ? { payload: startParam } : {}),
                   },
                 ],
               ],
