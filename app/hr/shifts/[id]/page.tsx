@@ -25,6 +25,8 @@ import { representingAgencies } from "@/lib/domain/representation";
 import { agencyLabel } from "@/lib/agency-label";
 import { isExpiredForShift, expiredDocumentsBannerText } from "@/lib/domain/documents";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { recommendWorkersForShift } from "@/lib/domain/geo-matching";
+import { ShiftRecommendations } from "./ShiftRecommendations";
 import { ShieldCheck, ShieldAlert, Star, Ban, Zap } from "lucide-react";
 
 const APPLICATIONS_LIMIT = 200;
@@ -194,6 +196,16 @@ export default async function HRShiftPage({
   );
 
   const showContacts = await canSeeWorkerContacts(user.id);
+
+  // Гео-рекомендации подходящих кандидатов рядом: из агентств и зарегистрировавшихся самостоятельно
+  const recommendations =
+    shift.status === "OPEN" && shift.hiredCount < shift.headcount
+      ? await recommendWorkersForShift({
+          shiftId: shift.id,
+          orgId: ctx?.org.id ?? shift.orgId ?? undefined,
+          limitPerGroup: 10,
+        })
+      : { agencyCandidates: [], selfRegisteredCandidates: [] };
 
   const pending = shift.applications.filter((a) => a.status === "PENDING");
   const hired = shift.applications.filter((a) => a.status === "HIRED");
@@ -371,6 +383,15 @@ export default async function HRShiftPage({
 
       {shift.applications.length === APPLICATIONS_LIMIT && (
         <p className="text-sm text-ink-500">Показаны первые {APPLICATIONS_LIMIT} откликов — уточните фильтр</p>
+      )}
+
+      {shift.status === "OPEN" && shift.hiredCount < shift.headcount && (
+        <ShiftRecommendations
+          shiftId={shift.id}
+          shiftAddress={shift.address}
+          agencyCandidates={recommendations.agencyCandidates}
+          selfRegisteredCandidates={recommendations.selfRegisteredCandidates}
+        />
       )}
 
       <section>

@@ -102,6 +102,8 @@ export default async function AgencyShiftsPage({
       title: s.title,
       hotelId: s.orgId || "",
       hotelName: s.org?.name || "Отель",
+      address: s.address,
+      city: s.city ?? s.org?.city ?? "Москва",
       positionName: s.position.name,
       gradeName: s.grade?.name ?? null,
       departmentName: s.department?.name ?? null,

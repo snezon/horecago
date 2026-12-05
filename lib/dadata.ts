@@ -107,6 +107,64 @@ export function parseCitySuggestions(payload: unknown): string[] {
   return out;
 }
 
+export interface AddressSuggestion {
+  value: string;
+  city: string | null;
+  metro: string | null;
+  lat: number | null;
+  lng: number | null;
+}
+
+export function parseAddressSuggestions(payload: unknown): AddressSuggestion[] {
+  const list = (payload as { suggestions?: unknown })?.suggestions;
+  if (!Array.isArray(list)) return [];
+
+  const out: AddressSuggestion[] = [];
+  for (const item of list) {
+    const rec = item as {
+      value?: unknown;
+      data?: Record<string, unknown>;
+    };
+    const value = typeof rec.value === "string" ? rec.value.trim() : "";
+    if (!value) continue;
+    const data = rec.data ?? {};
+    const city =
+      (typeof data.city === "string" && data.city) ||
+      (typeof data.settlement === "string" && data.settlement) ||
+      (typeof data.region === "string" && data.region) ||
+      null;
+    const latNum = Number(data.geo_lat);
+    const lngNum = Number(data.geo_lon);
+    const metroArr = Array.isArray(data.metro) ? data.metro : [];
+    const firstMetro =
+      metroArr.length > 0 && typeof (metroArr[0] as { name?: unknown })?.name === "string"
+        ? String((metroArr[0] as { name: string }).name)
+        : null;
+
+    out.push({
+      value,
+      city,
+      metro: firstMetro,
+      lat: Number.isFinite(latNum) && latNum !== 0 ? latNum : null,
+      lng: Number.isFinite(lngNum) && lngNum !== 0 ? lngNum : null,
+    });
+  }
+  return out;
+}
+
+export async function suggestAddress(
+  query: string,
+  city?: string,
+  count = 6,
+): Promise<AddressSuggestion[] | null> {
+  const payload = await ask(ADDRESS_URL, {
+    query,
+    count,
+    locations: city ? [{ city }] : [{ country: "Россия" }],
+  });
+  return payload === null ? null : parseAddressSuggestions(payload);
+}
+
 export async function suggestCity(
   query: string,
   count = 10,

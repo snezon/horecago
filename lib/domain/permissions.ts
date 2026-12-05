@@ -128,6 +128,8 @@ export interface HotelContext {
     edoId: string | null;
     plan: string;
     city: string | null;
+    lat: number | null;
+    lng: number | null;
   };
   membership: {
     userId: string;
@@ -187,6 +189,8 @@ export async function getHotelContext(userId: string): Promise<HotelContext | nu
       edoId: membership.org.edoId,
       plan: membership.org.plan,
       city: membership.org.city,
+      lat: membership.org.lat,
+      lng: membership.org.lng,
     },
     membership: {
       userId: membership.userId,

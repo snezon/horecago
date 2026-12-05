@@ -3,11 +3,12 @@
  *
  * Режимы работы:
  * - Если задан `JUMP_API_KEY` — отправляет реальные запросы в Jump.Finance OpenAPI
- *   (создание/синхронизация исполнителя с паспортом и ИНН, проверка НПД).
- * - Если задан `ENABLE_LIVE_FNS_NPD=1` — дополнительно проверяет статус НПД через
- *   официальный открытый API ФНС (`statusnpd.nalog.ru`).
- * - Без ключей работает в режиме предпроверки (sandbox): валидирует формат и
- *   контрольные суммы, не блокируя локальную разработку и пилот.
+ *   (поиск/подтягивание исполнителя по ИНН или телефону, создание/синхронизация с
+ *   паспортом и ИНН, проверка НПД).
+ * - Официальный открытый API ФНС (`statusnpd.nalog.ru`) работает онлайн по умолчанию
+ *   (можно выключить через `ENABLE_LIVE_FNS_NPD=0`) и не требует ключа.
+ * - Без `JUMP_API_KEY` не падает: возвращает понятный статус подключения и позволяет
+ *   подтягивать данные из ФНС НПД и базы Horeca.tech.
  */
 
 export interface JumpContractorPayload {
@@ -17,6 +18,7 @@ export interface JumpContractorPayload {
   birthDate?: string | null;
   passportSeries?: string | null;
   passportNumber?: string | null;
+  homeAddress?: string | null;
 }
 
 export interface JumpSyncResult {
@@ -27,8 +29,64 @@ export interface JumpSyncResult {
   message: string;
 }
 
+export interface JumpLookupResult {
+  mode: "LIVE" | "SANDBOX";
+  found: boolean;
+  contractorId: string | null;
+  fullName: string | null;
+  phone: string | null;
+  inn: string | null;
+  birthDate: string | null;
+  passportSeries: string | null;
+  passportNumber: string | null;
+  homeAddress: string | null;
+  city: string | null;
+  npdStatus: "ACTIVE" | "INACTIVE" | "UNKNOWN";
+  message: string;
+}
+
 export function isJumpConfigured(): boolean {
   return Boolean(process.env.JUMP_API_KEY?.trim());
+}
+
+/**
+ * Справочник регионов РФ по первым 2 цифрам ИНН физлица (подсказка города/региона).
+ */
+const INN_REGION_CITY: Record<string, string> = {
+  "77": "Москва",
+  "97": "Москва",
+  "99": "Москва",
+  "50": "Московская область",
+  "78": "Санкт-Петербург",
+  "98": "Санкт-Петербург",
+  "47": "Ленинградская область",
+  "23": "Краснодар",
+  "93": "Сочи",
+  "16": "Казань",
+  "66": "Екатеринбург",
+  "54": "Новосибирск",
+  "52": "Нижний Новгород",
+  "63": "Самара",
+  "61": "Ростов-на-Дону",
+  "02": "Уфа",
+  "36": "Воронеж",
+  "59": "Пермь",
+  "34": "Волгоград",
+  "24": "Красноярск",
+  "74": "Челябинск",
+  "72": "Тюмень",
+  "39": "Калининград",
+  "76": "Ярославль",
+  "31": "Белгород",
+  "26": "Ставрополь",
+  "91": "Симферополь",
+  "92": "Севастополь",
+};
+
+export function deriveCityFromInn(inn: string | null | undefined): string | null {
+  const digits = (inn ?? "").replace(/\D/g, "");
+  if (digits.length < 2) return null;
+  return INN_REGION_CITY[digits.slice(0, 2)] ?? null;
 }
 
 /**
@@ -37,11 +95,13 @@ export function isJumpConfigured(): boolean {
 export async function checkLiveFnsNpd(inn: string): Promise<{
   status: "ACTIVE" | "INACTIVE" | "UNKNOWN";
   message: string;
+  live: boolean;
 }> {
-  if (process.env.ENABLE_LIVE_FNS_NPD !== "1") {
+  if (process.env.ENABLE_LIVE_FNS_NPD === "0") {
     return {
       status: "UNKNOWN",
-      message: "Онлайн-проверка ФНС НПД отключена (установите ENABLE_LIVE_FNS_NPD=1 или JUMP_API_KEY)",
+      message: "Онлайн-проверка ФНС НПД отключена (ENABLE_LIVE_FNS_NPD=0)",
+      live: false,
     };
   }
 
@@ -51,30 +111,218 @@ export async function checkLiveFnsNpd(inn: string): Promise<{
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ inn, requestDate: today }),
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(5500),
     });
     if (!res.ok) {
-      return { status: "UNKNOWN", message: `ФНС НПД ответил кодом ${res.status}` };
+      return { status: "UNKNOWN", message: `ФНС НПД ответил кодом ${res.status}`, live: false };
     }
     const json = (await res.json()) as { status?: boolean; message?: string };
     if (json.status === true) {
-      return { status: "ACTIVE", message: json.message || "Является плательщиком НПД (самозанятый)" };
+      return {
+        status: "ACTIVE",
+        message: json.message || "Подтверждённый самозанятый (НПД активен)",
+        live: true,
+      };
     }
     if (json.status === false) {
-      return { status: "INACTIVE", message: json.message || "Не является плательщиком НПД" };
+      return {
+        status: "INACTIVE",
+        message: json.message || "Не является плательщиком НПД",
+        live: true,
+      };
     }
-    return { status: "UNKNOWN", message: json.message || "Статус НПД не определён" };
+    return { status: "UNKNOWN", message: json.message || "Статус НПД не определён", live: true };
   } catch (e) {
     return {
       status: "UNKNOWN",
-      message: `Таймаут/ошибка запроса ФНС НПД: ${e instanceof Error ? e.message : "network"}`,
+      message: `ФНС НПД временно недоступен (${e instanceof Error ? e.message : "сеть"})`,
+      live: false,
+    };
+  }
+}
+
+/**
+ * Поиск и подтягивание данных исполнителя из Jump.Finance OpenAPI по ИНН или телефону.
+ */
+export async function lookupContractorInJump(params: {
+  inn?: string | null;
+  phone?: string | null;
+}): Promise<JumpLookupResult> {
+  const apiKey = process.env.JUMP_API_KEY?.trim();
+  const baseUrl = (process.env.JUMP_API_URL || "https://api.jump.finance/services/openapi").replace(
+    /\/+$/,
+    "",
+  );
+  const inn = (params.inn ?? "").replace(/\D/g, "");
+  const phoneDigits = (params.phone ?? "").replace(/\D/g, "");
+
+  if (!apiKey) {
+    return {
+      mode: "SANDBOX",
+      found: false,
+      contractorId: null,
+      fullName: null,
+      phone: null,
+      inn: null,
+      birthDate: null,
+      passportSeries: null,
+      passportNumber: null,
+      homeAddress: null,
+      city: null,
+      npdStatus: "UNKNOWN",
+      message: "Jump.Finance готов к подключению — укажите JUMP_API_KEY в .env для автоподтягивания из кабинета Jump",
+    };
+  }
+
+  const query = new URLSearchParams();
+  if (inn.length === 12) query.set("inn", inn);
+  else if (phoneDigits.length >= 10) query.set("phone", `+7${phoneDigits.slice(-10)}`);
+  else {
+    return {
+      mode: "LIVE",
+      found: false,
+      contractorId: null,
+      fullName: null,
+      phone: null,
+      inn: null,
+      birthDate: null,
+      passportSeries: null,
+      passportNumber: null,
+      homeAddress: null,
+      city: null,
+      npdStatus: "UNKNOWN",
+      message: "Укажите ИНН (12 цифр) или телефон для поиска в Jump.Finance",
+    };
+  }
+
+  try {
+    const res = await fetch(`${baseUrl}/contractors?${query.toString()}`, {
+      method: "GET",
+      headers: {
+        "Client-Key": apiKey,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(7000),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      return {
+        mode: "LIVE",
+        found: false,
+        contractorId: null,
+        fullName: null,
+        phone: null,
+        inn: null,
+        birthDate: null,
+        passportSeries: null,
+        passportNumber: null,
+        homeAddress: null,
+        city: null,
+        npdStatus: "UNKNOWN",
+        message: `Jump.Finance HTTP ${res.status}: ${errText.slice(0, 120)}`,
+      };
+    }
+
+    const data = (await res.json()) as {
+      items?: Array<{
+        id?: string | number;
+        first_name?: string;
+        last_name?: string;
+        middle_name?: string;
+        phone?: string;
+        inn?: string;
+        birth_date?: string;
+        is_self_employed?: boolean;
+        address?: string;
+        registration_address?: string;
+        city?: string;
+        passport?: { series?: string; number?: string };
+      }>;
+      item?: {
+        id?: string | number;
+        first_name?: string;
+        last_name?: string;
+        middle_name?: string;
+        phone?: string;
+        inn?: string;
+        birth_date?: string;
+        is_self_employed?: boolean;
+        address?: string;
+        registration_address?: string;
+        city?: string;
+        passport?: { series?: string; number?: string };
+      };
+    };
+
+    const item = data.items?.[0] ?? data.item;
+    if (!item || !item.id) {
+      return {
+        mode: "LIVE",
+        found: false,
+        contractorId: null,
+        fullName: null,
+        phone: null,
+        inn: null,
+        birthDate: null,
+        passportSeries: null,
+        passportNumber: null,
+        homeAddress: null,
+        city: null,
+        npdStatus: "UNKNOWN",
+        message: "Исполнитель не найден в вашем кабинете Jump.Finance (будет создан при сохранении)",
+      };
+    }
+
+    const fullName = [item.last_name, item.first_name, item.middle_name]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+
+    const npdStatus =
+      item.is_self_employed === true
+        ? "ACTIVE"
+        : item.is_self_employed === false
+          ? "INACTIVE"
+          : "UNKNOWN";
+
+    return {
+      mode: "LIVE",
+      found: true,
+      contractorId: String(item.id),
+      fullName: fullName || null,
+      phone: item.phone || null,
+      inn: item.inn || null,
+      birthDate: item.birth_date ? String(item.birth_date).slice(0, 10) : null,
+      passportSeries: item.passport?.series ? String(item.passport.series).replace(/\D/g, "").slice(0, 4) : null,
+      passportNumber: item.passport?.number ? String(item.passport.number).replace(/\D/g, "").slice(0, 6) : null,
+      homeAddress: item.registration_address || item.address || null,
+      city: item.city || null,
+      npdStatus,
+      message: `Найден в Jump.Finance (ID #${item.id})`,
+    };
+  } catch (e) {
+    return {
+      mode: "LIVE",
+      found: false,
+      contractorId: null,
+      fullName: null,
+      phone: null,
+      inn: null,
+      birthDate: null,
+      passportSeries: null,
+      passportNumber: null,
+      homeAddress: null,
+      city: null,
+      npdStatus: "UNKNOWN",
+      message: `Ошибка связи с Jump.Finance: ${e instanceof Error ? e.message : "network"}`,
     };
   }
 }
 
 /**
  * Регистрирует / обновляет физлицо-исполнителя в Jump.Finance (Т-Банк) с передачей
- * ИНН и паспортных данных для верификации и дальнейших выплат на Фазе 2.
+ * ИНН и паспортных данных для верификации и дальнейших выплат.
  */
 export async function syncContractorToJump(
   payload: JumpContractorPayload,
@@ -117,6 +365,7 @@ export async function syncContractorToJump(
         middle_name: middleName || undefined,
         inn: payload.inn,
         birth_date: payload.birthDate || undefined,
+        registration_address: payload.homeAddress || undefined,
         passport:
           payload.passportSeries && payload.passportNumber
             ? {

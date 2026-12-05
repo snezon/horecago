@@ -14,6 +14,7 @@ import { cityKeyOf } from "@/lib/domain/city";
 import { buildHourlyRange, buildDailyRange, type ShiftKind } from "@/lib/domain/shift-time";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
+import { geocodeAddress } from "@/lib/domain/geo";
 
 function parseWhen(formData: FormData): {
   kind: ShiftKind;
@@ -118,6 +119,16 @@ export async function createShift(formData: FormData) {
   // а HR (с правом AGENCIES) публикует сразу агентствам (статус OPEN).
   const initialStatus = ctx.can("AGENCIES") ? "OPEN" : "REQUESTED";
 
+  let lat = ctx.org.lat ?? null;
+  let lng = ctx.org.lng ?? null;
+  if (address && (lat === null || lng === null || address !== ctx.org.address)) {
+    const geo = await geocodeAddress(address, requirements.city || ctx.org.city);
+    if (geo) {
+      lat = geo.lat;
+      lng = geo.lng;
+    }
+  }
+
   const v = await prisma.shift.create({
     data: {
       hrId: user.id,
@@ -133,6 +144,8 @@ export async function createShift(formData: FormData) {
       visibility,
       paymentNote,
       address,
+      lat,
+      lng,
       headcount,
       shiftStart,
       shiftEnd,
@@ -291,4 +304,78 @@ export async function releaseApplicant(formData: FormData) {
   await releaseHire(appId, user.id, ctx?.can("AGENCIES") ? ctx.org.id : undefined);
   await notifyHireReleased(appId);
   revalidatePath(`/hr/shifts/${app.shiftId}`);
+}
+
+/**
+ * Приглашение рекомендованного сотрудника (из аккредитованного агентства или
+ * самостоятельно зарегистрированного рядом) прямо из карточки смены отеля.
+ */
+export async function inviteRecommendedWorker(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
+  const ctx = await getHotelContext(user.id);
+
+  const shiftId = String(formData.get("shiftId") ?? "").trim();
+  const workerId = String(formData.get("workerId") ?? "").trim();
+  const source = String(formData.get("source") ?? "SELF_REGISTERED");
+  if (!shiftId || !workerId) return;
+
+  const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
+  const allowed =
+    shift &&
+    (shift.hrId === user.id || (ctx && shift.orgId === ctx.org.id));
+  if (!allowed || !shift || shift.status !== "OPEN") return;
+
+  // Если кандидат привязан к аккредитованному агентству этого отеля — подхватываем agencyId
+  let agencyId: string | null = null;
+  if (source === "AGENCY" && shift.orgId) {
+    const accredited = await prisma.hotelAgencyLink.findMany({
+      where: { clientOrgId: shift.orgId, active: true },
+      select: { agencyOrgId: true },
+    });
+    const rep = await prisma.representation.findFirst({
+      where: {
+        workerId,
+        status: "ACTIVE",
+        agencyId: { in: accredited.map((a) => a.agencyOrgId) },
+      },
+    });
+    agencyId = rep?.agencyId ?? null;
+  }
+
+  await prisma.application.upsert({
+    where: { shiftId_workerId: { shiftId: shift.id, workerId } },
+    update: {
+      status: "PENDING",
+      initiator: "HR",
+      agencyId,
+      quotedHourlyRate: shift.hourlyRate,
+      payoutChannel: agencyId ? "AGENCY" : "JUMP_DIRECT",
+    },
+    create: {
+      shiftId: shift.id,
+      workerId,
+      agencyId,
+      quotedHourlyRate: shift.hourlyRate,
+      initiator: "HR",
+      status: "PENDING",
+      payoutChannel: agencyId ? "AGENCY" : "JUMP_DIRECT",
+    },
+  });
+
+  if (shift.orgId) {
+    await prisma.workerOrgClearance.upsert({
+      where: { orgId_workerId: { orgId: shift.orgId, workerId } },
+      update: {},
+      create: {
+        orgId: shift.orgId,
+        workerId,
+        sbStatus: "PENDING",
+        listStatus: "NONE",
+      },
+    });
+  }
+
+  revalidatePath(`/hr/shifts/${shift.id}`);
+  revalidatePath("/hr/security");
 }

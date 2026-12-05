@@ -1,0 +1,54 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import { getHotelContext } from "@/lib/domain/permissions";
+import { lookupWorkerFromDatabases } from "@/lib/domain/worker-lookup";
+
+/**
+ * POST /api/integrations/worker-lookup
+ * Подтягивает данные сотрудника по ИНН или телефону из:
+ * - Jump.Finance OpenAPI (Т-Банк)
+ * - ФНС НПД (statusnpd.nalog.ru)
+ * - Внутренней базы Horeca.tech (ранее зарегистрированные сотрудники)
+ * - Предпроверки реестров СБ
+ */
+export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Необходима авторизация" }, { status: 401 });
+  }
+  if (user.role !== "AGENCY" && user.role !== "HR") {
+    return NextResponse.json({ error: "Недостаточно прав" }, { status: 403 });
+  }
+
+  let body: { inn?: string; phone?: string };
+  try {
+    body = (await req.json()) as { inn?: string; phone?: string };
+  } catch {
+    return NextResponse.json({ error: "Неверный формат запроса" }, { status: 400 });
+  }
+
+  const inn = String(body.inn ?? "").trim();
+  const phone = String(body.phone ?? "").trim();
+  if (!inn && !phone) {
+    return NextResponse.json(
+      { error: "Укажите ИНН или телефон для поиска в Jump и базах" },
+      { status: 400 },
+    );
+  }
+
+  // 152-ФЗ: паспортные поля отдаём агентству (оно заводит своего работника)
+  // или сотруднику СБ отеля (право SECURITY).
+  let includeSensitive = user.role === "AGENCY";
+  if (user.role === "HR") {
+    const ctx = await getHotelContext(user.id);
+    includeSensitive = Boolean(ctx?.can("SECURITY"));
+  }
+
+  const result = await lookupWorkerFromDatabases({
+    inn,
+    phone,
+    includeSensitive,
+  });
+
+  return NextResponse.json(result);
+}

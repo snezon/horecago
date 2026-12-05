@@ -11,9 +11,13 @@ import {
   X,
   Star,
   Mail,
+  MapPin,
 } from "lucide-react";
-import { addAgencyWorker } from "../shifts/actions";
+import { addAgencyWorker, adoptSelfRegisteredWorker } from "../shifts/actions";
 import { sendWorkerInvites } from "../actions";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
+import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
+import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
 
 export interface WorkerFeedbackItem {
   id: string;
@@ -31,10 +35,14 @@ export interface AgencyWorkerRow {
   phone: string | null;
   email: string;
   city: string | null;
+  homeAddress: string | null;
+  metro: string | null;
   positions: string[];
   hasMedBook: boolean;
   hasInn: boolean;
   hasPassport: boolean;
+  npdStatus: string | null;
+  hasJump: boolean;
   sbState: "APPROVED" | "PENDING" | "BLOCKED" | "NONE";
   isTop: boolean;
   sbHotelsLabel: string | null;
@@ -44,6 +52,26 @@ export interface AgencyWorkerRow {
   noShows: number;
   lateCount: number;
   feedback: WorkerFeedbackItem[];
+}
+
+export interface SelfRegisteredWorkerRow {
+  id: string;
+  name: string;
+  initials: string;
+  phone: string | null;
+  city: string | null;
+  homeAddress: string | null;
+  metro: string | null;
+  positions: string[];
+  hasMedBook: boolean;
+  hasInn: boolean;
+  npdStatus: string | null;
+  hasJump: boolean;
+  avgRating: number | null;
+  shiftsCount: number;
+  distanceKm: number | null;
+  distanceLabel: string | null;
+  anchorHotelName: string | null;
 }
 
 export interface AgencyInviteRow {
@@ -56,13 +84,14 @@ export interface AgencyInviteRow {
 interface Props {
   agencyName: string;
   workers: AgencyWorkerRow[];
+  selfRegistered: SelfRegisteredWorkerRow[];
   invites: AgencyInviteRow[];
   positions: { id: number; name: string }[];
   bannerOk?: string;
   bannerError?: string;
 }
 
-type TabKey = "all" | "top" | "approved" | "pending" | "invited";
+type TabKey = "all" | "top" | "approved" | "self_reg" | "invited";
 type SortKey = "rating" | "shifts" | "name";
 
 function sbPill(state: AgencyWorkerRow["sbState"]) {
@@ -87,6 +116,7 @@ function ratingBadgeStyle(rating: number): string {
 export function AgencyWorkersBoard({
   agencyName,
   workers,
+  selfRegistered,
   invites,
   positions,
   bannerOk,
@@ -99,6 +129,63 @@ export function AgencyWorkersBoard({
   const [addOpen, setAddOpen] = useState(false);
   const [addMode, setAddMode] = useState<"quick" | "invite">("quick");
   const [selectedWorker, setSelectedWorker] = useState<AgencyWorkerRow | null>(null);
+
+  // Контролируемые поля модалки добавления сотрудника (для автоподтягивания из Jump/ФНС/БД)
+  const [formName, setFormName] = useState("");
+  const [formPhone, setFormPhone] = useState("");
+  const [formInn, setFormInn] = useState("");
+  const [formBirthDate, setFormBirthDate] = useState("");
+  const [formCity, setFormCity] = useState("Москва");
+  const [formHomeAddress, setFormHomeAddress] = useState("");
+  const [formHomeLat, setFormHomeLat] = useState<number | null>(null);
+  const [formHomeLng, setFormHomeLng] = useState<number | null>(null);
+  const [formMetro, setFormMetro] = useState("");
+  const [formPositionId, setFormPositionId] = useState("");
+  const [formPassportSeries, setFormPassportSeries] = useState("");
+  const [formPassportNumber, setFormPassportNumber] = useState("");
+  const [formMedBookNumber, setFormMedBookNumber] = useState("");
+  const [formHasMedBook, setFormHasMedBook] = useState(true);
+  const [formNpdStatus, setFormNpdStatus] = useState("");
+  const [formJumpId, setFormJumpId] = useState("");
+
+  const resetAddForm = () => {
+    setFormName("");
+    setFormPhone("");
+    setFormInn("");
+    setFormBirthDate("");
+    setFormCity("Москва");
+    setFormHomeAddress("");
+    setFormHomeLat(null);
+    setFormHomeLng(null);
+    setFormMetro("");
+    setFormPositionId("");
+    setFormPassportSeries("");
+    setFormPassportNumber("");
+    setFormMedBookNumber("");
+    setFormHasMedBook(true);
+    setFormNpdStatus("");
+    setFormJumpId("");
+  };
+
+  const applyLookup = (res: WorkerLookupResult) => {
+    const f = res.fields;
+    if (f.name) setFormName(f.name);
+    if (f.phone) setFormPhone(f.phone);
+    if (f.inn) setFormInn(f.inn);
+    if (f.birthDate) setFormBirthDate(f.birthDate);
+    if (f.city) setFormCity(f.city);
+    if (f.homeAddress) setFormHomeAddress(f.homeAddress);
+    if (f.homeLat !== null) setFormHomeLat(f.homeLat);
+    if (f.homeLng !== null) setFormHomeLng(f.homeLng);
+    if (f.metro) setFormMetro(f.metro);
+    if (f.positionId) setFormPositionId(String(f.positionId));
+    if (f.passportSeries) setFormPassportSeries(f.passportSeries);
+    if (f.passportNumber) setFormPassportNumber(f.passportNumber);
+    if (f.medBookNumber) setFormMedBookNumber(f.medBookNumber);
+    if (f.hasMedBook !== null) setFormHasMedBook(f.hasMedBook);
+    if (f.npdStatus && f.npdStatus !== "UNKNOWN") setFormNpdStatus(f.npdStatus);
+    if (f.jumpContractorId) setFormJumpId(f.jumpContractorId);
+  };
 
   useEffect(() => {
     if (!addOpen && !selectedWorker) return;
@@ -115,30 +202,27 @@ export function AgencyWorkersBoard({
   const counts = useMemo(() => {
     let top = 0;
     let approved = 0;
-    let pending = 0;
     for (const w of workers) {
       if (w.isTop || (w.avgRating !== null && w.avgRating >= 4.5)) top++;
       if (w.sbState === "APPROVED") approved++;
-      else if (w.sbState === "PENDING" || w.sbState === "NONE") pending++;
     }
     return {
       all: workers.length,
       top,
       approved,
-      pending,
+      selfReg: selfRegistered.length,
       invited: invites.length,
     };
-  }, [workers, invites]);
+  }, [workers, selfRegistered, invites]);
 
   const filteredWorkers = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = workers.filter((w) => {
       if (tab === "top" && !w.isTop && (w.avgRating === null || w.avgRating < 4.5)) return false;
       if (tab === "approved" && w.sbState !== "APPROVED") return false;
-      if (tab === "pending" && w.sbState !== "PENDING" && w.sbState !== "NONE") return false;
       if (posFilter !== "ALL" && !w.positions.includes(posFilter)) return false;
       if (q) {
-        const hay = `${w.name} ${w.phone ?? ""} ${w.positions.join(" ")}`.toLowerCase();
+        const hay = `${w.name} ${w.phone ?? ""} ${w.homeAddress ?? ""} ${w.positions.join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -160,6 +244,18 @@ export function AgencyWorkersBoard({
     });
   }, [workers, tab, posFilter, query, sortBy]);
 
+  const filteredSelfReg = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return selfRegistered.filter((w) => {
+      if (posFilter !== "ALL" && !w.positions.includes(posFilter)) return false;
+      if (q) {
+        const hay = `${w.name} ${w.phone ?? ""} ${w.homeAddress ?? ""} ${w.positions.join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [selfRegistered, posFilter, query]);
+
   return (
     <div className="space-y-6">
       {/* Шапка */}
@@ -172,13 +268,14 @@ export function AgencyWorkersBoard({
             Сотрудники
           </h1>
           <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-            База персонала, рейтинги от супервайзеров отелей, документы и допуски СБ.
+            База персонала с адресами проживания, автоподтягиванием Jump/ФНС, рейтингами от отелей и свободными исполнителями рядом.
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => {
+            resetAddForm();
             setAddMode("quick");
             setAddOpen(true);
           }}
@@ -207,10 +304,10 @@ export function AgencyWorkersBoard({
         <div className="flex items-center gap-6 overflow-x-auto">
           {(
             [
-              { key: "all", label: "Все", count: counts.all },
+              { key: "all", label: "База агентства", count: counts.all },
+              { key: "self_reg", label: "Зарегистрировались сами", count: counts.selfReg },
               { key: "top", label: "Топ-рейтинг", count: counts.top },
               { key: "approved", label: "Допущены СБ", count: counts.approved },
-              { key: "pending", label: "На проверке", count: counts.pending },
               { key: "invited", label: "Приглашения", count: counts.invited },
             ] as const
           ).map((item) => {
@@ -243,8 +340,8 @@ export function AgencyWorkersBoard({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="ФИО или телефон"
-                className="rounded-full bg-[#F4F4F5] pl-8 pr-3.5 py-1.5 text-xs text-[#111111] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25 w-44"
+                placeholder="ФИО, телефон, адрес"
+                className="rounded-full bg-[#F4F4F5] pl-8 pr-3.5 py-1.5 text-xs text-[#111111] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25 w-48"
               />
             </div>
 
@@ -262,29 +359,132 @@ export function AgencyWorkersBoard({
               ))}
             </select>
 
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortKey)}
-              aria-label="Сортировка"
-              className="bg-transparent border-0 py-1 pr-5 pl-0 text-xs sm:text-[13px] text-black/65 hover:text-[#111111] focus:outline-none cursor-pointer"
-            >
-              <option value="rating">По рейтингу ↓</option>
-              <option value="shifts">По сменам ↓</option>
-              <option value="name">По имени А–Я</option>
-            </select>
+            {tab !== "self_reg" && (
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+                aria-label="Сортировка"
+                className="bg-transparent border-0 py-1 pr-5 pl-0 text-xs sm:text-[13px] text-black/65 hover:text-[#111111] focus:outline-none cursor-pointer"
+              >
+                <option value="rating">По рейтингу ↓</option>
+                <option value="shifts">По сменам ↓</option>
+                <option value="name">По имени А–Я</option>
+              </select>
+            )}
           </div>
         )}
       </div>
 
-      {/* Вкладка «Приглашения» */}
-      {tab === "invited" ? (
+      {/* Вкладка «Зарегистрировались сами» */}
+      {tab === "self_reg" ? (
+        filteredSelfReg.length === 0 ? (
+          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center">
+            <p className="text-base font-medium text-[#111111] mb-1">
+              Свободных исполнителей рядом пока нет
+            </p>
+            <p className="text-sm font-light text-black/50 max-w-md mx-auto">
+              Здесь отображаются сотрудники, которые зарегистрировались на платформе самостоятельно и указали адрес проживания рядом с вашими объектами.
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
+            <div className="hidden md:grid grid-cols-[1.8fr_1.4fr_1fr_1fr_1fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+              <span>Сотрудник</span>
+              <span>Адрес проживания</span>
+              <span>Должности</span>
+              <span>Документы и НПД</span>
+              <span className="text-right">Действие</span>
+            </div>
+            <div className="divide-y divide-black/[0.05]">
+              {filteredSelfReg.map((w) => (
+                <div
+                  key={w.id}
+                  className="grid grid-cols-1 md:grid-cols-[1.8fr_1.4fr_1fr_1fr_1fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-semibold flex items-center justify-center shrink-0">
+                      {w.initials}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-sm text-[#111111] truncate">{w.name}</span>
+                        {w.avgRating !== null && (
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#3F6212] bg-[#ECFCCB] px-1.5 py-0.5 rounded-full">
+                            <Star className="w-2.5 h-2.5 fill-current" />
+                            {w.avgRating.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs font-light text-black/50 truncate">
+                        {w.phone || "Телефон по запросу"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 text-xs text-[#111111] truncate">
+                      <MapPin className="w-3.5 h-3.5 text-[#5250F7] shrink-0" />
+                      <span className="truncate">
+                        {w.homeAddress || w.city || "Адрес не указан"}
+                      </span>
+                    </div>
+                    {w.distanceLabel && (
+                      <div className="text-[11px] font-medium text-[#4338CA] mt-0.5">
+                        {w.distanceLabel}
+                        {w.anchorHotelName ? ` от ${w.anchorHotelName}` : " от объекта"}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="text-xs text-black/70 truncate">
+                    {w.positions.length > 0 ? w.positions.join(", ") : "Любые смены"}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                        w.hasMedBook ? "bg-[#ECFCCB] text-[#3F6212]" : "bg-black/[0.05] text-black/40"
+                      }`}
+                    >
+                      ЛМК
+                    </span>
+                    {w.npdStatus === "ACTIVE" && (
+                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
+                        {w.hasJump ? "Jump · НПД" : "НПД"}
+                      </span>
+                    )}
+                    {w.hasInn && w.npdStatus !== "ACTIVE" && (
+                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#ECFCCB] text-[#3F6212]">
+                        ИНН
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="md:text-right">
+                    <form action={adoptSelfRegisteredWorker}>
+                      <input type="hidden" name="workerId" value={w.id} />
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        В базу агентства
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      ) : tab === "invited" ? (
         invites.length === 0 ? (
           <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center">
             <p className="text-base font-medium text-[#111111] mb-1">
               Отправленных email-приглашений нет
             </p>
             <p className="text-sm font-light text-black/50 mb-5">
-              Вы можете добавлять сотрудников сразу по телефону или рассылать приглашения списком.
+              Вы можете добавлять сотрудников сразу с автозаполнением из Jump/ФНС или рассылать приглашения списком.
             </p>
             <button
               type="button"
@@ -333,11 +533,12 @@ export function AgencyWorkersBoard({
             {workers.length === 0 ? "В базе агентства пока нет сотрудников" : "Никто не найден по фильтру"}
           </p>
           <p className="text-sm font-light text-black/50 mb-5">
-            Добавьте сотрудника за 15 секунд — он сразу станет доступен при подаче на смены.
+            Добавьте сотрудника по ИНН/телефону с автоподтягиванием из Jump и укажите адрес проживания.
           </p>
           <button
             type="button"
             onClick={() => {
+              resetAddForm();
               setAddMode("quick");
               setAddOpen(true);
             }}
@@ -349,12 +550,12 @@ export function AgencyWorkersBoard({
         </div>
       ) : (
         <>
-          {/* Desktop таблица сотрудников с выделенной колонкой «Рейтинг» */}
+          {/* Desktop таблица сотрудников с адресом, Jump/НПД и рейтингом */}
           <div className="hidden md:block rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-            <div className="grid grid-cols-[1.7fr_1fr_1.05fr_1fr_1.1fr_0.7fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
-              <span>Сотрудник</span>
+            <div className="grid grid-cols-[1.9fr_1fr_1.15fr_0.95fr_1.05fr_0.6fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+              <span>Сотрудник и адрес</span>
               <span>Должности</span>
-              <span>Документы</span>
+              <span>Документы · Jump</span>
               <span>Допуск СБ</span>
               <span>Рейтинг и отзывы</span>
               <span className="text-right">Смены</span>
@@ -365,7 +566,7 @@ export function AgencyWorkersBoard({
                 return (
                   <div
                     key={w.id}
-                    className="grid grid-cols-[1.7fr_1fr_1.05fr_1fr_1.1fr_0.7fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
+                    className="grid grid-cols-[1.9fr_1fr_1.15fr_0.95fr_1.05fr_0.6fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-semibold flex items-center justify-center shrink-0">
@@ -384,8 +585,13 @@ export function AgencyWorkersBoard({
                         </div>
                         <div className="text-xs font-light text-black/50 truncate">
                           {w.phone || w.email}
-                          {w.city ? ` · ${w.city}` : ""}
                         </div>
+                        {(w.homeAddress || w.city) && (
+                          <div className="flex items-center gap-1 text-[11px] font-light text-black/55 truncate mt-0.5">
+                            <MapPin className="w-3 h-3 text-[#5250F7]/75 shrink-0" />
+                            <span className="truncate">{w.homeAddress || w.city}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -421,6 +627,11 @@ export function AgencyWorkersBoard({
                       >
                         Паспорт
                       </span>
+                      {(w.npdStatus === "ACTIVE" || w.hasJump) && (
+                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
+                          {w.hasJump ? "Jump" : "НПД"}
+                        </span>
+                      )}
                     </div>
 
                     <div>
@@ -436,7 +647,7 @@ export function AgencyWorkersBoard({
                       )}
                     </div>
 
-                    {/* Выделенная колонка рейтинга + клик для просмотра отзывов отелей */}
+                    {/* Выделенная колонка рейтинга */}
                     <div>
                       {w.avgRating !== null ? (
                         <button
@@ -537,6 +748,13 @@ export function AgencyWorkersBoard({
                     )}
                   </div>
 
+                  {(w.homeAddress || w.city) && (
+                    <div className="flex items-center gap-1.5 text-xs font-light text-black/60 truncate">
+                      <MapPin className="w-3.5 h-3.5 text-[#5250F7] shrink-0" />
+                      <span className="truncate">{w.homeAddress || w.city}</span>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-light text-black/60 truncate">
                       {w.positions.length > 0 ? w.positions.join(" · ") : "Должность не указана"}
@@ -547,7 +765,7 @@ export function AgencyWorkersBoard({
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-black/[0.05]">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-medium ${
                           w.hasMedBook ? "bg-[#ECFCCB] text-[#3F6212]" : "bg-black/[0.05] text-black/40"
@@ -562,13 +780,11 @@ export function AgencyWorkersBoard({
                       >
                         ИНН
                       </span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-medium ${
-                          w.hasPassport ? "bg-[#ECFCCB] text-[#3F6212]" : "bg-black/[0.05] text-black/40"
-                        }`}
-                      >
-                        Паспорт
-                      </span>
+                      {(w.npdStatus === "ACTIVE" || w.hasJump) && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#EEF2FF] text-[#4338CA]">
+                          {w.hasJump ? "Jump" : "НПД"}
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs font-medium text-[#111111] tabular-nums">
                       {w.shiftsCount} смен
@@ -654,7 +870,7 @@ export function AgencyWorkersBoard({
           document.body,
         )}
 
-      {/* Модалка добавления сотрудника / приглашения по email */}
+      {/* Модалка добавления сотрудника с Jump/ФНС автоподтягиванием и адресом */}
       {addOpen &&
         typeof document !== "undefined" &&
         createPortal(
@@ -665,14 +881,14 @@ export function AgencyWorkersBoard({
             aria-modal="true"
           >
             <div
-              className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
+              className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-medium text-[#111111]">Добавить сотрудника</h2>
                   <p className="text-xs font-light text-black/55 mt-1">
-                    Добавьте работника сразу в базу или отправьте email-приглашения списком.
+                    Подтяните данные из Jump.Finance / ФНС по ИНН или телефону и укажите адрес проживания.
                   </p>
                 </div>
                 <button
@@ -695,7 +911,7 @@ export function AgencyWorkersBoard({
                       : "border-transparent text-black/45 hover:text-[#111111]"
                   }`}
                 >
-                  В базу сразу
+                  В базу + Jump/ФНС
                 </button>
                 <button
                   type="button"
@@ -712,16 +928,43 @@ export function AgencyWorkersBoard({
 
               {addMode === "quick" ? (
                 <form action={addAgencyWorker} className="space-y-4">
+                  <input type="hidden" name="npdStatus" value={formNpdStatus} />
+                  <input type="hidden" name="jumpContractorId" value={formJumpId} />
+                  <input type="hidden" name="metro" value={formMetro} />
+
+                  {/* Панель автоподтягивания из Jump.Finance, ФНС НПД и базы */}
+                  <WorkerLookupBar
+                    inn={formInn}
+                    phone={formPhone}
+                    onInnChange={setFormInn}
+                    onPhoneChange={setFormPhone}
+                    onLookupResult={applyLookup}
+                  />
+
                   <div className="grid sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-black/65 mb-1.5">ФИО *</label>
-                      <input name="name" required placeholder="Алексей Смирнов" className="input !text-sm" />
+                      <input
+                        name="name"
+                        required
+                        value={formName}
+                        onChange={(e) => setFormName(e.target.value)}
+                        placeholder="Алексей Смирнов"
+                        className="input !text-sm"
+                      />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-black/65 mb-1.5">
                         Телефон *
                       </label>
-                      <input name="phone" required placeholder="+7 999 000-00-00" className="input !text-sm" />
+                      <input
+                        name="phone"
+                        required
+                        value={formPhone}
+                        onChange={(e) => setFormPhone(e.target.value)}
+                        placeholder="+7 999 000-00-00"
+                        className="input !text-sm"
+                      />
                     </div>
                   </div>
 
@@ -730,7 +973,12 @@ export function AgencyWorkersBoard({
                       <label className="block text-xs font-medium text-black/65 mb-1.5">
                         Основная должность
                       </label>
-                      <select name="positionId" className="input !text-sm">
+                      <select
+                        name="positionId"
+                        value={formPositionId}
+                        onChange={(e) => setFormPositionId(e.target.value)}
+                        className="input !text-sm"
+                      >
                         <option value="">Не выбрана</option>
                         {positions.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -741,22 +989,91 @@ export function AgencyWorkersBoard({
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-black/65 mb-1.5">Город</label>
-                      <input name="city" defaultValue="Москва" className="input !text-sm" />
+                      <input
+                        name="city"
+                        value={formCity}
+                        onChange={(e) => setFormCity(e.target.value)}
+                        className="input !text-sm"
+                      />
                     </div>
                   </div>
 
+                  {/* Адрес места жительства с геокодингом */}
+                  <div>
+                    <label className="block text-xs font-medium text-black/65 mb-1.5">
+                      Адрес места жительства (для подбора ближайших смен)
+                    </label>
+                    <AddressAutocomplete
+                      city={formCity}
+                      value={formHomeAddress}
+                      lat={formHomeLat}
+                      lng={formHomeLng}
+                      onSelectAddress={(item) => {
+                        setFormHomeAddress(item.address);
+                        if (item.city) setFormCity(item.city);
+                        if (item.metro) setFormMetro(item.metro);
+                        setFormHomeLat(item.lat);
+                        setFormHomeLng(item.lng);
+                      }}
+                    />
+                  </div>
+
                   <div className="space-y-2 pt-1">
-                    <div className="text-xs font-medium text-black/60">
-                      Документы для проверки СБ и Jump (опционально)
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-black/60">
+                        Документы для проверки СБ и Jump.Finance
+                      </span>
+                      {formNpdStatus === "ACTIVE" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#ECFCCB] text-[#3F6212]">
+                          Самозанятый (НПД активен)
+                        </span>
+                      )}
                     </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <input name="inn" placeholder="ИНН (12 цифр)" className="input !py-2 !text-xs" />
-                      <input name="medBookNumber" placeholder="№ медкнижки (ЛМК)" className="input !py-2 !text-xs" />
-                      <input name="passportSeries" placeholder="Паспорт серия (4)" className="input !py-2 !text-xs" />
-                      <input name="passportNumber" placeholder="Паспорт номер (6)" className="input !py-2 !text-xs" />
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      <input
+                        name="inn"
+                        value={formInn}
+                        onChange={(e) => setFormInn(e.target.value)}
+                        placeholder="ИНН (12 цифр)"
+                        className="input !py-2 !text-xs"
+                      />
+                      <input
+                        name="birthDate"
+                        type="date"
+                        value={formBirthDate}
+                        onChange={(e) => setFormBirthDate(e.target.value)}
+                        title="Дата рождения"
+                        className="input !py-2 !text-xs"
+                      />
+                      <input
+                        name="medBookNumber"
+                        value={formMedBookNumber}
+                        onChange={(e) => setFormMedBookNumber(e.target.value)}
+                        placeholder="№ медкнижки (ЛМК)"
+                        className="input !py-2 !text-xs"
+                      />
+                      <input
+                        name="passportSeries"
+                        value={formPassportSeries}
+                        onChange={(e) => setFormPassportSeries(e.target.value)}
+                        placeholder="Паспорт серия (4)"
+                        className="input !py-2 !text-xs"
+                      />
+                      <input
+                        name="passportNumber"
+                        value={formPassportNumber}
+                        onChange={(e) => setFormPassportNumber(e.target.value)}
+                        placeholder="Паспорт номер (6)"
+                        className="input !py-2 !text-xs"
+                      />
                     </div>
                     <label className="inline-flex items-center gap-2 text-xs text-black/70 pt-1 cursor-pointer">
-                      <input type="checkbox" name="hasMedBook" defaultChecked />
+                      <input
+                        type="checkbox"
+                        name="hasMedBook"
+                        checked={formHasMedBook}
+                        onChange={(e) => setFormHasMedBook(e.target.checked)}
+                      />
                       Есть действующая медкнижка
                     </label>
                   </div>

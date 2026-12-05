@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { toDateInput } from "@/lib/datetime";
 import { LocationFields } from "@/app/_components/LocationFields";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { saveWorkerOnboarding } from "./actions";
 
@@ -51,6 +52,29 @@ export default async function WorkerOnboardingPage({
           defaultMetro={user.workerProfile?.metro ?? ""}
           metroCities={METRO_CITIES}
         />
+        <div>
+          <label className="label">Адрес места жительства</label>
+          <AddressAutocomplete
+            defaultValue={user.workerProfile?.homeAddress ?? ""}
+            defaultLat={user.workerProfile?.homeLat ?? null}
+            defaultLng={user.workerProfile?.homeLng ?? null}
+            city={user.workerProfile?.city ?? undefined}
+          />
+          <p className="text-xs text-ink-500 mt-1">
+            Отели и агентства рядом с вами смогут предлагать ближайшие смены в первую очередь.
+          </p>
+        </div>
+        <div>
+          <label className="label">ИНН (для статуса самозанятого и выплат через Jump)</label>
+          <input
+            name="inn"
+            inputMode="numeric"
+            maxLength={12}
+            className="input"
+            defaultValue={user.workerProfile?.inn ?? ""}
+            placeholder="12 цифр (необязательно)"
+          />
+        </div>
         <div>
           <label className="label">О себе</label>
           <textarea name="about" className="input min-h-[90px]" defaultValue={user.workerProfile?.about ?? ""} placeholder="Опыт, языки, что важно..." />

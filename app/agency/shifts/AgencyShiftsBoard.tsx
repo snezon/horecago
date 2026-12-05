@@ -16,8 +16,15 @@ import {
   Zap,
   CheckCircle2,
   AlertTriangle,
+  MapPin,
+  Star,
+  Loader2,
 } from "lucide-react";
 import { createAgencyShift, submitAgencyCandidate } from "./actions";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
+import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
+import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
+import type { RecommendedCandidate } from "@/lib/domain/geo-matching";
 
 export interface AgencyShiftAppItem {
   id: string;
@@ -35,6 +42,8 @@ export interface AgencyShiftItem {
   title: string;
   hotelId: string;
   hotelName: string;
+  address: string;
+  city: string;
   positionName: string;
   gradeName: string | null;
   departmentName: string | null;
@@ -216,9 +225,96 @@ export function AgencyShiftsBoard({
 
   // Модалки: подача кандидата / просмотр состава / создание смены
   const [assignShift, setAssignShift] = useState<AgencyShiftItem | null>(null);
-  const [candidateMode, setCandidateMode] = useState<"existing" | "quick">("existing");
+  const [candidateMode, setCandidateMode] = useState<"agency" | "self_reg" | "quick">("agency");
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string>("");
+  const [recsLoading, setRecsLoading] = useState(false);
+  const [agencyRecs, setAgencyRecs] = useState<RecommendedCandidate[]>([]);
+  const [selfRegRecs, setSelfRegRecs] = useState<RecommendedCandidate[]>([]);
+
+  // Поля быстрого добавления нового сотрудника (с автоподтягиванием Jump/ФНС и адресом)
+  const [quickName, setQuickName] = useState("");
+  const [quickPhone, setQuickPhone] = useState("");
+  const [quickInn, setQuickInn] = useState("");
+  const [quickBirthDate, setQuickBirthDate] = useState("");
+  const [quickPassportSeries, setQuickPassportSeries] = useState("");
+  const [quickPassportNumber, setQuickPassportNumber] = useState("");
+  const [quickMedBook, setQuickMedBook] = useState("");
+  const [quickHomeAddress, setQuickHomeAddress] = useState("");
+  const [quickHomeLat, setQuickHomeLat] = useState<number | null>(null);
+  const [quickHomeLng, setQuickHomeLng] = useState<number | null>(null);
+  const [quickNpdStatus, setQuickNpdStatus] = useState("");
+  const [quickJumpId, setQuickJumpId] = useState("");
+
   const [createOpen, setCreateOpen] = useState(false);
   const [createHotelId, setCreateHotelId] = useState<string>(hotels[0]?.id ?? "");
+
+  const openAssignModal = (shift: AgencyShiftItem) => {
+    setAssignShift(shift);
+    setCandidateMode("agency");
+    setSelectedCandidateId("");
+    setAgencyRecs([]);
+    setSelfRegRecs([]);
+    setQuickName("");
+    setQuickPhone("");
+    setQuickInn("");
+    setQuickBirthDate("");
+    setQuickPassportSeries("");
+    setQuickPassportNumber("");
+    setQuickMedBook("");
+    setQuickHomeAddress("");
+    setQuickHomeLat(null);
+    setQuickHomeLng(null);
+    setQuickNpdStatus("");
+    setQuickJumpId("");
+  };
+
+  useEffect(() => {
+    if (!assignShift) return;
+    let active = true;
+    setRecsLoading(true);
+    fetch(`/api/shifts/${assignShift.id}/recommendations`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const ag = (data.agencyCandidates ?? []) as RecommendedCandidate[];
+        const sr = (data.selfRegisteredCandidates ?? []) as RecommendedCandidate[];
+        setAgencyRecs(ag);
+        setSelfRegRecs(sr);
+        const firstAvailable = ag.find((c) => !c.alreadyApplied);
+        if (firstAvailable) {
+          setSelectedCandidateId(firstAvailable.id);
+        } else if (sr.some((c) => !c.alreadyApplied)) {
+          const firstSelf = sr.find((c) => !c.alreadyApplied);
+          if (firstSelf) {
+            setCandidateMode("self_reg");
+            setSelectedCandidateId(firstSelf.id);
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setRecsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [assignShift]);
+
+  const applyQuickLookup = (res: WorkerLookupResult) => {
+    const f = res.fields;
+    if (f.name) setQuickName(f.name);
+    if (f.phone) setQuickPhone(f.phone);
+    if (f.inn) setQuickInn(f.inn);
+    if (f.birthDate) setQuickBirthDate(f.birthDate);
+    if (f.passportSeries) setQuickPassportSeries(f.passportSeries);
+    if (f.passportNumber) setQuickPassportNumber(f.passportNumber);
+    if (f.medBookNumber) setQuickMedBook(f.medBookNumber);
+    if (f.homeAddress) setQuickHomeAddress(f.homeAddress);
+    if (f.homeLat !== null) setQuickHomeLat(f.homeLat);
+    if (f.homeLng !== null) setQuickHomeLng(f.homeLng);
+    if (f.npdStatus && f.npdStatus !== "UNKNOWN") setQuickNpdStatus(f.npdStatus);
+    if (f.jumpContractorId) setQuickJumpId(f.jumpContractorId);
+  };
 
   useEffect(() => {
     if (!assignShift && !createOpen) return;
@@ -577,10 +673,7 @@ export function AgencyShiftsBoard({
                         {canSubmit ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              setCandidateMode(workers.length > 0 ? "existing" : "quick");
-                              setAssignShift(s);
-                            }}
+                            onClick={() => openAssignModal(s)}
                             className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2C2C2E] transition-colors whitespace-nowrap"
                           >
                             <Send className="w-3 h-3" />
@@ -596,10 +689,7 @@ export function AgencyShiftsBoard({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => {
-                              setCandidateMode(workers.length > 0 ? "existing" : "quick");
-                              setAssignShift(s);
-                            }}
+                            onClick={() => openAssignModal(s)}
                             className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-4 py-2 text-xs font-medium hover:bg-[#F4F4F5] transition-colors whitespace-nowrap"
                           >
                             {myHired.length > 0 ? `Состав (${myHired.length})` : "Подробнее"}
@@ -663,10 +753,7 @@ export function AgencyShiftsBoard({
                     {canSubmit ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          setCandidateMode(workers.length > 0 ? "existing" : "quick");
-                          setAssignShift(s);
-                        }}
+                        onClick={() => openAssignModal(s)}
                         className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#111111] text-white py-2.5 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
                       >
                         <Send className="w-3.5 h-3.5" />
@@ -682,7 +769,7 @@ export function AgencyShiftsBoard({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setAssignShift(s)}
+                        onClick={() => openAssignModal(s)}
                         className="w-full inline-flex items-center justify-center rounded-full border border-black/15 py-2.5 text-xs font-medium text-[#111111]"
                       >
                         Состав смены
@@ -760,10 +847,7 @@ export function AgencyShiftsBoard({
                         <button
                           key={s.id}
                           type="button"
-                          onClick={() => {
-                            setCandidateMode(workers.length > 0 ? "existing" : "quick");
-                            setAssignShift(s);
-                          }}
+                          onClick={() => openAssignModal(s)}
                           className="w-full text-left rounded-2xl bg-white hover:shadow-[0_6px_18px_rgba(0,0,0,0.07)] p-2.5 transition-all shadow-[0_2px_8px_rgba(0,0,0,0.04)] space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-1">
@@ -840,7 +924,7 @@ export function AgencyShiftsBoard({
                         </div>
                         <button
                           type="button"
-                          onClick={() => setAssignShift(s)}
+                          onClick={() => openAssignModal(s)}
                           className="w-full inline-flex items-center justify-center rounded-full bg-[#111111] text-white py-2 text-xs font-medium"
                         >
                           {s.bucket === "active" && s.status === "OPEN"
@@ -868,7 +952,7 @@ export function AgencyShiftsBoard({
             aria-modal="true"
           >
             <div
-              className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
+              className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-4">
@@ -879,6 +963,12 @@ export function AgencyShiftsBoard({
                     {assignShift.whenLabel} · {assignShift.positionName}
                     {assignShift.hourlyRate ? ` · целевая ${assignShift.hourlyRate} ₽/ч` : ""}
                   </p>
+                  {assignShift.address && (
+                    <p className="inline-flex items-center gap-1 text-[11px] font-light text-black/50 mt-1">
+                      <MapPin className="w-3 h-3 text-[#5250F7]" />
+                      {assignShift.address}
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -932,47 +1022,185 @@ export function AgencyShiftsBoard({
                   <form action={submitAgencyCandidate} className="space-y-4">
                     <input type="hidden" name="shiftId" value={assignShift.id} />
 
-                    <div className="flex items-center gap-5 border-b border-black/[0.08]">
+                    <div className="flex items-center gap-5 border-b border-black/[0.08] overflow-x-auto">
                       <button
                         type="button"
-                        onClick={() => setCandidateMode("existing")}
-                        className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors ${
-                          candidateMode === "existing"
+                        onClick={() => {
+                          setCandidateMode("agency");
+                          const first = agencyRecs.find((c) => !c.alreadyApplied);
+                          setSelectedCandidateId(first?.id ?? "");
+                        }}
+                        className={`inline-flex items-center gap-1.5 pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors whitespace-nowrap ${
+                          candidateMode === "agency"
                             ? "border-[#111111] text-[#111111] font-medium"
                             : "border-transparent text-black/45 hover:text-[#111111]"
                         }`}
                       >
-                        Из базы ({workers.length})
+                        <span>Из агентства</span>
+                        <span className="text-[11px] tabular-nums text-black/40">
+                          {agencyRecs.length || workers.length}
+                        </span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => setCandidateMode("quick")}
-                        className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors ${
+                        onClick={() => {
+                          setCandidateMode("self_reg");
+                          const first = selfRegRecs.find((c) => !c.alreadyApplied);
+                          setSelectedCandidateId(first?.id ?? "");
+                        }}
+                        className={`inline-flex items-center gap-1.5 pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors whitespace-nowrap ${
+                          candidateMode === "self_reg"
+                            ? "border-[#111111] text-[#111111] font-medium"
+                            : "border-transparent text-black/45 hover:text-[#111111]"
+                        }`}
+                      >
+                        <span>Зарегистрировались сами</span>
+                        <span className="text-[11px] tabular-nums text-[#5250F7]">
+                          {selfRegRecs.length}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCandidateMode("quick");
+                          setSelectedCandidateId("");
+                        }}
+                        className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors whitespace-nowrap ${
                           candidateMode === "quick"
                             ? "border-[#111111] text-[#111111] font-medium"
                             : "border-transparent text-black/45 hover:text-[#111111]"
                         }`}
                       >
-                        Новый сотрудник
+                        Новый + Jump/БД
                       </button>
                     </div>
 
-                    {candidateMode === "existing" ? (
-                      <div>
-                        <label className="block text-xs font-medium text-black/65 mb-1.5">
-                          Выберите сотрудника
-                        </label>
-                        <select name="workerId" required className="input !text-sm">
-                          <option value="">Выберите из базы…</option>
-                          {workers.map((w) => (
-                            <option key={w.id} value={w.id}>
-                              {w.name} {w.phone ? `(${w.phone})` : ""}
-                            </option>
-                          ))}
-                        </select>
+                    {candidateMode === "agency" || candidateMode === "self_reg" ? (
+                      <div className="space-y-2.5">
+                        <input type="hidden" name="workerId" value={selectedCandidateId} />
+                        {recsLoading ? (
+                          <div className="flex items-center justify-center gap-2 py-8 text-xs text-black/50">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#5250F7]" />
+                            Подбираем ближайших сотрудников по адресу объекта…
+                          </div>
+                        ) : (
+                          (() => {
+                            const list = candidateMode === "agency" ? agencyRecs : selfRegRecs;
+                            if (list.length === 0) {
+                              return (
+                                <div className="rounded-2xl bg-[#F4F4F5] p-5 text-center space-y-1">
+                                  <p className="text-xs font-medium text-[#111111]">
+                                    {candidateMode === "agency"
+                                      ? "Подходящих свободных сотрудников в базе агентства нет"
+                                      : "Свободных самостоятельных сотрудников рядом пока нет"}
+                                  </p>
+                                  <p className="text-[11px] font-light text-black/50">
+                                    Переключитесь на соседнюю вкладку или добавьте нового кандидата через Jump/ФНС.
+                                  </p>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                                {list.map((c) => {
+                                  const selected = selectedCandidateId === c.id;
+                                  return (
+                                    <button
+                                      key={c.id}
+                                      type="button"
+                                      disabled={c.alreadyApplied}
+                                      onClick={() => setSelectedCandidateId(c.id)}
+                                      className={`w-full text-left rounded-2xl border p-3 transition-all ${
+                                        c.alreadyApplied
+                                          ? "border-black/[0.05] bg-[#FAFAFB] opacity-55 cursor-not-allowed"
+                                          : selected
+                                            ? "border-[#5250F7] bg-[#EEF2FF]/45 ring-1 ring-[#5250F7]"
+                                            : "border-black/[0.08] bg-white hover:border-black/20"
+                                      }`}
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                          <div
+                                            className={`w-8 h-8 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+                                              candidateMode === "self_reg"
+                                                ? "bg-[#ECFCCB] text-[#3F6212]"
+                                                : "bg-[#EEF2FF] text-[#4338CA]"
+                                            }`}
+                                          >
+                                            {c.initials}
+                                          </div>
+                                          <div className="min-w-0">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                              <span className="text-xs font-medium text-[#111111] truncate">
+                                                {c.name}
+                                              </span>
+                                              {c.avgRating !== null && (
+                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#ECFCCB] text-[#3F6212]">
+                                                  <Star className="w-2.5 h-2.5 fill-current" />
+                                                  {c.avgRating.toFixed(1)}
+                                                </span>
+                                              )}
+                                              {c.alreadyApplied && (
+                                                <span className="text-[10px] text-black/45">
+                                                  уже подан
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div className="flex items-center gap-1 text-[11px] font-light text-black/55 truncate mt-0.5">
+                                              <MapPin className="w-3 h-3 text-[#5250F7] shrink-0" />
+                                              <span className="truncate">
+                                                {c.homeAddress || c.city || "Адрес не указан"}
+                                              </span>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        {c.distanceLabel && (
+                                          <span className="px-2 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA] text-[10px] font-semibold shrink-0 tabular-nums">
+                                            {c.distanceLabel}
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                                        {c.reasons.map((r) => (
+                                          <span
+                                            key={r}
+                                            className="px-2 py-0.5 rounded-full bg-black/[0.05] text-black/65 text-[10px] font-medium"
+                                          >
+                                            {r}
+                                          </span>
+                                        ))}
+                                        {c.hasMedBook && (
+                                          <span className="px-2 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-[10px] font-medium">
+                                            ЛМК
+                                          </span>
+                                        )}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()
+                        )}
                       </div>
                     ) : (
                       <div className="space-y-3">
+                        <input type="hidden" name="npdStatus" value={quickNpdStatus} />
+                        <input type="hidden" name="jumpContractorId" value={quickJumpId} />
+                        <input type="hidden" name="birthDate" value={quickBirthDate} />
+
+                        <WorkerLookupBar
+                          inn={quickInn}
+                          phone={quickPhone}
+                          onInnChange={setQuickInn}
+                          onPhoneChange={setQuickPhone}
+                          onLookupResult={applyQuickLookup}
+                          compact
+                        />
+
                         <div className="grid sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-xs font-medium text-black/65 mb-1.5">
@@ -981,6 +1209,8 @@ export function AgencyShiftsBoard({
                             <input
                               name="quickName"
                               required
+                              value={quickName}
+                              onChange={(e) => setQuickName(e.target.value)}
                               placeholder="Иван Петров"
                               className="input !text-sm"
                             />
@@ -992,16 +1222,60 @@ export function AgencyShiftsBoard({
                             <input
                               name="quickPhone"
                               required
+                              value={quickPhone}
+                              onChange={(e) => setQuickPhone(e.target.value)}
                               placeholder="+7 999 000-00-00"
                               className="input !text-sm"
                             />
                           </div>
                         </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-black/65 mb-1.5">
+                            Адрес места жительства
+                          </label>
+                          <AddressAutocomplete
+                            city={assignShift.city}
+                            value={quickHomeAddress}
+                            lat={quickHomeLat}
+                            lng={quickHomeLng}
+                            onSelectAddress={(item) => {
+                              setQuickHomeAddress(item.address);
+                              setQuickHomeLat(item.lat);
+                              setQuickHomeLng(item.lng);
+                            }}
+                          />
+                        </div>
+
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          <input name="inn" placeholder="ИНН (12)" className="input !py-2 !text-xs" />
-                          <input name="passportSeries" placeholder="Серия (4)" className="input !py-2 !text-xs" />
-                          <input name="passportNumber" placeholder="Номер (6)" className="input !py-2 !text-xs" />
-                          <input name="medBookNumber" placeholder="Медкнижка" className="input !py-2 !text-xs" />
+                          <input
+                            name="inn"
+                            value={quickInn}
+                            onChange={(e) => setQuickInn(e.target.value)}
+                            placeholder="ИНН (12)"
+                            className="input !py-2 !text-xs"
+                          />
+                          <input
+                            name="passportSeries"
+                            value={quickPassportSeries}
+                            onChange={(e) => setQuickPassportSeries(e.target.value)}
+                            placeholder="Серия (4)"
+                            className="input !py-2 !text-xs"
+                          />
+                          <input
+                            name="passportNumber"
+                            value={quickPassportNumber}
+                            onChange={(e) => setQuickPassportNumber(e.target.value)}
+                            placeholder="Номер (6)"
+                            className="input !py-2 !text-xs"
+                          />
+                          <input
+                            name="medBookNumber"
+                            value={quickMedBook}
+                            onChange={(e) => setQuickMedBook(e.target.value)}
+                            placeholder="Медкнижка"
+                            className="input !py-2 !text-xs"
+                          />
                         </div>
                       </div>
                     )}
@@ -1035,10 +1309,13 @@ export function AgencyShiftsBoard({
 
                     <button
                       type="submit"
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+                      disabled={candidateMode !== "quick" && !selectedCandidateId}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      Отправить кандидата в отель
+                      {candidateMode === "self_reg"
+                        ? "Добавить в пул и подать в отель"
+                        : "Отправить кандидата в отель"}
                     </button>
                   </form>
                 )}

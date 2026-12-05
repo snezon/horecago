@@ -1,0 +1,289 @@
+import { prisma } from "@/lib/db";
+import {
+  checkLiveFnsNpd,
+  deriveCityFromInn,
+  lookupContractorInJump,
+} from "@/lib/domain/jump-finance";
+import { normalizeDigits, validateRussianInn } from "@/lib/domain/verification";
+
+export interface LookupSourceStatus {
+  id: "jump" | "fns" | "db" | "registries";
+  label: string;
+  status: "FOUND" | "OK" | "WARN" | "NOT_FOUND" | "OFFLINE";
+  detail: string;
+}
+
+export interface WorkerLookupFields {
+  name: string | null;
+  phone: string | null;
+  birthDate: string | null;
+  inn: string | null;
+  passportSeries: string | null;
+  passportNumber: string | null;
+  medBookNumber: string | null;
+  hasMedBook: boolean | null;
+  city: string | null;
+  homeAddress: string | null;
+  homeLat: number | null;
+  homeLng: number | null;
+  metro: string | null;
+  npdStatus: "ACTIVE" | "INACTIVE" | "UNKNOWN";
+  jumpContractorId: string | null;
+  positionId: number | null;
+}
+
+export interface WorkerLookupResult {
+  found: boolean;
+  innValid: boolean | null;
+  fields: WorkerLookupFields;
+  sources: LookupSourceStatus[];
+  existingWorker: {
+    id: string;
+    isSelfRegistered: boolean;
+    sbStatus: "APPROVED" | "PENDING" | "REJECTED" | "NONE";
+    isTop: boolean;
+    shiftsCount: number;
+    avgRating: number | null;
+  } | null;
+}
+
+function phoneTail10(raw: string | null | undefined): string {
+  const d = (raw ?? "").replace(/\D/g, "");
+  return d.length >= 10 ? d.slice(-10) : d;
+}
+
+/**
+ * Единая точка автоподтягивания данных сотрудника при заведении в агентстве или отеле:
+ * 1) Jump.Finance (Т-Банк) — профиль самозанятого/ГПХ, паспорт, статус НПД, Jump ID
+ * 2) ФНС НПД (`statusnpd.nalog.ru`) — валидация контрольной суммы ИНН + живой статус самозанятого + регион
+ * 3) Внутренняя база Horeca.tech — если человек уже регистрировался сам или работал на объектах
+ * 4) Предпроверка открытых реестров / СБ
+ */
+export async function lookupWorkerFromDatabases(params: {
+  inn?: string | null;
+  phone?: string | null;
+  includeSensitive?: boolean;
+}): Promise<WorkerLookupResult> {
+  const inn = normalizeDigits(params.inn, 12);
+  const tail10 = phoneTail10(params.phone);
+  const innProvided = inn.length > 0;
+  const innValid = innProvided ? validateRussianInn(inn) : null;
+
+  const sources: LookupSourceStatus[] = [];
+
+  // 1. Внутренняя база Horeca.tech (по ИНН или последним 10 цифрам телефона)
+  const dbPromise = (async () => {
+    if (!inn && tail10.length < 7) return null;
+    const candidates = await prisma.user.findMany({
+      where: {
+        role: "WORKER",
+        OR: [
+          ...(inn.length === 12 ? [{ workerProfile: { inn } }] : []),
+          ...(tail10.length >= 7 ? [{ phone: { contains: tail10 } }] : []),
+        ],
+      },
+      include: {
+        workerProfile: {
+          include: {
+            skills: { orderBy: { positionId: "asc" } },
+          },
+        },
+        representations: { where: { status: "ACTIVE" } },
+        clearances: true,
+        applications: {
+          where: { status: "HIRED" },
+          select: { supervisorRating: true },
+        },
+        reviewsReceived: {
+          where: { authorRole: "HR", publishedAt: { not: null } },
+          select: { rating: true },
+        },
+      },
+      take: 3,
+    });
+
+    if (candidates.length === 0) return null;
+    // Предпочитаем точное совпадение по ИНН
+    return (
+      candidates.find((c) => inn && c.workerProfile?.inn === inn) ?? candidates[0]
+    );
+  })();
+
+  // 2. Jump.Finance OpenAPI
+  const jumpPromise = lookupContractorInJump({
+    inn: innValid ? inn : null,
+    phone: tail10.length >= 10 ? `+7${tail10}` : null,
+  });
+
+  // 3. ФНС НПД (живой запрос при валидном 12-значном ИНН)
+  const fnsPromise = innValid
+    ? checkLiveFnsNpd(inn)
+    : Promise.resolve<{
+        status: "ACTIVE" | "INACTIVE" | "UNKNOWN";
+        message: string;
+        live: boolean;
+      } | null>(null);
+
+  const [dbWorker, jumpRes, fnsRes] = await Promise.all([
+    dbPromise,
+    jumpPromise,
+    fnsPromise,
+  ]);
+
+  // Источник 1: Jump.Finance
+  if (jumpRes.found) {
+    sources.push({
+      id: "jump",
+      label: "Jump.Finance",
+      status: "FOUND",
+      detail: jumpRes.message,
+    });
+  } else if (jumpRes.mode === "SANDBOX") {
+    sources.push({
+      id: "jump",
+      label: "Jump.Finance",
+      status: "WARN",
+      detail: "Подключение по JUMP_API_KEY (данные сохранятся и синхронизируются при включении ключа)",
+    });
+  } else {
+    sources.push({
+      id: "jump",
+      label: "Jump.Finance",
+      status: "NOT_FOUND",
+      detail: jumpRes.message,
+    });
+  }
+
+  // Источник 2: ФНС НПД
+  if (innProvided && !innValid) {
+    sources.push({
+      id: "fns",
+      label: "ФНС НПД",
+      status: "WARN",
+      detail: "ИНН не прошёл проверку контрольной суммы ФНС (нужно 12 корректных цифр)",
+    });
+  } else if (fnsRes) {
+    sources.push({
+      id: "fns",
+      label: "ФНС НПД",
+      status: fnsRes.status === "ACTIVE" ? "FOUND" : fnsRes.live ? "OK" : "OFFLINE",
+      detail: fnsRes.message,
+    });
+  } else {
+    sources.push({
+      id: "fns",
+      label: "ФНС НПД",
+      status: "NOT_FOUND",
+      detail: "Введите 12-значный ИНН для онлайн-проверки статуса самозанятого",
+    });
+  }
+
+  // Источник 3: База Horeca.tech
+  let existingWorker: WorkerLookupResult["existingWorker"] = null;
+  if (dbWorker) {
+    const clearances = dbWorker.clearances;
+    const sbStatus: "APPROVED" | "PENDING" | "REJECTED" | "NONE" = clearances.some(
+      (c) => c.sbStatus === "REJECTED" || c.listStatus === "BLACKLIST",
+    )
+      ? "REJECTED"
+      : clearances.some((c) => c.sbStatus === "APPROVED")
+        ? "APPROVED"
+        : clearances.some((c) => c.sbStatus === "PENDING")
+          ? "PENDING"
+          : "NONE";
+    const isTop = clearances.some((c) => c.listStatus === "TOP");
+    const ratings = [
+      ...dbWorker.applications
+        .map((a) => a.supervisorRating)
+        .filter((x): x is number => typeof x === "number" && x > 0),
+      ...dbWorker.reviewsReceived.map((r) => r.rating),
+    ];
+    const avgRating =
+      ratings.length > 0
+        ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10
+        : null;
+    const isSelfRegistered = dbWorker.representations.length === 0;
+
+    existingWorker = {
+      id: dbWorker.id,
+      isSelfRegistered,
+      sbStatus,
+      isTop,
+      shiftsCount: dbWorker.applications.length,
+      avgRating,
+    };
+
+    sources.push({
+      id: "db",
+      label: "База Horeca.tech",
+      status: "FOUND",
+      detail: isSelfRegistered
+        ? "Найден самостоятельно зарегистрированный исполнитель — данные подтянуты"
+        : "Найден в базе платформы — профиль, адрес и документы подтянуты",
+    });
+  } else {
+    sources.push({
+      id: "db",
+      label: "База Horeca.tech",
+      status: "NOT_FOUND",
+      detail: "Новый сотрудник на платформе",
+    });
+  }
+
+  // Источник 4: Открытые реестры СБ (SpectrumData / CheckPerson / регион ИНН)
+  const innCityHint = innValid ? deriveCityFromInn(inn) : null;
+  const hasExtKey = Boolean(process.env.VERIFICATION_API_KEY?.trim());
+  sources.push({
+    id: "registries",
+    label: "Реестры СБ",
+    status: hasExtKey ? "OK" : innValid ? "OK" : "WARN",
+    detail: hasExtKey
+      ? "Проверка ФССП, МВД и патентов подключена"
+      : innCityHint
+        ? `Контрольная сумма ИНН валидна · регион выдачи: ${innCityHint}`
+        : "Готов к проверке СБ отеля после сохранения карточки",
+  });
+
+  const p = dbWorker?.workerProfile;
+  const includeSensitive = params.includeSensitive !== false;
+
+  const npdStatus: "ACTIVE" | "INACTIVE" | "UNKNOWN" =
+    fnsRes?.status && fnsRes.status !== "UNKNOWN"
+      ? fnsRes.status
+      : jumpRes.npdStatus !== "UNKNOWN"
+        ? jumpRes.npdStatus
+        : p?.npdStatus === "ACTIVE" || p?.npdStatus === "INACTIVE"
+          ? p.npdStatus
+          : "UNKNOWN";
+
+  const fields: WorkerLookupFields = {
+    name: jumpRes.fullName ?? dbWorker?.name ?? null,
+    phone: jumpRes.phone ?? dbWorker?.phone ?? (tail10.length === 10 ? `+7${tail10}` : null),
+    birthDate: jumpRes.birthDate ?? p?.birthDate ?? null,
+    inn: jumpRes.inn ?? p?.inn ?? (innValid ? inn : null),
+    passportSeries: includeSensitive ? jumpRes.passportSeries ?? p?.passportSeries ?? null : null,
+    passportNumber: includeSensitive ? jumpRes.passportNumber ?? p?.passportNumber ?? null : null,
+    medBookNumber: p?.medBookNumber ?? null,
+    hasMedBook: p ? Boolean(p.hasMedBook || p.medBookNumber) : null,
+    city: jumpRes.city ?? p?.city ?? innCityHint ?? null,
+    homeAddress: jumpRes.homeAddress ?? p?.homeAddress ?? null,
+    homeLat: p?.homeLat ?? null,
+    homeLng: p?.homeLng ?? null,
+    metro: p?.metro ?? null,
+    npdStatus,
+    jumpContractorId: jumpRes.contractorId ?? p?.jumpContractorId ?? null,
+    positionId: p?.skills?.[0]?.positionId ?? null,
+  };
+
+  const found = Boolean(
+    jumpRes.found || dbWorker || fnsRes?.status === "ACTIVE" || fnsRes?.status === "INACTIVE",
+  );
+
+  return {
+    found,
+    innValid,
+    fields,
+    sources,
+    existingWorker,
+  };
+}

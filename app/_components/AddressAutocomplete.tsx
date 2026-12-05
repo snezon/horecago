@@ -1,0 +1,204 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { MapPin, Check, Loader2 } from "lucide-react";
+
+interface SuggestionItem {
+  value: string;
+  city: string | null;
+  metro: string | null;
+  lat: number | null;
+  lng: number | null;
+}
+
+interface Props {
+  name?: string;
+  latName?: string;
+  lngName?: string;
+  city?: string;
+  value?: string;
+  defaultValue?: string;
+  lat?: number | null;
+  lng?: number | null;
+  defaultLat?: number | null;
+  defaultLng?: number | null;
+  placeholder?: string;
+  inputClassName?: string;
+  required?: boolean;
+  onSelectAddress?: (item: {
+    address: string;
+    city: string | null;
+    metro: string | null;
+    lat: number | null;
+    lng: number | null;
+  }) => void;
+}
+
+export function AddressAutocomplete({
+  name = "homeAddress",
+  latName = "homeLat",
+  lngName = "homeLng",
+  city,
+  value,
+  defaultValue = "",
+  lat,
+  lng,
+  defaultLat = null,
+  defaultLng = null,
+  placeholder = "Улица, дом или район проживания (например: пр-кт Мира, д. 112)",
+  inputClassName = "input !text-sm",
+  required = false,
+  onSelectAddress,
+}: Props) {
+  const isControlled = value !== undefined;
+  const [innerText, setInnerText] = useState(defaultValue);
+  const [innerLat, setInnerLat] = useState<number | null>(defaultLat);
+  const [innerLng, setInnerLng] = useState<number | null>(defaultLng);
+
+  const text = isControlled ? value : innerText;
+  const resolvedLat = lat !== undefined ? lat : innerLat;
+  const resolvedLng = lng !== undefined ? lng : innerLng;
+
+  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const skipNextFetchRef = useRef(false);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  useEffect(() => {
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
+      return;
+    }
+    const q = text.trim();
+    if (q.length < 3 || !open) {
+      return;
+    }
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const sp = new URLSearchParams({ q });
+        if (city?.trim()) sp.set("city", city.trim());
+        const res = await fetch(`/api/suggest/address?${sp.toString()}`, {
+          signal: ctrl.signal,
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { addresses?: SuggestionItem[] };
+          setSuggestions(data.addresses ?? []);
+        }
+      } catch {
+        // ignore abort/network
+      } finally {
+        setLoading(false);
+      }
+    }, 260);
+
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [text, city, open]);
+
+  const handleChange = (nextVal: string) => {
+    if (!isControlled) {
+      setInnerText(nextVal);
+      setInnerLat(null);
+      setInnerLng(null);
+    }
+    onSelectAddress?.({
+      address: nextVal,
+      city: null,
+      metro: null,
+      lat: null,
+      lng: null,
+    });
+    setOpen(true);
+  };
+
+  const handlePick = (item: SuggestionItem) => {
+    skipNextFetchRef.current = true;
+    if (!isControlled) {
+      setInnerText(item.value);
+      setInnerLat(item.lat);
+      setInnerLng(item.lng);
+    }
+    onSelectAddress?.({
+      address: item.value,
+      city: item.city,
+      metro: item.metro,
+      lat: item.lat,
+      lng: item.lng,
+    });
+    setOpen(false);
+  };
+
+  const hasCoords = resolvedLat !== null && resolvedLng !== null;
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <div className="relative">
+        <MapPin className="w-3.5 h-3.5 text-black/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          name={name}
+          value={text}
+          onChange={(e) => handleChange(e.target.value)}
+          onFocus={() => {
+            if (text.trim().length >= 2) setOpen(true);
+          }}
+          placeholder={placeholder}
+          required={required}
+          autoComplete="off"
+          className={`${inputClassName} !pl-8 !pr-8`}
+        />
+        <span className="absolute right-3 top-1/2 -translate-y-1/2">
+          {loading ? (
+            <Loader2 className="w-3.5 h-3.5 text-[#5250F7] animate-spin" />
+          ) : hasCoords ? (
+            <span title="Координаты определены для подбора ближайших смен">
+              <Check className="w-3.5 h-3.5 text-[#4D7C0F]" />
+            </span>
+          ) : null}
+        </span>
+      </div>
+
+      <input type="hidden" name={latName} value={resolvedLat ?? ""} />
+      <input type="hidden" name={lngName} value={resolvedLng ?? ""} />
+
+      {open && suggestions.length > 0 && (
+        <ul className="absolute z-40 left-0 right-0 mt-1.5 rounded-2xl bg-white border border-black/[0.08] shadow-[0_12px_32px_rgba(0,0,0,0.12)] py-1 max-h-56 overflow-y-auto">
+          {suggestions.map((item, idx) => (
+            <li key={`${item.value}-${idx}`}>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handlePick(item);
+                }}
+                className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#F4F4F5] transition-colors flex items-start justify-between gap-2"
+              >
+                <span className="text-[#111111] leading-snug">{item.value}</span>
+                {item.metro && (
+                  <span className="text-[10px] text-[#5250F7] shrink-0 font-medium">
+                    м. {item.metro}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

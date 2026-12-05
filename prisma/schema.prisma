@@ -58,6 +58,8 @@ model Org {
   // городов во всём продукте идёт только по ключу.
   city      String?
   cityKey   String?
+  lat       Float?
+  lng       Float?
   verified  Boolean  @default(false)
   createdAt DateTime @default(now())
 
@@ -212,6 +214,9 @@ model WorkerProfile {
   about            String?
   city             String?  // город работы
   cityKey          String?  // город в нижнем регистре — по нему ищут, SQLite не сравнивает кириллицу без учёта регистра
+  homeAddress      String?  // адрес места жительства (для подбора ближайших смен и кандидатов)
+  homeLat          Float?   // широта адреса проживания
+  homeLng          Float?   // долгота адреса проживания
   metro            String?  // станции метро, удобные для работы — со слов работника
   minPayment       Int?     // мин. ставка ₽ за смену (для лентыHR)
   isLookingForWork Boolean  @default(true) // показывать ли в /workers
@@ -297,6 +302,8 @@ model Shift {
   shiftStart  DateTime
   shiftEnd    DateTime
   address     String
+  lat         Float?   // широта объекта смены
+  lng         Float?   // долгота объекта смены
   headcount   Int      @default(1)
   hiredCount  Int      @default(0)
 

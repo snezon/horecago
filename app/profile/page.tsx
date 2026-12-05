@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { toDateInput } from "@/lib/datetime";
 import { LocationFields } from "@/app/_components/LocationFields";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { FileText, Trash2, Upload, ExternalLink, Lock } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
@@ -161,6 +162,29 @@ export default async function ProfilePage({
             defaultMetro={user.workerProfile?.metro ?? ""}
             metroCities={METRO_CITIES}
           />
+          <div>
+            <label className="label">Адрес места жительства</label>
+            <AddressAutocomplete
+              defaultValue={user.workerProfile?.homeAddress ?? ""}
+              defaultLat={user.workerProfile?.homeLat ?? null}
+              defaultLng={user.workerProfile?.homeLng ?? null}
+              city={user.workerProfile?.city ?? undefined}
+            />
+            <p className="text-xs text-ink-500 mt-1">
+              Нужен для умного подбора смен рядом с домом — отели и агентства видят расстояние до объекта.
+            </p>
+          </div>
+          <div>
+            <label className="label">ИНН (самозанятый / Jump.Finance)</label>
+            <input
+              name="inn"
+              inputMode="numeric"
+              maxLength={12}
+              className="input"
+              defaultValue={user.workerProfile?.inn ?? ""}
+              placeholder="12 цифр (для автопроверки НПД и выплат)"
+            />
+          </div>
           <div>
             <label className="label">О себе</label>
             <textarea name="about" className="input min-h-[90px]" defaultValue={user.workerProfile?.about ?? ""} placeholder="Опыт, языки, что важно..." />
