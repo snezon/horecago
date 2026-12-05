@@ -31,6 +31,8 @@ export function CheckinBoardClient({
   arrivalItems,
   closeItems,
   doneItems,
+  departments,
+  myDepartment,
   confirmedHours,
   confirmedBudgetLabel,
 }: {
@@ -38,15 +40,28 @@ export function CheckinBoardClient({
   arrivalItems: CheckinItemProps[];
   closeItems: CheckinItemProps[];
   doneItems: CheckinItemProps[];
+  departments: string[];
+  myDepartment?: string | null;
   confirmedHours: number;
   confirmedBudgetLabel: string;
 }) {
   const router = useRouter();
-  const totalCount = arrivalItems.length + closeItems.length + doneItems.length;
-  const donePct = totalCount > 0 ? Math.round((doneItems.length / totalCount) * 100) : 0;
+  const initialDept =
+    myDepartment && departments.includes(myDepartment) ? myDepartment : "ALL";
+  const [deptFilter, setDeptFilter] = useState<string>(initialDept);
+
+  const byDept = (list: CheckinItemProps[]) =>
+    deptFilter === "ALL" ? list : list.filter((i) => i.departmentName === deptFilter);
+
+  const filteredArrival = byDept(arrivalItems);
+  const filteredClose = byDept(closeItems);
+  const filteredDone = byDept(doneItems);
+
+  const totalCount = filteredArrival.length + filteredClose.length + filteredDone.length;
+  const donePct = totalCount > 0 ? Math.round((filteredDone.length / totalCount) * 100) : 0;
 
   const currentItems =
-    step === "arrival" ? arrivalItems : step === "close" ? closeItems : doneItems;
+    step === "arrival" ? filteredArrival : step === "close" ? filteredClose : filteredDone;
 
   const headingByStep: Record<string, { title: string; subtitle: string }> = {
     arrival: {
@@ -86,14 +101,14 @@ export function CheckinBoardClient({
         <div className="flex items-end justify-between gap-4 flex-wrap border-b border-black/[0.08]">
           <div className="flex items-center gap-6 overflow-x-auto">
             {[
-              { id: "arrival", label: "Приход", count: arrivalItems.length },
+              { id: "arrival", label: "Приход", count: filteredArrival.length },
               {
                 id: "close",
                 label: "Закрыть смену",
-                count: closeItems.length,
-                alert: closeItems.some((i) => Boolean(i.anomalyLabel)),
+                count: filteredClose.length,
+                alert: filteredClose.some((i) => Boolean(i.anomalyLabel)),
               },
-              { id: "done", label: "Готово", count: doneItems.length },
+              { id: "done", label: "Готово", count: filteredDone.length },
             ].map((t) => {
               const active = step === t.id;
               return (
@@ -127,13 +142,30 @@ export function CheckinBoardClient({
             })}
           </div>
 
-          <div className="flex items-center gap-2.5 pb-3 text-xs text-black/50">
-            <span className="font-light">Закрыто {donePct}%</span>
-            <div className="w-20 h-1.5 rounded-full bg-black/[0.07] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-[#A3D133] transition-all duration-500"
-                style={{ width: `${donePct}%` }}
-              />
+          <div className="flex items-center gap-4 pb-3 text-xs text-black/50 flex-wrap">
+            {departments.length > 1 && (
+              <select
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+                aria-label="Фильтр по службе"
+                className="bg-transparent border-0 py-0.5 pr-4 pl-0 text-xs text-[#111111] font-medium focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">Все службы ({arrivalItems.length + closeItems.length + doneItems.length})</option>
+                {departments.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="flex items-center gap-2.5">
+              <span className="font-light">Закрыто {donePct}%</span>
+              <div className="w-20 h-1.5 rounded-full bg-black/[0.07] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#A3D133] transition-all duration-500"
+                  style={{ width: `${donePct}%` }}
+                />
+              </div>
             </div>
           </div>
         </div>

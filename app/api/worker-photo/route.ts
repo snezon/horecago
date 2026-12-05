@@ -9,6 +9,16 @@ import { appUrl } from "@/lib/app-url";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 
+function failUpload(req: NextRequest, error: string, status: number) {
+  if (req.headers.get("accept")?.includes("text/html")) {
+    return NextResponse.redirect(
+      appUrl(`/profile?photoError=${encodeURIComponent(error)}`),
+      303,
+    );
+  }
+  return NextResponse.json({ error }, { status });
+}
+
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user || user.role !== "WORKER") {
@@ -17,14 +27,16 @@ export async function POST(req: NextRequest) {
 
   const form = await req.formData();
   const file = form.get("file") as File | null;
-  if (!file) return NextResponse.json({ error: "No file" }, { status: 400 });
+  if (!file || file.size === 0) {
+    return failUpload(req, "Выберите файл фотографии", 400);
+  }
 
   if (!isAllowedPhoto(file.name)) {
-    return NextResponse.json({ error: "Нужна фотография" }, { status: 400 });
+    return failUpload(req, "Нужна фотография (JPG, PNG, WEBP или HEIC)", 400);
   }
   // Снимок с телефона легко весит десятки мегабайт — принимать их незачем.
   if (file.size > MAX_BYTES) {
-    return NextResponse.json({ error: "Файл больше 8 МБ" }, { status: 400 });
+    return failUpload(req, "Файл больше 8 МБ — выберите фото меньшего размера", 400);
   }
 
   const ext = path.extname(file.name) || "";

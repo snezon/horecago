@@ -129,7 +129,7 @@ export default async function HRShiftPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { error?: string };
+  searchParams: { error?: string; file?: string; fileError?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -243,7 +243,7 @@ export default async function HRShiftPage({
   const reviewSubject = showedUp[0]?.worker.name ?? "работника";
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
       <Link href="/hr" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
         <ArrowLeft className="w-4 h-4" /> К дашборду
       </Link>
@@ -251,6 +251,16 @@ export default async function HRShiftPage({
       {searchParams.error === "no_seats" && (
         <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
           Мест не осталось: кого-то уже наняли на последнее место раньше вас.
+        </div>
+      )}
+      {searchParams.file === "ok" && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
+          Файл прикреплён к смене.
+        </div>
+      )}
+      {searchParams.fileError && (
+        <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+          {searchParams.fileError}
         </div>
       )}
 

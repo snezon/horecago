@@ -13,11 +13,22 @@ const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic"]);
 const ALLOWED_DOC_KINDS = new Set(["PASSPORT", "MED_BOOK", "OTHER"]);
 
+function failDoc(req: NextRequest, basePath: string, error: string, status: number) {
+  if (req.headers.get("accept")?.includes("text/html")) {
+    return NextResponse.redirect(
+      appUrl(`${basePath}?docError=${encodeURIComponent(error)}`),
+      303,
+    );
+  }
+  return NextResponse.json({ error }, { status });
+}
+
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user || (user.role !== "WORKER" && user.role !== "AGENCY")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const basePath = user.role === "AGENCY" ? "/agency/workers" : "/profile";
 
   const form = await req.formData();
   const workerIdRaw = form.get("workerId");
@@ -28,19 +39,18 @@ export async function POST(req: NextRequest) {
   // WorkerProfile, оно всегда указывает workerId явно.
   if (workerId === user.id) {
     if (user.role !== "WORKER") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return failDoc(req, basePath, "Недостаточно прав для загрузки документа", 401);
     }
   } else if (!(await canUploadFor(user.id, workerId))) {
-    return NextResponse.json(
-      { error: "Вы не можете загружать документы за этого работника" },
-      { status: 403 }
-    );
+    return failDoc(req, basePath, "Вы не можете загружать документы за этого работника", 403);
   }
 
   if (!(await hasConsent(workerId))) {
-    return NextResponse.json(
-      { error: "Загрузка документов доступна только после согласия работника на обработку персональных данных" },
-      { status: 403 }
+    return failDoc(
+      req,
+      basePath,
+      "Загрузка документов доступна только после согласия работника на обработку персональных данных",
+      403,
     );
   }
 
@@ -52,10 +62,7 @@ export async function POST(req: NextRequest) {
   // Проверка обязательности — не только атрибут в разметке: обработчик
   // вызывается напрямую, разметка его не защищает.
   if (kind === "MED_BOOK" && !expiresAtStr) {
-    return NextResponse.json(
-      { error: "Укажите срок действия медкнижки" },
-      { status: 400 }
-    );
+    return failDoc(req, basePath, "Укажите срок действия медкнижки", 400);
   }
 
   let expiresAt: Date | null = null;
@@ -66,22 +73,19 @@ export async function POST(req: NextRequest) {
     // часового пояса сервера. См. lib/datetime.ts.
     expiresAt = parseLocalDateInput(expiresAtStr);
     if (!expiresAt) {
-      return NextResponse.json({ error: "Некорректная дата окончания срока" }, { status: 400 });
+      return failDoc(req, basePath, "Некорректная дата окончания срока", 400);
     }
   }
 
   const file = form.get("file") as File | null;
-  if (!file) return NextResponse.json({ error: "No file" }, { status: 400 });
+  if (!file) return failDoc(req, basePath, "Выберите файл документа", 400);
   if (file.size === 0 || file.size > MAX_DOC_BYTES) {
-    return NextResponse.json({ error: "Размер файла не должен превышать 10 МБ" }, { status: 400 });
+    return failDoc(req, basePath, "Размер файла не должен превышать 10 МБ", 400);
   }
 
   const ext = path.extname(file.name).toLowerCase();
   if (!ALLOWED_DOC_EXTS.has(ext)) {
-    return NextResponse.json(
-      { error: "Допустимы только PDF, JPG, PNG, WEBP или HEIC" },
-      { status: 400 },
-    );
+    return failDoc(req, basePath, "Допустимы только PDF, JPG, PNG, WEBP или HEIC", 400);
   }
   const safeName = `${randomBytes(12).toString("hex")}${ext}`;
   const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
@@ -100,6 +104,6 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  const redirectTo = user.role === "AGENCY" ? "/agency" : "/profile";
+  const redirectTo = user.role === "AGENCY" ? "/agency/workers?ok=updated" : "/profile?doc=ok";
   return NextResponse.redirect(appUrl(redirectTo), 303);
 }

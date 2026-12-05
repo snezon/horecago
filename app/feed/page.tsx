@@ -1,4 +1,7 @@
+import Link from "next/link";
+import { MapPin } from "lucide-react";
 import { prisma } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/domain/seats";
 import { groupShiftsByDay, dayKey } from "@/lib/domain/feed-days";
 import {
@@ -6,6 +9,7 @@ import {
   availableDays,
   shiftWhere,
 } from "@/lib/domain/date-filter";
+import { formatDistanceKm, haversineDistanceKm } from "@/lib/domain/geo";
 import { ShiftCard } from "@/app/_components/ShiftCard";
 import { ShiftFilters } from "@/app/_components/ShiftFilters";
 import { relativeDate, parseLocalDateInput } from "@/lib/datetime";
@@ -23,15 +27,23 @@ export default async function FeedPage({
     from?: string;
     to?: string;
     dates?: string;
+    sort?: string;
   };
 }) {
-  const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
+  const [user, positions] = await Promise.all([
+    getCurrentUser(),
+    prisma.position.findMany({ orderBy: { id: "asc" } }),
+  ]);
 
   const positionId = searchParams.position ? Number(searchParams.position) : null;
   const city = (searchParams.city ?? "").trim();
   const payFrom = searchParams.from ? Number(searchParams.from) : null;
   const payTo = searchParams.to ? Number(searchParams.to) : null;
   const dates = parseSelectedDates(searchParams.dates);
+  const workerHomeLat = user?.workerProfile?.homeLat ?? null;
+  const workerHomeLng = user?.workerProfile?.homeLng ?? null;
+  const hasHomeGeo = workerHomeLat !== null && workerHomeLng !== null;
+  const sortMode = searchParams.sort === "near" && hasHomeGeo ? "near" : "date";
 
   const now = new Date();
 
@@ -45,25 +57,55 @@ export default async function FeedPage({
   });
   const days = availableDays(forDays, now);
 
-  const shifts = await prisma.shift.findMany({
+  const rawShifts = await prisma.shift.findMany({
     where: shiftWhere({ city, positionId, payFrom, payTo, dates }, now),
     orderBy: { shiftStart: "asc" },
-    include: { position: true, hr: { include: { hrProfile: true } } },
+    include: {
+      position: true,
+      org: { select: { name: true, lat: true, lng: true } },
+      hr: { include: { hrProfile: true } },
+    },
     take: SHIFTS_LIMIT,
   });
+
+  const shifts = rawShifts.map((s) => {
+    const sLat = s.lat ?? s.org?.lat ?? null;
+    const sLng = s.lng ?? s.org?.lng ?? null;
+    let distanceKm: number | null = null;
+    let distanceLabel: string | null = null;
+    if (hasHomeGeo && sLat !== null && sLng !== null) {
+      distanceKm = haversineDistanceKm(workerHomeLat!, workerHomeLng!, sLat, sLng);
+      distanceLabel = formatDistanceKm(distanceKm);
+    }
+    return { ...s, distanceKm, distanceLabel };
+  });
+
+  const nearestShifts =
+    sortMode === "near"
+      ? [...shifts].sort((a, b) => {
+          if (a.distanceKm !== null && b.distanceKm !== null) {
+            return a.distanceKm - b.distanceKm;
+          }
+          if (a.distanceKm !== null) return -1;
+          if (b.distanceKm !== null) return 1;
+          return a.shiftStart.getTime() - b.shiftStart.getTime();
+        })
+      : [];
 
   // Выбранные дни показываем целиком, даже дальние. Без выбора — ближайшая
   // неделя: дальше человек уходит через полосу дат.
   const groups =
-    dates.length > 0
-      ? dates
-          .map((key) => {
-            const list = shifts.filter((s) => dayKey(s.shiftStart) === key);
-            const date = parseLocalDateInput(key);
-            return { key, label: date ? relativeDate(date) : key, shifts: list };
-          })
-          .filter((g) => g.shifts.length > 0)
-      : groupShiftsByDay(shifts, now);
+    sortMode === "near"
+      ? []
+      : dates.length > 0
+        ? dates
+            .map((key) => {
+              const list = shifts.filter((s) => dayKey(s.shiftStart) === key);
+              const date = parseLocalDateInput(key);
+              return { key, label: date ? relativeDate(date) : key, shifts: list };
+            })
+            .filter((g) => g.shifts.length > 0)
+        : groupShiftsByDay(shifts, now);
 
   function href(next: Partial<Record<string, string>>) {
     const params = new URLSearchParams();
@@ -73,6 +115,7 @@ export default async function FeedPage({
       from: searchParams.from ?? "",
       to: searchParams.to ?? "",
       dates: dates.join(","),
+      sort: sortMode === "near" ? "near" : "",
       ...next,
     };
     for (const [key, value] of Object.entries(merged)) {
@@ -84,11 +127,47 @@ export default async function FeedPage({
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold text-ink-900 mb-1">Открытые смены</h1>
-        <p className="text-ink-500">
-          {shifts.length} {plural(shifts.length, "смена", "смены", "смен")} по вашему фильтру
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-ink-900 mb-1">Открытые смены</h1>
+          <p className="text-ink-500">
+            {shifts.length} {plural(shifts.length, "смена", "смены", "смен")} по вашему фильтру
+          </p>
+        </div>
+
+        {hasHomeGeo ? (
+          <div className="inline-flex items-center gap-4 border-b border-black/[0.08] self-start sm:self-auto">
+            <Link
+              href={href({ sort: "" })}
+              className={`pb-2 text-sm -mb-px border-b-2 transition-colors ${
+                sortMode === "date"
+                  ? "border-[#111111] text-[#111111] font-medium"
+                  : "border-transparent text-black/45 hover:text-[#111111]"
+              }`}
+            >
+              По дате
+            </Link>
+            <Link
+              href={href({ sort: "near" })}
+              className={`inline-flex items-center gap-1.5 pb-2 text-sm -mb-px border-b-2 transition-colors ${
+                sortMode === "near"
+                  ? "border-[#111111] text-[#111111] font-medium"
+                  : "border-transparent text-black/45 hover:text-[#111111]"
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#5250F7]" />
+              Ближайшие ко мне
+            </Link>
+          </div>
+        ) : user?.role === "WORKER" ? (
+          <Link
+            href="/profile"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4F46E5] hover:underline self-start sm:self-auto"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            Укажите адрес дома в профиле, чтобы видеть ближайшие смены
+          </Link>
+        ) : null}
       </div>
 
       <ShiftFilters
@@ -106,7 +185,21 @@ export default async function FeedPage({
         resetHref="/feed"
       />
 
-      {groups.length === 0 ? (
+      {sortMode === "near" ? (
+        nearestShifts.length === 0 ? (
+          <div className="card text-center text-ink-500 py-12">
+            Под этот фильтр смен нет — попробуйте убрать часть условий
+          </div>
+        ) : (
+          <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+            {nearestShifts.map((s) => (
+              <li key={s.id}>
+                <ShiftCard shift={s} now={now} />
+              </li>
+            ))}
+          </ul>
+        )
+      ) : groups.length === 0 ? (
         <div className="card text-center text-ink-500 py-12">
           Под этот фильтр смен нет — попробуйте убрать часть условий
         </div>

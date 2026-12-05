@@ -138,6 +138,12 @@ export default async function CheckinBoardPage({
   });
   const arrivalItems = arrivalWithTs.map((x) => x.item);
 
+  const departments = Array.from(
+    new Set(
+      [...arrivalItems, ...closeItems, ...doneItems].map((i) => i.departmentName),
+    ),
+  ).sort((a, b) => a.localeCompare(b, "ru"));
+
   const defaultStep =
     arrivalItems.length > 0 ? "arrival" : closeItems.length > 0 ? "close" : "done";
   const step = searchParams.step || defaultStep;
@@ -148,6 +154,8 @@ export default async function CheckinBoardPage({
       arrivalItems={arrivalItems}
       closeItems={closeItems}
       doneItems={doneItems}
+      departments={departments}
+      myDepartment={ctx.membership.department ?? null}
       confirmedHours={Math.round(confirmedHours * 10) / 10}
       confirmedBudgetLabel={formatRub(Math.round(confirmedBudget))}
     />

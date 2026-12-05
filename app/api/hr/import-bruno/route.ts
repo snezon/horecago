@@ -70,7 +70,7 @@ export async function POST(req: Request) {
     where: {
       status: "HIRED",
       shift: {
-        OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
+        orgId: ctx.org.id,
         shiftStart: { gte: minDate, lte: maxDate },
       },
     },
@@ -100,6 +100,7 @@ export async function POST(req: Request) {
           outcomeAt: new Date(),
           supervisorConfirmedAt: new Date(),
           supervisorNote: `Импорт Bruno (${row.startTime}–${row.endTime}, ${row.startLocation})`,
+          ...(match.payoutChannel === "JUMP_DIRECT" ? { payoutStatus: "READY" } : {}),
         },
       });
       applied = true;

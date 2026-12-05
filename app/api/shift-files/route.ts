@@ -10,6 +10,16 @@ import { appUrl } from "@/lib/app-url";
 
 const MAX_SHIFT_FILE_BYTES = 10 * 1024 * 1024;
 
+function failShiftFile(req: NextRequest, shiftId: string, error: string, status: number) {
+  if (req.headers.get("accept")?.includes("text/html")) {
+    return NextResponse.redirect(
+      appUrl(`/hr/shifts/${shiftId}?fileError=${encodeURIComponent(error)}`),
+      303,
+    );
+  }
+  return NextResponse.json({ error }, { status });
+}
+
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user || user.role !== "HR") {
@@ -36,16 +46,13 @@ export async function POST(req: NextRequest) {
   }
 
   const file = form.get("file") as File | null;
-  if (!file) return NextResponse.json({ error: "No file" }, { status: 400 });
+  if (!file) return failShiftFile(req, shift.id, "Выберите файл для загрузки", 400);
   if (file.size === 0 || file.size > MAX_SHIFT_FILE_BYTES) {
-    return NextResponse.json({ error: "Размер файла не должен превышать 10 МБ" }, { status: 400 });
+    return failShiftFile(req, shift.id, "Размер файла не должен превышать 10 МБ", 400);
   }
 
   if (!isAllowedShiftFile(file.name)) {
-    return NextResponse.json(
-      { error: "Такой тип файла загрузить нельзя" },
-      { status: 400 },
-    );
+    return failShiftFile(req, shift.id, "Такой тип файла загрузить нельзя", 400);
   }
 
   // Имя на диске случайное: исходное имя пользователя в путь не пускаем.
@@ -65,5 +72,5 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  return NextResponse.redirect(appUrl(`/hr/shifts/${shift.id}`), 303);
+  return NextResponse.redirect(appUrl(`/hr/shifts/${shift.id}?file=ok`), 303);
 }

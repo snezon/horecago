@@ -22,6 +22,9 @@ export default async function ProfilePage({
   searchParams: {
     password?: string;
     photo?: string;
+    photoError?: string;
+    doc?: string;
+    docError?: string;
     need?: string;
     welcome?: string;
     saved?: string;
@@ -143,6 +146,9 @@ export default async function ProfilePage({
         )}
         {searchParams.photo === "ok" && (
           <p className="text-sm text-emerald-600 mb-3">Фото сохранено</p>
+        )}
+        {searchParams.photoError && (
+          <p className="text-sm text-red-600 mb-3">{searchParams.photoError}</p>
         )}
         <div className="flex items-center gap-4 flex-wrap">
           <WorkerPhoto url={user.workerProfile?.photoUrl} name={user.name} size="lg" />
@@ -297,6 +303,17 @@ export default async function ProfilePage({
         <p className="text-sm text-ink-600 mb-5">
           Паспорт и медкнижка. Работодатель увидит их сразу в отклике.
         </p>
+
+        {searchParams.doc === "ok" && (
+          <div className="mb-4 rounded-xl bg-[#ECFCCB] px-3.5 py-2.5 text-sm text-[#3F6212]">
+            Документ загружен.
+          </div>
+        )}
+        {searchParams.docError && (
+          <div className="mb-4 rounded-xl bg-[#FFF1F2] px-3.5 py-2.5 text-sm text-[#9F1239]">
+            {searchParams.docError}
+          </div>
+        )}
 
         {consented ? (
           <form action="/api/documents" method="post" encType="multipart/form-data" className="flex flex-wrap gap-3 items-end mb-6 p-4 rounded-xl bg-ink-50 border border-ink-200/70">

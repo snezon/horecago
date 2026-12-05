@@ -17,7 +17,9 @@ export interface ShiftCardData {
   shiftEnd: Date;
   workHoursPerDay: number | null;
   position: { name: string };
+  org?: { name: string } | null;
   hr: { hrProfile: { hotelName: string } | null };
+  distanceLabel?: string | null;
 }
 
 /**
@@ -54,11 +56,18 @@ export function ShiftCard({ shift, now }: { shift: ShiftCardData; now: Date }) {
         </div>
         <div className="flex items-center gap-2 text-ink-700 pt-1">
           <Building2 className="w-4 h-4 text-ink-400 shrink-0" />
-          <span className="truncate">{shift.hr.hrProfile?.hotelName}</span>
+          <span className="truncate">{shift.org?.name || shift.hr.hrProfile?.hotelName}</span>
         </div>
-        <div className="flex items-center gap-2 text-ink-500">
-          <MapPin className="w-4 h-4 text-ink-400 shrink-0" />
-          <span className="truncate">{shift.address}</span>
+        <div className="flex items-center justify-between gap-2 text-ink-500">
+          <span className="flex items-center gap-2 min-w-0">
+            <MapPin className="w-4 h-4 text-ink-400 shrink-0" />
+            <span className="truncate">{shift.address}</span>
+          </span>
+          {shift.distanceLabel && (
+            <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA] text-[11px] font-medium">
+              {shift.distanceLabel}
+            </span>
+          )}
         </div>
       </div>
     </Link>
