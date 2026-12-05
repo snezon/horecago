@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { MetroPicker } from "./MetroPicker";
 import { METRO_CITIES } from "@/lib/domain/metro";
-import { AUTO_HIRE_WINDOWS } from "@/lib/domain/auto-hire";
+
+const AUTO_HIRE_WINDOWS = [60, 180, 720] as const;
 
 const WINDOW_LABELS: Record<number, string> = {
   60: "через 1 час после публикации",
