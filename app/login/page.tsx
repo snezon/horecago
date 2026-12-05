@@ -1,93 +1,116 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Mail, ArrowLeft, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Mail, ArrowLeft, CheckCircle2, AlertTriangle, KeyRound, Lock } from "lucide-react";
 import Link from "next/link";
 
 const ROLES = ["WORKER", "AGENCY", "CLIENT"] as const;
 type Role = (typeof ROLES)[number];
 
 const ROLE_LABELS: Record<Role, string> = {
-  WORKER: "Ищу работу",
-  AGENCY: "Кадровое агентство",
-  CLIENT: "Отель или ресторан",
+  WORKER: "Исполнитель",
+  AGENCY: "HR-агентство",
+  CLIENT: "Отель / ресторан",
 };
 
-const ROLE_TITLES: Record<Role, string> = {
-  WORKER: "Вход для соискателя",
-  AGENCY: "Вход для кадрового агентства",
-  CLIENT: "Вход для работодателя",
-};
-
-function normalizeInitialRole(raw: string | null): Role | null {
+function normalizeInitialRole(raw: string | null): Role {
   if (raw === "HR") return "CLIENT";
-  return (ROLES as readonly string[]).includes(raw ?? "") ? (raw as Role) : null;
+  if (raw && (ROLES as readonly string[]).includes(raw)) return raw as Role;
+  return "CLIENT";
+}
+
+function safeNextPath(raw: string | null): string | null {
+  if (!raw) return null;
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  return raw;
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
   expired: "Ссылка устарела. Введите почту ещё раз, мы пришлём новую.",
   used: "Ссылка уже использована. Введите почту ещё раз.",
-  mail: "Не удалось отправить письмо. Попробуйте ещё раз через минуту.",
+  mail: "Не удалось отправить письмо. Попробуйте войти по паролю.",
   credentials: "Неверная почта или пароль.",
-  locked:
-    "Слишком много попыток. Попробуйте через 15 минут или войдите по ссылке из письма — оставьте поле пароля пустым.",
-  role: "Выберите, кто вы — соискатель, агентство или работодатель.",
+  locked: "Слишком много попыток. Попробуйте через 15 минут или войдите по ссылке на почту.",
+  role: "Выберите вашу роль.",
 };
 
-function errorMessage(code: string | null): string | null {
-  if (!code) return null;
-  return ERROR_MESSAGES[code] ?? null;
-}
+type Mode = "password" | "magic" | "code";
 
-export default function LoginPage() {
+function LoginForm() {
   const params = useSearchParams();
-  const [role, setRole] = useState<Role | null>(normalizeInitialRole(params.get("role")));
+  const nextPath = safeNextPath(params.get("next"));
+  const initialMode: Mode = params.get("code") ? "code" : "password";
+
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [role, setRole] = useState<Role>(normalizeInitialRole(params.get("role")));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [joinCode, setJoinCode] = useState((params.get("code") ?? "").toUpperCase());
+  const [joinNote, setJoinNote] = useState("");
   const [sent, setSent] = useState<{ url?: string; deliveryId?: string } | null>(null);
   const [bounce, setBounce] = useState<{ reason: string | null; raw: string | null } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(errorMessage(params.get("error")));
+  const [error, setError] = useState<string | null>(
+    params.get("error") ? ERROR_MESSAGES[params.get("error")!] ?? params.get("error") : null,
+  );
+  const [successNote, setSuccessNote] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    // Роль нужна только новой регистрации по ссылке: у того, кто входит
-    // паролем, она уже есть.
-    if (!password && !role) {
-      setError("Выберите, кто вы");
-      return;
-    }
     setLoading(true);
     setError(null);
+    setSuccessNote(null);
+
+    const payload =
+      mode === "magic"
+        ? { email, role }
+        : {
+            email,
+            password,
+            ...(mode === "code" && joinCode.trim()
+              ? { joinCode: joinCode.trim(), joinNote: joinNote.trim() || undefined }
+              : {}),
+          };
+
     const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, role, password: password || undefined }),
+      body: JSON.stringify(payload),
     });
     setLoading(false);
+
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      setError(errorMessage(j.error) ?? j.error ?? "Ошибка");
+      setError(ERROR_MESSAGES[j.error] ?? j.error ?? "Не удалось войти");
       return;
     }
+
     const j = await res.json();
-    // Вход по паролю уже завёл сессию — письма не будет, ведём внутрь.
+    if (j.redirectTo) {
+      window.location.href = nextPath ?? j.redirectTo;
+      return;
+    }
     if (j.role) {
+      if (j.joinMessage && !nextPath) {
+        setSuccessNote(j.joinMessage);
+        setTimeout(() => {
+          window.location.href =
+            j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency/shifts" : "/feed";
+        }, 1200);
+        return;
+      }
       window.location.href =
-        j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency" : "/feed";
+        nextPath ??
+        (j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency/shifts" : "/feed");
       return;
     }
     setSent({ url: j.url, deliveryId: j.deliveryId });
   }
 
-  // Ответ релея «250» означает приём в очередь, а не доставку: настоящий
-  // отказ приходит отдельным письмом через секунды. Пока человек смотрит на
-  // экран, мы успеваем его поймать и сказать правду вместо «проверьте почту».
   useEffect(() => {
     const id = sent?.deliveryId;
     if (!id || bounce) return;
-
     const started = Date.now();
     const timer = setInterval(async () => {
       if (Date.now() - started > 3 * 60_000) {
@@ -103,67 +126,52 @@ export default function LoginPage() {
           clearInterval(timer);
         }
       } catch {
-        // Молчим: сеть могла мигнуть, следующая попытка через три секунды.
+        // ignore transient network error
       }
-    }, 3000);
-
+    }, 5000);
     return () => clearInterval(timer);
-  }, [sent, bounce]);
-
-  if (bounce) {
-    return (
-      <div className="max-w-md mx-auto">
-        <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 mb-6">
-          <ArrowLeft className="w-4 h-4" /> На главную
-        </Link>
-        <div className="card">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-red-50 text-red-600 mb-4">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <h1 className="text-xl font-semibold mb-2">Письмо не доставлено</h1>
-          <p className="text-sm font-medium text-ink-900 mb-3">{email}</p>
-          <p className="text-sm text-ink-700 mb-3">
-            {bounce.reason ?? "Почтовый сервер получателя отклонил письмо."}
-          </p>
-          {bounce.raw && (
-            <p className="text-xs text-ink-500 mb-4 break-words">
-              Ответ их сервера: {bounce.raw}
-            </p>
-          )}
-          <button
-            onClick={() => {
-              setBounce(null);
-              setSent(null);
-              setEmail("");
-            }}
-            className="btn-primary w-full !py-3"
-          >
-            Ввести другую почту
-          </button>
-        </div>
-      </div>
-    );
-  }
+  }, [sent?.deliveryId, bounce]);
 
   if (sent) {
     return (
-      <div className="max-w-md mx-auto">
-        <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 mb-6">
-          <ArrowLeft className="w-4 h-4" /> На главную
-        </Link>
-        <div className="card text-center">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 mb-4">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-          <h1 className="text-xl font-semibold mb-2">Ссылка отправлена</h1>
-          <p className="text-sm text-ink-600 mb-1">Проверьте почту</p>
-          <p className="text-sm font-medium text-ink-900 mb-6">{email}</p>
-          <p className="text-xs text-ink-500">Ссылка действительна 60 минут.</p>
-          {sent.url && (
-            <div className="mt-5 p-3 rounded-lg bg-accent-50 border border-accent-200/50 text-left">
-              <div className="text-xs font-semibold text-accent-700 mb-1">DEV: магическая ссылка</div>
-              <a href={sent.url} className="text-xs text-ink-700 underline break-all">{sent.url}</a>
-            </div>
+      <div className="max-w-md mx-auto py-8 sm:py-12">
+        <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.05)] p-7 sm:p-8 text-center space-y-4">
+          {bounce ? (
+            <>
+              <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#FFF1F2] text-[#9F1239]">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <h1 className="text-xl font-medium text-[#111111]">Письмо не доставлено</h1>
+              <p className="text-sm font-light text-black/60">{bounce.reason ?? "Проверьте адрес почты."}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSent(null);
+                  setBounce(null);
+                }}
+                className="rounded-full bg-[#111111] text-white px-5 py-2.5 text-sm font-medium"
+              >
+                Попробовать другой адрес
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#ECFCCB] text-[#3F6212]">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <h1 className="text-xl font-medium text-[#111111]">Ссылка для входа отправлена</h1>
+              <p className="text-sm font-light text-black/55">
+                Проверьте почту <span className="font-medium text-[#111111]">{email}</span>
+              </p>
+              {sent.url && (
+                <div className="rounded-2xl bg-[#F4F4F5] p-3 text-left">
+                  <div className="text-[11px] font-medium text-black/45 mb-1">Ссылка (dev-режим)</div>
+                  <a href={sent.url} className="text-xs text-[#5250F7] underline break-all">
+                    {sent.url}
+                  </a>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -171,75 +179,193 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="max-w-md mx-auto">
-      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 mb-6">
-        <ArrowLeft className="w-4 h-4" /> На главную
+    <div className="max-w-md mx-auto py-6 sm:py-12 space-y-5">
+      <Link
+        href="/"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-black/50 hover:text-[#111111] transition-colors"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" /> На главную
       </Link>
-      <div className="card">
-        <h1 className="text-2xl font-semibold mb-2">
-          {role ? ROLE_TITLES[role] : "Вход"}
-        </h1>
-        <p className="text-sm text-ink-600 mb-6">
-          Введите email — пришлём ссылку для входа. Если задали пароль, введите
-          его и войдёте сразу.
-        </p>
+
+      <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.05)] p-7 sm:p-8 space-y-6">
+        <div>
+          <h1 className="text-2xl sm:text-[28px] font-medium tracking-[-0.02em] text-[#111111]">
+            Вход в Horeca<span className="text-[#4F46E5]">.tech</span>
+          </h1>
+          <p className="text-sm font-light text-black/55 mt-1.5">
+            Единый аккаунт для всех ваших отелей, агентств и личных смен.
+          </p>
+        </div>
+
+        {/* Плоские underline-табы без вложенных пилюль */}
+        <div className="flex items-center gap-5 border-b border-black/[0.08] overflow-x-auto">
+          {(
+            [
+              { key: "password", label: "Пароль" },
+              { key: "code", label: "Код организации" },
+              { key: "magic", label: "Ссылка на почту" },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => {
+                setMode(t.key);
+                setError(null);
+              }}
+              className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors whitespace-nowrap ${
+                mode === t.key
+                  ? "border-[#111111] text-[#111111] font-medium"
+                  : "border-transparent text-black/45 hover:text-[#111111]"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         <form onSubmit={submit} className="space-y-4">
-          <div>
-            <label className="label">Кто вы</label>
-            <div className="flex flex-wrap gap-2">
-              {ROLES.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setRole(r)}
-                  className={role === r ? "chip-active" : "chip-default"}
-                >
-                  {ROLE_LABELS[r]}
-                </button>
-              ))}
+          {mode === "code" && (
+            <div className="rounded-2xl bg-[#F4F4F5] p-3.5 space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  Код организации *
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-[#5250F7] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    required
+                    placeholder="COSMOS-4821"
+                    className="w-full rounded-xl bg-white border border-black/[0.08] pl-9 pr-3 py-2 text-sm font-mono uppercase tracking-wider text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1">
+                  Ваша должность / отдел
+                </label>
+                <input
+                  value={joinNote}
+                  onChange={(e) => setJoinNote(e.target.value)}
+                  placeholder="Например: Супервайзер F&B"
+                  className="w-full rounded-xl bg-white border border-black/[0.08] px-3 py-2 text-xs text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
+                />
+              </div>
             </div>
-          </div>
+          )}
+
+          {mode === "magic" && (
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">
+                Для нового аккаунта — кто вы
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {ROLES.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRole(r)}
+                    className={`rounded-xl py-2 px-2 text-xs font-medium border transition-colors ${
+                      role === r
+                        ? "border-[#111111] bg-[#111111] text-white"
+                        : "border-black/[0.08] bg-white text-black/65 hover:border-black/25"
+                    }`}
+                  >
+                    {ROLE_LABELS[r]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div>
-            <label className="label">Email</label>
+            <label className="block text-xs font-medium text-black/65 mb-1.5">Email *</label>
             <div className="relative">
-              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-400" />
+              <Mail className="w-4 h-4 text-black/35 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="email"
-                className="input pl-10"
+                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                required
-                placeholder="you@example.com"
-                autoFocus
+                placeholder="you@hotel.ru"
+                autoComplete="email"
+                className="input !pl-10 !text-sm"
               />
             </div>
           </div>
-          <div>
-            <label className="label">Пароль</label>
-            <input
-              type="password"
-              className="input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Если вы его задали"
-              autoComplete="current-password"
-            />
-            <p className="text-xs text-ink-500 mt-1">
-              Оставьте пустым — пришлём ссылку для входа. Пароль задаётся в профиле.
-            </p>
-          </div>
-          {error && <div className="text-sm text-red-600">{error}</div>}
-          <p className="text-sm text-ink-500">
-            Нет аккаунта?{" "}
-            <Link href="/register" className="text-ink-900 underline">
-              Зарегистрироваться
-            </Link>
-          </p>
-          <button className="btn-primary w-full !py-3" disabled={loading}>
-            {loading ? "Проверяем..." : password ? "Войти" : "Получить ссылку"}
+
+          {mode !== "magic" && (
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">Пароль *</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-black/35 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  autoComplete="current-password"
+                  className="input !pl-10 !text-sm"
+                />
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
+              {error}
+            </div>
+          )}
+          {successNote && (
+            <div className="rounded-2xl bg-[#ECFCCB] px-3.5 py-2.5 text-xs text-[#3F6212]">
+              {successNote}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white py-3 text-sm font-medium transition-colors disabled:opacity-55"
+          >
+            {loading
+              ? "Входим…"
+              : mode === "magic"
+                ? "Отправить ссылку для входа"
+                : mode === "code"
+                  ? "Войти и присоединиться"
+                  : "Войти"}
           </button>
         </form>
+
+        <div className="pt-4 border-t border-black/[0.06] flex items-center justify-between gap-2 text-xs text-black/55">
+          <span>
+            Нет аккаунта?{" "}
+            <Link
+              href={nextPath ? `/register?next=${encodeURIComponent(nextPath)}` : "/register"}
+              className="font-medium text-[#111111] hover:text-[#5250F7] transition-colors"
+            >
+              Регистрация
+            </Link>
+          </span>
+          <Link
+            href="/demo"
+            className="font-medium text-[#5250F7] hover:underline"
+          >
+            Открыть демо →
+          </Link>
+        </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="max-w-md mx-auto py-16 text-center text-sm text-black/40">Загрузка…</div>}>
+      <LoginForm />
+    </Suspense>
   );
 }

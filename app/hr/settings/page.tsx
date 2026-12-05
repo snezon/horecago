@@ -8,6 +8,9 @@ import {
   ROLE_PRESETS,
   parsePermissions,
 } from "@/lib/domain/permissions";
+import { ensureOrgJoinCode } from "@/lib/domain/workspace";
+import { appUrl } from "@/lib/app-url";
+import { OrgAccessPanel } from "./OrgAccessPanel";
 import {
   addTeamMember,
   updateMemberPermissions,
@@ -29,32 +32,51 @@ export default async function HotelSettingsPage() {
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("TEAM")) redirect("/hr");
 
-  const [members, departments, grades, positions, links, allAgencies] = await Promise.all([
-    prisma.membership.findMany({
-      where: { orgId: ctx.org.id },
-      include: { user: true },
-      orderBy: { createdAt: "asc" },
-    }),
-    prisma.department.findMany({
-      where: { orgId: ctx.org.id },
-      orderBy: { name: "asc" },
-    }),
-    prisma.positionGrade.findMany({
-      where: { orgId: ctx.org.id },
-      include: { position: true },
-      orderBy: [{ positionId: "asc" }, { baseHourlyRate: "asc" }],
-    }),
-    prisma.position.findMany({ orderBy: { id: "asc" } }),
-    prisma.hotelAgencyLink.findMany({
-      where: { clientOrgId: ctx.org.id },
-      include: { agencyOrg: true },
-      orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
-    }),
-    prisma.org.findMany({
-      where: { type: "AGENCY" },
-      orderBy: { name: "asc" },
-    }),
-  ]);
+  const [members, departments, grades, positions, links, allAgencies, joinCode, joinRequests, activeInvites] =
+    await Promise.all([
+      prisma.membership.findMany({
+        where: { orgId: ctx.org.id },
+        include: { user: true },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.department.findMany({
+        where: { orgId: ctx.org.id },
+        orderBy: { name: "asc" },
+      }),
+      prisma.positionGrade.findMany({
+        where: { orgId: ctx.org.id },
+        include: { position: true },
+        orderBy: [{ positionId: "asc" }, { baseHourlyRate: "asc" }],
+      }),
+      prisma.position.findMany({ orderBy: { id: "asc" } }),
+      prisma.hotelAgencyLink.findMany({
+        where: { clientOrgId: ctx.org.id },
+        include: { agencyOrg: true },
+        orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
+      }),
+      prisma.org.findMany({
+        where: { type: "AGENCY" },
+        orderBy: { name: "asc" },
+      }),
+      ensureOrgJoinCode(ctx.org.id),
+      prisma.orgJoinRequest.findMany({
+        where: { orgId: ctx.org.id, status: "PENDING" },
+        include: { user: { select: { id: true, name: true, email: true } } },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.orgInvite.findMany({
+        where: { orgId: ctx.org.id, expiresAt: { gt: new Date() } },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+    ]);
+
+  const roleLabels: Record<string, string> = {
+    OWNER: "Управляющий",
+    MANAGER: "Менеджер / HR",
+    SUPERVISOR: "Супервайзер",
+  };
+  const baseUrl = appUrl("/").toString().replace(/\/+$/, "");
 
   return (
     <div className="space-y-8">
@@ -66,12 +88,48 @@ export default async function HotelSettingsPage() {
         </p>
       </div>
 
-      {/* 1. Команда и галочки прав */}
+      {/* 1. Команда, код организации, инвайт-ссылки и галочки прав */}
       <section className="card space-y-5">
         <div className="flex items-center gap-2">
           <Users className="w-5 h-5 text-accent-600" />
-          <h2 className="section-title">Команда и галочки доступа</h2>
+          <h2 className="section-title">Команда и доступы</h2>
         </div>
+
+        <OrgAccessPanel
+          joinCode={joinCode}
+          appUrl={baseUrl}
+          joinRequests={joinRequests.map((r) => ({
+            id: r.id,
+            userId: r.user.id,
+            userName: r.user.name || r.user.email,
+            userEmail: r.user.email,
+            note: r.note,
+            createdAtLabel: r.createdAt.toLocaleDateString("ru-RU", {
+              day: "numeric",
+              month: "short",
+            }),
+          }))}
+          invites={activeInvites
+            .filter((i) => i.usedCount < i.maxUses)
+            .map((i) => ({
+              id: i.id,
+              token: i.token,
+              roleLabel: roleLabels[i.role] ?? i.role,
+              department: i.department,
+              usedCount: i.usedCount,
+              maxUses: i.maxUses,
+              expiresAtLabel: i.expiresAt.toLocaleDateString("ru-RU", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            }))}
+          rolePresets={Object.entries(ROLE_PRESETS).map(([key, p]) => ({
+            key,
+            label: p.label,
+          }))}
+        />
 
         <form action={addTeamMember} className="p-4 rounded-xl bg-ink-50 border border-ink-200/70 space-y-4">
           <div className="text-sm font-semibold text-ink-900">Добавить сотрудника отеля</div>

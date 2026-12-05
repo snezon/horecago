@@ -41,6 +41,7 @@ model User {
   reviewsReceived   Review[] @relation("ReviewSubject")
   clearances        WorkerOrgClearance[]
   candidateChecks   CandidateCheck[]
+  joinRequests      OrgJoinRequest[]
 }
 
 model Org {
@@ -60,12 +61,15 @@ model Org {
   cityKey   String?
   lat       Float?
   lng       Float?
+  joinCode  String?  @unique // короткий код для присоединения сотрудников (напр. COSMOS-742)
   verified  Boolean  @default(false)
   createdAt DateTime @default(now())
 
   memberships          Membership[]
   representations      Representation[]     @relation("AgencyRepresentations")
   invites              AgencyInvite[]       @relation("AgencyInvites")
+  orgInvites           OrgInvite[]
+  joinRequests         OrgJoinRequest[]
   shifts               Shift[]              @relation("OrgShifts")
   departments          Department[]
   grades               PositionGrade[]
@@ -432,13 +436,52 @@ model AgencyInvite {
 }
 
 model Session {
-  id        String   @id @default(cuid())
-  userId    String
-  token     String   @unique
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  userId      String
+  token       String   @unique
+  activeOrgId String?  // активная организация в рамках текущей сессии (Workspace Switcher)
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Заявка сотрудника на присоединение к организации по короткому коду (`Org.joinCode`).
+/// Подтверждается управляющим / HR, чтобы посторонний с кодом не получил доступ сам.
+model OrgJoinRequest {
+  id           String    @id @default(cuid())
+  orgId        String
+  userId       String
+  status       String    @default("PENDING") // "PENDING" | "APPROVED" | "REJECTED"
+  note         String?   // отдел / должность со слов сотрудника
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([orgId, status])
+}
+
+/// Персональная ссылка-приглашение от руководителя с заранее заданной ролью и правами.
+model OrgInvite {
+  id          String   @id @default(cuid())
+  orgId       String
+  token       String   @unique
+  role        String   @default("SUPERVISOR") // "OWNER" | "MANAGER" | "SUPERVISOR"
+  permissions String   @default("[]")
+  department  String?
+  createdById String
+  maxUses     Int      @default(1)
+  usedCount   Int      @default(0)
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, expiresAt])
 }
 
 model ShiftFile {

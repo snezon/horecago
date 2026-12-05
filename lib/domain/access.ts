@@ -1,12 +1,20 @@
 import { prisma } from "@/lib/db";
+import { getActiveOrgId } from "@/lib/auth";
 
 async function orgIdsOf(userId: string, type: "CLIENT" | "AGENCY") {
-  const rows = await prisma.membership.findMany({
-    where: { userId, org: { type } },
-    select: { orgId: true },
-    orderBy: { createdAt: "asc" },
-  });
-  return rows.map((r) => r.orgId);
+  const [rows, activeOrgId] = await Promise.all([
+    prisma.membership.findMany({
+      where: { userId, org: { type } },
+      select: { orgId: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    getActiveOrgId(),
+  ]);
+  const ids = rows.map((r) => r.orgId);
+  if (activeOrgId && ids.includes(activeOrgId)) {
+    return [activeOrgId, ...ids.filter((id) => id !== activeOrgId)];
+  }
+  return ids;
 }
 
 export function agencyIdsOf(userId: string) {

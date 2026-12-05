@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createMagicLink, createSession } from "@/lib/auth";
+import { createMagicLink, createSession, switchActiveWorkspace } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { attemptPasswordLogin } from "@/lib/domain/password-auth";
+import { requestJoinByCode } from "@/lib/domain/workspace";
 
 export async function POST(req: NextRequest) {
-  const { email, role, password } = await req.json();
+  const { email, role, password, joinCode, joinNote } = await req.json();
   if (!email || typeof email !== "string") {
     return NextResponse.json({ error: "Email required" }, { status: 400 });
   }
@@ -20,8 +21,31 @@ export async function POST(req: NextRequest) {
       );
     }
     await createSession(result.userId);
+
+    let joinMessage: string | undefined;
+    if (typeof joinCode === "string" && joinCode.trim().length >= 4) {
+      const joinRes = await requestJoinByCode({
+        userId: result.userId,
+        code: joinCode,
+        note: typeof joinNote === "string" ? joinNote : null,
+      });
+      if (!joinRes.ok) {
+        return NextResponse.json({ error: joinRes.message }, { status: 404 });
+      }
+      joinMessage = joinRes.message;
+      if (joinRes.status === "ALREADY_MEMBER" && joinRes.orgId) {
+        const sw = await switchActiveWorkspace(joinRes.orgId);
+        return NextResponse.json({
+          ok: true,
+          role: "SWITCHED",
+          redirectTo: sw.redirectTo,
+          joinMessage,
+        });
+      }
+    }
+
     const user = await prisma.user.findUnique({ where: { id: result.userId } });
-    return NextResponse.json({ ok: true, role: user?.role ?? "WORKER" });
+    return NextResponse.json({ ok: true, role: user?.role ?? "WORKER", joinMessage });
   }
 
   const raw = String(role ?? "");

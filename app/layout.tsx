@@ -2,11 +2,13 @@ import "./globals.css";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Link from "next/link";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentSession } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { getUserWorkspaces } from "@/lib/domain/workspace";
 import { ResendVerification } from "@/app/_components/ResendVerification";
 import { GravityProvider } from "@/app/_components/GravityProvider";
 import { SupportWidget } from "@/app/_components/SupportWidget";
+import { WorkspaceSwitcher } from "@/app/_components/WorkspaceSwitcher";
 
 const inter = Inter({
   subsets: ["latin", "cyrillic"],
@@ -26,8 +28,12 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await getCurrentUser();
-  const hotelCtx = user?.role === "HR" ? await getHotelContext(user.id) : null;
+  const session = await getCurrentSession();
+  const user = session?.user ?? null;
+  const [hotelCtx, workspaceData] = await Promise.all([
+    user?.role === "HR" ? getHotelContext(user.id) : Promise.resolve(null),
+    user ? getUserWorkspaces(user.id, user.role, session?.activeOrgId ?? null) : Promise.resolve(null),
+  ]);
 
   return (
     <html lang="ru" className={`${inter.variable} ${inter.className}`}>
@@ -37,13 +43,20 @@ export default async function RootLayout({
             {/* Чистая плавающая шапка-пилюля */}
           <header className="sticky top-4 z-30 px-6 lg:px-10 pointer-events-none">
             <div className="pointer-events-auto max-w-[1160px] mx-auto py-2 px-3 sm:px-4 rounded-full bg-white/95 backdrop-blur-md border border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.05)] flex items-center justify-between gap-6">
-              <div className="flex items-center gap-6 min-w-0">
+              <div className="flex items-center gap-3 sm:gap-5 min-w-0">
                 <Link
                   href="/"
                   className="pl-2.5 text-[15px] font-semibold tracking-tight text-[#111111] shrink-0 hover:opacity-75 transition-opacity"
                 >
                   Horeca<span className="text-[#4F46E5]">.tech</span>
                 </Link>
+
+                {user && workspaceData && (
+                  <WorkspaceSwitcher
+                    workspaces={workspaceData.workspaces}
+                    pendingRequests={workspaceData.pendingRequests}
+                  />
+                )}
 
                 <nav className="flex items-center gap-1 text-[13px] font-normal text-black/60 overflow-x-auto">
                   {user?.role === "WORKER" && (
@@ -96,12 +109,20 @@ export default async function RootLayout({
                     </form>
                   </>
                 ) : (
-                  <Link
-                    href="/demo"
-                    className="inline-flex items-center px-5 py-1.5 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-[13px] font-medium transition-colors"
-                  >
-                    Демо
-                  </Link>
+                  <div className="flex items-center gap-1.5">
+                    <Link
+                      href="/login"
+                      className="inline-flex items-center px-4 py-1.5 rounded-full text-[13px] font-medium text-[#111111]/75 hover:text-[#111111] hover:bg-black/[0.05] transition-colors"
+                    >
+                      Войти
+                    </Link>
+                    <Link
+                      href="/demo"
+                      className="inline-flex items-center px-5 py-1.5 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-[13px] font-medium transition-colors"
+                    >
+                      Демо
+                    </Link>
+                  </div>
                 )}
               </div>
             </div>

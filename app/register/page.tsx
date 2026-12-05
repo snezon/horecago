@@ -1,16 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Mail, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { Mail, ArrowLeft, CheckCircle2, Lock, KeyRound } from "lucide-react";
 
-const ROLES = ["WORKER", "AGENCY", "CLIENT"] as const;
+const ROLES = ["CLIENT", "AGENCY", "WORKER"] as const;
 type Role = (typeof ROLES)[number];
 
 const ROLE_LABELS: Record<Role, string> = {
-  WORKER: "Ищу работу",
-  AGENCY: "Кадровое агентство",
-  CLIENT: "Отель или ресторан",
+  CLIENT: "Отель / ресторан",
+  AGENCY: "HR-агентство",
+  WORKER: "Исполнитель",
 };
 
 const ERRORS: Record<string, string> = {
@@ -18,27 +19,43 @@ const ERRORS: Record<string, string> = {
   role: "Выберите, кто вы.",
 };
 
-export default function RegisterPage() {
-  const [role, setRole] = useState<Role | null>(null);
+function safeNextPath(raw: string | null): string | null {
+  if (!raw) return null;
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  return raw;
+}
+
+function RegisterForm() {
+  const params = useSearchParams();
+  const nextPath = safeNextPath(params.get("next"));
+  const initialRoleRaw = params.get("role");
+  const initialRole: Role =
+    initialRoleRaw && (ROLES as readonly string[]).includes(initialRoleRaw)
+      ? (initialRoleRaw as Role)
+      : "CLIENT";
+
+  const [role, setRole] = useState<Role>(initialRole);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [joinCode, setJoinCode] = useState((params.get("code") ?? "").toUpperCase());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!role) {
-      setError("Выберите, кто вы");
-      return;
-    }
     setLoading(true);
     setError(null);
 
     const res = await fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password, role }),
+      body: JSON.stringify({
+        email,
+        password,
+        role,
+        ...(joinCode.trim() ? { joinCode: joinCode.trim() } : {}),
+      }),
     });
     setLoading(false);
 
@@ -49,53 +66,74 @@ export default function RegisterPage() {
     }
 
     const j = await res.json();
-    // Адрес уже занят: аккаунт не создан, человеку ушла ссылка для входа.
     if (j.sent) {
       setSent(true);
       return;
     }
     window.location.href =
-      role === "CLIENT" ? "/onboarding/hr" : role === "AGENCY" ? "/onboarding/agency" : "/onboarding/worker";
+      nextPath ??
+      (role === "CLIENT"
+        ? "/onboarding/hr"
+        : role === "AGENCY"
+          ? "/onboarding/agency"
+          : "/onboarding/worker");
   }
 
   if (sent) {
     return (
-      <div className="max-w-md mx-auto">
-        <div className="card text-center">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 mb-4">
+      <div className="max-w-md mx-auto py-8 sm:py-12">
+        <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.05)] p-7 sm:p-8 text-center space-y-4">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#ECFCCB] text-[#3F6212]">
             <CheckCircle2 className="w-6 h-6" />
           </div>
-          <h1 className="text-xl font-semibold mb-2">Мы отправили письмо</h1>
-          <p className="text-sm text-ink-600 mb-1">Проверьте почту</p>
-          <p className="text-sm font-medium text-ink-900 mb-4">{email}</p>
-          <Link href="/login" className="btn-secondary">На страницу входа</Link>
+          <h1 className="text-xl font-medium text-[#111111]">Мы отправили письмо</h1>
+          <p className="text-sm font-light text-black/55">
+            Проверьте почту <span className="font-medium text-[#111111]">{email}</span>
+          </p>
+          <Link
+            href="/login"
+            className="inline-flex items-center justify-center rounded-full border border-black/15 px-5 py-2.5 text-sm font-medium text-[#111111]"
+          >
+            На страницу входа
+          </Link>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-md mx-auto">
-      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 mb-6">
-        <ArrowLeft className="w-4 h-4" /> На главную
+    <div className="max-w-md mx-auto py-6 sm:py-12 space-y-5">
+      <Link
+        href="/"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-black/50 hover:text-[#111111] transition-colors"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" /> На главную
       </Link>
-      <div className="card">
-        <h1 className="text-2xl font-semibold mb-2">Регистрация</h1>
-        <p className="text-sm text-ink-600 mb-6">
-          Почта и пароль — и вы внутри. Письмо для подтверждения придёт следом,
-          ждать его не нужно.
-        </p>
+
+      <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.05)] p-7 sm:p-8 space-y-6">
+        <div>
+          <h1 className="text-2xl sm:text-[28px] font-medium tracking-[-0.02em] text-[#111111]">
+            Создать аккаунт
+          </h1>
+          <p className="text-sm font-light text-black/55 mt-1.5">
+            Один аккаунт — доступ к вашим отелям, агентствам и сменам с переключением в 1 клик.
+          </p>
+        </div>
 
         <form onSubmit={submit} className="space-y-4">
           <div>
-            <label className="label">Кто вы</label>
-            <div className="flex flex-wrap gap-2">
+            <label className="block text-xs font-medium text-black/65 mb-1.5">Стартовая роль</label>
+            <div className="grid grid-cols-3 gap-2">
               {ROLES.map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => setRole(r)}
-                  className={role === r ? "chip-active" : "chip-default"}
+                  className={`rounded-xl py-2 px-2 text-xs font-medium border transition-colors ${
+                    role === r
+                      ? "border-[#111111] bg-[#111111] text-white"
+                      : "border-black/[0.08] bg-white text-black/65 hover:border-black/25"
+                  }`}
                 >
                   {ROLE_LABELS[r]}
                 </button>
@@ -104,47 +142,86 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <label className="label">Email</label>
+            <label className="block text-xs font-medium text-black/65 mb-1.5">Email *</label>
             <div className="relative">
-              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-400" />
+              <Mail className="w-4 h-4 text-black/35 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="email"
-                className="input pl-10"
+                required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                required
-                placeholder="you@example.com"
+                placeholder="you@hotel.ru"
                 autoComplete="email"
+                className="input !pl-10 !text-sm"
               />
             </div>
           </div>
 
           <div>
-            <label className="label">Пароль</label>
-            <input
-              type="password"
-              className="input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              placeholder="Не короче 8 символов"
-              autoComplete="new-password"
-            />
+            <label className="block text-xs font-medium text-black/65 mb-1.5">Пароль *</label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-black/35 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Не короче 8 символов"
+                autoComplete="new-password"
+                className="input !pl-10 !text-sm"
+              />
+            </div>
           </div>
 
-          {error && <div className="text-sm text-red-600">{error}</div>}
+          <div>
+            <label className="block text-xs font-medium text-black/65 mb-1.5">
+              Код организации (если вас уже ждут в команде)
+            </label>
+            <div className="relative">
+              <KeyRound className="w-4 h-4 text-[#5250F7] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                placeholder="Опционально, например COSMOS-4821"
+                className="input !pl-10 !text-sm font-mono uppercase tracking-wider"
+              />
+            </div>
+          </div>
 
-          <button className="btn-primary w-full !py-3" disabled={loading}>
-            {loading ? "Создаём..." : "Зарегистрироваться"}
+          {error && (
+            <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white py-3 text-sm font-medium transition-colors disabled:opacity-55"
+          >
+            {loading ? "Создаём…" : "Зарегистрироваться"}
           </button>
         </form>
 
-        <p className="text-sm text-ink-500 mt-4">
+        <p className="text-xs text-black/55 pt-4 border-t border-black/[0.06]">
           Уже есть аккаунт?{" "}
-          <Link href="/login" className="text-ink-900 underline">Войти</Link>
+          <Link
+            href={nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login"}
+            className="font-medium text-[#111111] hover:text-[#5250F7]"
+          >
+            Войти
+          </Link>
         </p>
       </div>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense fallback={<div className="max-w-md mx-auto py-16 text-center text-sm text-black/40">Загрузка…</div>}>
+      <RegisterForm />
+    </Suspense>
   );
 }

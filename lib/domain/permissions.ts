@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { getActiveOrgId } from "@/lib/auth";
 import { upsertClientOrgForUser } from "@/lib/domain/orgs";
 
 export const PERMISSIONS = [
@@ -149,11 +150,21 @@ export interface HotelContext {
  * обратную совместимость.
  */
 export async function getHotelContext(userId: string): Promise<HotelContext | null> {
-  let membership = await prisma.membership.findFirst({
-    where: { userId, org: { type: "CLIENT" } },
-    include: { org: true },
-    orderBy: { createdAt: "asc" },
-  });
+  const activeOrgId = await getActiveOrgId();
+  let membership = activeOrgId
+    ? await prisma.membership.findFirst({
+        where: { userId, orgId: activeOrgId, org: { type: "CLIENT" } },
+        include: { org: true },
+      })
+    : null;
+
+  if (!membership) {
+    membership = await prisma.membership.findFirst({
+      where: { userId, org: { type: "CLIENT" } },
+      include: { org: true },
+      orderBy: { createdAt: "asc" },
+    });
+  }
 
   if (!membership) {
     const user = await prisma.user.findUnique({

@@ -11,6 +11,7 @@ import {
   serializePermissions,
   type Permission,
 } from "@/lib/domain/permissions";
+import { createOrgInvite, rotateOrgJoinCode } from "@/lib/domain/workspace";
 
 async function requireTeamAccess() {
   const user = await requireUser();
@@ -231,4 +232,93 @@ export async function updateOrgRequisites(formData: FormData) {
   });
   revalidatePath("/hr/settings");
   revalidatePath("/hr/analytics");
+}
+
+export async function regenerateJoinCodeAction() {
+  const { ctx } = await requireTeamAccess();
+  await rotateOrgJoinCode(ctx.org.id);
+  revalidatePath("/hr/settings");
+}
+
+export async function createOrgInviteAction(formData: FormData) {
+  const { user, ctx } = await requireTeamAccess();
+  const presetKey = String(formData.get("preset") ?? "SUPERVISOR");
+  const department = String(formData.get("department") ?? "").trim() || null;
+  const maxUses = Number(formData.get("maxUses") ?? 1);
+  const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
+
+  await createOrgInvite({
+    orgId: ctx.org.id,
+    createdById: user.id,
+    role: preset.role,
+    permissions: preset.permissions,
+    department,
+    maxUses,
+    ttlHours: 72,
+  });
+  revalidatePath("/hr/settings");
+}
+
+export async function revokeOrgInviteAction(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  const id = String(formData.get("id") ?? "");
+  if (!id) return;
+  await prisma.orgInvite.deleteMany({ where: { id, orgId: ctx.org.id } });
+  revalidatePath("/hr/settings");
+}
+
+export async function approveJoinRequestAction(formData: FormData) {
+  const { user, ctx } = await requireTeamAccess();
+  const requestId = String(formData.get("requestId") ?? "");
+  const presetKey = String(formData.get("preset") ?? "SUPERVISOR");
+  if (!requestId) return;
+
+  const req = await prisma.orgJoinRequest.findFirst({
+    where: { id: requestId, orgId: ctx.org.id, status: "PENDING" },
+  });
+  if (!req) return;
+
+  const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
+  await prisma.$transaction([
+    prisma.membership.upsert({
+      where: { userId_orgId: { userId: req.userId, orgId: ctx.org.id } },
+      update: {
+        role: preset.role,
+        permissions: serializePermissions(preset.permissions),
+        ...(req.note ? { department: req.note } : {}),
+      },
+      create: {
+        userId: req.userId,
+        orgId: ctx.org.id,
+        role: preset.role,
+        permissions: serializePermissions(preset.permissions),
+        department: req.note,
+      },
+    }),
+    prisma.orgJoinRequest.update({
+      where: { id: req.id },
+      data: {
+        status: "APPROVED",
+        reviewedById: user.id,
+        reviewedAt: new Date(),
+      },
+    }),
+  ]);
+  revalidatePath("/hr/settings");
+}
+
+export async function rejectJoinRequestAction(formData: FormData) {
+  const { user, ctx } = await requireTeamAccess();
+  const requestId = String(formData.get("requestId") ?? "");
+  if (!requestId) return;
+
+  await prisma.orgJoinRequest.updateMany({
+    where: { id: requestId, orgId: ctx.org.id, status: "PENDING" },
+    data: {
+      status: "REJECTED",
+      reviewedById: user.id,
+      reviewedAt: new Date(),
+    },
+  });
+  revalidatePath("/hr/settings");
 }

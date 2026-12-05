@@ -7,13 +7,27 @@ const SESSION_TTL_DAYS = 30;
 
 export { generateToken, createMagicLink, consumeMagicLink } from "./auth-token";
 
-export async function createSession(userId: string) {
+export async function createSession(userId: string, activeOrgId?: string | null) {
   const token = generateToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 86400_000);
-  await prisma.session.create({ data: { userId, token, expiresAt } });
+
+  let resolvedOrgId = activeOrgId ?? null;
+  if (!resolvedOrgId) {
+    const firstMembership = await prisma.membership.findFirst({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+      select: { orgId: true },
+    });
+    resolvedOrgId = firstMembership?.orgId ?? null;
+  }
+
+  await prisma.session.create({
+    data: { userId, token, activeOrgId: resolvedOrgId, expiresAt },
+  });
   cookies().set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     expires: expiresAt,
   });
@@ -25,9 +39,15 @@ export async function destroySession() {
   cookies().delete(SESSION_COOKIE);
 }
 
-export async function getCurrentUser() {
-  const token = cookies().get(SESSION_COOKIE)?.value;
+export async function getCurrentSession() {
+  let token: string | undefined;
+  try {
+    token = cookies().get(SESSION_COOKIE)?.value;
+  } catch {
+    return null;
+  }
   if (!token) return null;
+
   const session = await prisma.session.findUnique({
     where: { token },
     include: {
@@ -37,11 +57,76 @@ export async function getCurrentUser() {
     },
   });
   if (!session || session.expiresAt < new Date()) return null;
-  return session.user;
+  return session;
+}
+
+export async function getActiveOrgId(): Promise<string | null> {
+  const session = await getCurrentSession();
+  return session?.activeOrgId ?? null;
+}
+
+export async function getCurrentUser() {
+  const session = await getCurrentSession();
+  return session?.user ?? null;
 }
 
 export async function requireUser() {
   const user = await getCurrentUser();
   if (!user) throw new Error("UNAUTHORIZED");
   return user;
+}
+
+/**
+ * Переключает текущую сессию пользователя на другую организацию (или в личный
+ * кабинет исполнителя при `targetOrgId === null`).
+ *
+ * Проверяет наличие активного `Membership`, обновляет `Session.activeOrgId` и
+ * синхронизирует `User.role` для полной совместимости со всеми маршрутами.
+ */
+export async function switchActiveWorkspace(targetOrgId: string | null): Promise<{
+  ok: boolean;
+  redirectTo?: string;
+  error?: string;
+}> {
+  const session = await getCurrentSession();
+  if (!session) return { ok: false, error: "UNAUTHORIZED" };
+
+  if (targetOrgId === null) {
+    await prisma.$transaction([
+      prisma.session.update({
+        where: { id: session.id },
+        data: { activeOrgId: null },
+      }),
+      prisma.user.update({
+        where: { id: session.userId },
+        data: { role: "WORKER" },
+      }),
+    ]);
+    return { ok: true, redirectTo: "/feed" };
+  }
+
+  const membership = await prisma.membership.findUnique({
+    where: { userId_orgId: { userId: session.userId, orgId: targetOrgId } },
+    include: { org: { select: { id: true, type: true } } },
+  });
+  if (!membership) {
+    return { ok: false, error: "NOT_A_MEMBER" };
+  }
+
+  const nextRole = membership.org.type === "AGENCY" ? "AGENCY" : "HR";
+  await prisma.$transaction([
+    prisma.session.update({
+      where: { id: session.id },
+      data: { activeOrgId: membership.org.id },
+    }),
+    prisma.user.update({
+      where: { id: session.userId },
+      data: { role: nextRole },
+    }),
+  ]);
+
+  return {
+    ok: true,
+    redirectTo: nextRole === "AGENCY" ? "/agency/shifts" : "/hr",
+  };
 }
