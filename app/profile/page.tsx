@@ -10,8 +10,15 @@ import { prisma } from "@/lib/db";
 import { representingAgencies } from "@/lib/domain/representation";
 import { hasConsent } from "@/lib/domain/consent";
 import { saveWorkerOnboarding } from "@/app/onboarding/worker/actions";
-import { deleteDocument, revokeMyRepresentation } from "./actions";
+import {
+  acceptAgencyRepresentation,
+  declineAgencyRepresentation,
+  deleteDocument,
+  revokeMyRepresentation,
+  saveStaffProfile,
+} from "./actions";
 import { saveHrOnboarding } from "@/app/onboarding/hr/actions";
+import { getHotelContext } from "@/lib/domain/permissions";
 import { PasswordSection } from "@/app/_components/PasswordSection";
 import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 import { WelcomeChecklist } from "@/app/_components/WelcomeChecklist";
@@ -36,12 +43,25 @@ export default async function ProfilePage({
   if (user.role !== "WORKER" && user.role !== "HR") redirect("/");
 
   if (user.role === "HR") {
+    const hotelCtx = await getHotelContext(user.id);
+    const isOwner = !hotelCtx || hotelCtx.membership.role === "OWNER";
+
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
         <div>
           <h1 className="text-3xl font-bold mb-1">Профиль</h1>
-          <p className="text-ink-500 text-sm">Эти данные соискатели видят в ваших сменах</p>
+          <p className="text-ink-500 text-sm">
+            {isOwner
+              ? "Эти данные соискатели видят в ваших сменах"
+              : `Личные контакты и пароль для входа (${hotelCtx?.org.name ?? "отель"})`}
+          </p>
         </div>
+
+        {searchParams.saved === "1" && (
+          <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
+            Профиль сохранён.
+          </div>
+        )}
 
         {searchParams.welcome === "1" && (
           <WelcomeChecklist
@@ -53,38 +73,55 @@ export default async function ProfilePage({
           />
         )}
 
-        <form action={saveHrOnboarding} className="card space-y-4">
-          <h2 className="section-title mb-1">Данные работодателя</h2>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label className="label">Ваше имя</label>
-              <input name="name" className="input" defaultValue={user.name ?? ""} required />
+        {isOwner ? (
+          <form action={saveHrOnboarding} className="card space-y-4">
+            <h2 className="section-title mb-1">Данные работодателя</h2>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className="label">Ваше имя</label>
+                <input name="name" className="input" defaultValue={user.name ?? ""} required />
+              </div>
+              <div>
+                <label className="label">Телефон</label>
+                <input name="phone" className="input" defaultValue={user.phone ?? ""} required placeholder="+7..." />
+              </div>
             </div>
             <div>
-              <label className="label">Телефон</label>
-              <input name="phone" className="input" defaultValue={user.phone ?? ""} required placeholder="+7..." />
+              <label className="label">Название отеля или ресторана</label>
+              <input name="hotelName" className="input" defaultValue={user.hrProfile?.hotelName ?? hotelCtx?.org.name ?? ""} required />
             </div>
-          </div>
-          <div>
-            <label className="label">Название отеля или ресторана</label>
-            <input name="hotelName" className="input" defaultValue={user.hrProfile?.hotelName ?? ""} required />
-          </div>
-          <LocationFields
-            defaultCity={user.hrProfile?.city ?? ""}
-            defaultMetro=""
-            metroCities={[]}
-            cityOnly
-          />
-          <p className="text-xs text-ink-500 -mt-2">
-            Город подставляется в новые смены — заказчику не нужно повторять его
-            в каждой форме, а соискатели из этого города находят их сами.
-          </p>
-          <div>
-            <label className="label">Адрес</label>
-            <input name="address" className="input" defaultValue={user.hrProfile?.address ?? ""} required />
-          </div>
-          <button className="btn-primary">Сохранить</button>
-        </form>
+            <LocationFields
+              defaultCity={user.hrProfile?.city ?? hotelCtx?.org.city ?? ""}
+              defaultMetro=""
+              metroCities={[]}
+              cityOnly
+            />
+            <p className="text-xs text-ink-500 -mt-2">
+              Город подставляется в новые смены — заказчику не нужно повторять его
+              в каждой форме, а соискатели из этого города находят их сами.
+            </p>
+            <div>
+              <label className="label">Адрес</label>
+              <input name="address" className="input" defaultValue={user.hrProfile?.address ?? hotelCtx?.org.address ?? ""} required />
+            </div>
+            <button className="btn-primary">Сохранить</button>
+          </form>
+        ) : (
+          <form action={saveStaffProfile} className="card space-y-4">
+            <h2 className="section-title mb-1">Личные данные сотрудника</h2>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className="label">Ваше имя</label>
+                <input name="name" className="input" defaultValue={user.name ?? ""} required />
+              </div>
+              <div>
+                <label className="label">Телефон</label>
+                <input name="phone" className="input" defaultValue={user.phone ?? ""} placeholder="+7..." />
+              </div>
+            </div>
+            <button className="btn-primary">Сохранить</button>
+          </form>
+        )}
 
         <EmailNote email={user.email} />
         <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
@@ -100,6 +137,11 @@ export default async function ProfilePage({
     orderBy: { createdAt: "desc" },
   });
   const agencies = (await representingAgencies([user.id])).get(user.id) ?? [];
+  const pendingAgencyRequests = await prisma.representation.findMany({
+    where: { workerId: user.id, status: "PENDING" },
+    include: { agency: { select: { id: true, name: true } } },
+    orderBy: { createdAt: "desc" },
+  });
   const consented = await hasConsent(user.id);
 
   const kindLabel: Record<string, string> = {
@@ -279,6 +321,37 @@ export default async function ProfilePage({
           <button className="btn-primary !py-2.5">Сохранить</button>
         </form>
       </section>
+
+      {pendingAgencyRequests.length > 0 && (
+        <section className="card border-[#C7D2FE] bg-[#EEF2FF]/45 space-y-3">
+          <div>
+            <h2 className="section-title mb-1">Запросы от HR-агентств</h2>
+            <p className="text-xs text-ink-600">
+              После подтверждения агентство получит доступ к вашим контактам и документам для подачи на смены. Вы сможете отозвать доступ в любой момент.
+            </p>
+          </div>
+          <ul className="space-y-2">
+            {pendingAgencyRequests.map((req) => (
+              <li
+                key={req.agencyId}
+                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-white border border-black/[0.08]"
+              >
+                <div className="font-medium text-sm text-ink-900">{req.agency.name}</div>
+                <div className="flex items-center gap-2">
+                  <form action={acceptAgencyRepresentation}>
+                    <input type="hidden" name="agencyId" value={req.agencyId} />
+                    <button className="btn-primary !py-1.5 !px-3.5 text-xs">Принять</button>
+                  </form>
+                  <form action={declineAgencyRepresentation}>
+                    <input type="hidden" name="agencyId" value={req.agencyId} />
+                    <button className="btn-secondary !py-1.5 !px-3 text-xs">Отклонить</button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {agencies.length > 0 && (
         <section className="card">

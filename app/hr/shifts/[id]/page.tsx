@@ -357,23 +357,28 @@ export default async function HRShiftPage({
 
         <div className="mb-6">
           <ShiftFileList files={shift.files} />
-          <form
-            action="/api/shift-files"
-            method="post"
-            encType="multipart/form-data"
-            className="flex flex-wrap items-center gap-3 mt-4"
-          >
-            <input type="hidden" name="shiftId" value={shift.id} />
-            <input type="file" name="file" required className="text-sm" />
-            <button className="btn-secondary">Приложить файл</button>
-          </form>
-          <p className="text-xs text-ink-500 mt-2">
-            Схема прохода, инструкция, фото входа. Видны соискателям — они нужны
-            до смены, а не после найма. PDF, документы и изображения.
-          </p>
+          {ctx.can("SHIFTS") && (
+            <>
+              <form
+                action="/api/shift-files"
+                method="post"
+                encType="multipart/form-data"
+                className="flex flex-wrap items-center gap-3 mt-4"
+              >
+                <input type="hidden" name="shiftId" value={shift.id} />
+                <input type="file" name="file" required className="text-sm" />
+                <button className="btn-secondary">Приложить файл</button>
+              </form>
+              <p className="text-xs text-ink-500 mt-2">
+                Схема прохода, инструкция, фото входа. Видны соискателям — они нужны
+                до смены, а не после найма. PDF, документы и изображения.
+              </p>
+            </>
+          )}
         </div>
 
-        <details className="text-sm">
+        {(canManageAgencies || (ctx.can("SHIFTS") && shift.status === "REQUESTED" && shift.hrId === user.id)) && (
+          <details className="text-sm">
           <summary className="cursor-pointer text-ink-600 hover:text-ink-900 select-none">Редактировать смену</summary>
           <form action={updateShift} className="space-y-4 mt-4 pt-4 border-t border-ink-200/70">
             <input type="hidden" name="id" value={shift.id} />
@@ -455,6 +460,7 @@ export default async function HRShiftPage({
             <button className="btn-secondary">Сохранить</button>
           </form>
         </details>
+        )}
       </article>
 
       {shift.applications.length === APPLICATIONS_LIMIT && (

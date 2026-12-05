@@ -25,6 +25,7 @@ function ymdOf(d: Date): string {
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  if (user.role !== "HR") return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("TIMESHEET")) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });

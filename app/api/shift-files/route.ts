@@ -27,18 +27,18 @@ export async function POST(req: NextRequest) {
   }
   const ctx = await getHotelContext(user.id);
 
+  if (!ctx || !ctx.can("SHIFTS")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const form = await req.formData();
   const shiftId = String(form.get("shiftId") ?? "").trim();
 
-  // Владение проверяем запросом, а не доверием к форме: обработчик вызывается
-  // напрямую, разметка его не защищает.
+  // Владение проверяем запросом по активному отелю, а не доверием к форме.
   const shift = await prisma.shift.findFirst({
     where: {
       id: shiftId,
-      OR: [
-        { hrId: user.id },
-        ...(ctx && ctx.can("SHIFTS") ? [{ orgId: ctx.org.id }] : []),
-      ],
+      orgId: ctx.org.id,
     },
   });
   if (!shift) {

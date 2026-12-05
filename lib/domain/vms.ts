@@ -211,7 +211,7 @@ export async function buildHotelTimesheet(params: {
       status: "HIRED",
       ...(params.agencyId ? { agencyId: params.agencyId } : {}),
       shift: {
-        OR: [{ orgId: params.orgId }, { hr: { memberships: { some: { orgId: params.orgId } } } }],
+        orgId: params.orgId,
         shiftStart: { gte: params.from, lte: params.to },
       },
     },
@@ -239,7 +239,8 @@ export async function buildHotelTimesheet(params: {
     const hourlyRate = effectiveHourlyRate(app, shift);
 
     const link = app.agencyId ? linkByAgencyId.get(app.agencyId) : undefined;
-    const vatRate = link?.vatRate ?? (app.payoutChannel === "JUMP_DIRECT" ? 0 : 22);
+    // Для открытого рынка (без индивидуального договора HotelAgencyLink) единый стандарт: НДС 0%, комиссия 3%, 14 дн.
+    const vatRate = link?.vatRate ?? 0;
     const commissionPct = link?.commissionPct ?? (app.payoutChannel === "JUMP_DIRECT" ? 12 : 3);
 
     const subtotal = roundMoney(actualHours * hourlyRate);

@@ -161,7 +161,13 @@ export function MiniAppBridge({ isAuthenticated }: { isAuthenticated: boolean })
           .then((res) => (res.ok ? res.json() : null))
           .then((data) => {
             if (data?.ok) {
-              window.location.href = data.redirectTo || "/feed";
+              // На глубоких ссылках (/shift/..., /applications) для существующего пользователя
+              // остаёмся на открытой странице, а нового пользователя ведём на онбординг.
+              if (data.isNew || pathname === "/") {
+                window.location.href = data.redirectTo || "/feed";
+              } else {
+                window.location.reload();
+              }
             }
           })
           .catch(() => {});

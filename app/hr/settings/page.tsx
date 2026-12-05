@@ -29,6 +29,7 @@ export const dynamic = "force-dynamic";
 export default async function HotelSettingsPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("TEAM")) redirect("/hr");
 

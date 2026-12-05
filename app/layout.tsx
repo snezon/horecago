@@ -3,10 +3,11 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Link from "next/link";
 import Script from "next/script";
-import { LogOut } from "lucide-react";
+import { Bell, LogOut } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { getUserWorkspaces } from "@/lib/domain/workspace";
+import { unreadCount } from "@/lib/domain/notifications";
 import { ResendVerification } from "@/app/_components/ResendVerification";
 import { SupportWidget } from "@/app/_components/SupportWidget";
 import { WorkspaceSwitcher } from "@/app/_components/WorkspaceSwitcher";
@@ -32,9 +33,10 @@ export default async function RootLayout({
 }) {
   const session = await getCurrentSession();
   const user = session?.user ?? null;
-  const [hotelCtx, workspaceData] = await Promise.all([
+  const [hotelCtx, workspaceData, unreadNotifications] = await Promise.all([
     user?.role === "HR" ? getHotelContext(user.id) : Promise.resolve(null),
     user ? getUserWorkspaces(user.id, user.role, session?.activeOrgId ?? null) : Promise.resolve(null),
+    user ? unreadCount(user.id) : Promise.resolve(0),
   ]);
 
   return (
@@ -96,6 +98,7 @@ export default async function RootLayout({
                       {hotelCtx.can("TIMESHEET") && <PillLink href="/hr/timesheet">Табель</PillLink>}
                       {hotelCtx.can("ANALYTICS") && <PillLink href="/hr/analytics">Аналитика</PillLink>}
                       {hotelCtx.can("TEAM") && <PillLink href="/hr/settings">Настройки</PillLink>}
+                      <PillLink href="/profile">Профиль</PillLink>
                     </>
                   )}
 
@@ -112,6 +115,19 @@ export default async function RootLayout({
               <div className="shrink-0 flex items-center gap-0.5 sm:gap-1">
                 {user ? (
                   <>
+                    <Link
+                      href="/notifications"
+                      aria-label="Уведомления"
+                      title="Уведомления"
+                      className="relative inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-black/55 hover:text-black hover:bg-black/[0.05] transition-colors"
+                    >
+                      <Bell className="w-4 h-4" />
+                      {unreadNotifications > 0 && (
+                        <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#4F46E5] text-white text-[10px] font-semibold flex items-center justify-center leading-none">
+                          {unreadNotifications > 9 ? "9+" : unreadNotifications}
+                        </span>
+                      )}
+                    </Link>
                     <SupportWidget userName={user.name || user.email || "Пользователь"} />
                     <form action="/api/auth/logout" method="post">
                       <button
@@ -163,6 +179,7 @@ export default async function RootLayout({
                     {hotelCtx.can("TIMESHEET") && <MobileNavLink href="/hr/timesheet">Табель</MobileNavLink>}
                     {hotelCtx.can("ANALYTICS") && <MobileNavLink href="/hr/analytics">Аналитика</MobileNavLink>}
                     {hotelCtx.can("TEAM") && <MobileNavLink href="/hr/settings">Настройки</MobileNavLink>}
+                    <MobileNavLink href="/profile">Профиль</MobileNavLink>
                   </>
                 )}
               </nav>

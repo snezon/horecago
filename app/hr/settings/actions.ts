@@ -18,6 +18,7 @@ import { createNotification } from "@/lib/domain/notifications";
 
 async function requireTeamAccess() {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("TEAM")) redirect("/hr");
   return { user, ctx };
@@ -44,7 +45,12 @@ export async function addTeamMember(formData: FormData) {
   if (!email || !email.includes("@")) return;
 
   const preset = ROLE_PRESETS[presetKey];
-  const role = preset?.role ?? "MANAGER";
+  const requestedRole = preset?.role ?? "MANAGER";
+  // Эскалация привилегий: только OWNER может выдавать роль OWNER
+  const role =
+    requestedRole === "OWNER" && ctx.membership.role !== "OWNER"
+      ? "MANAGER"
+      : requestedRole;
   const perms = readPermissionsFromForm(formData);
 
   let target = await prisma.user.findUnique({ where: { email } });
@@ -92,10 +98,23 @@ export async function updateMemberPermissions(formData: FormData) {
     if (formData.get(`perm_${p}`)) perms.push(p);
   }
 
+  const existingTarget = await prisma.membership.findUnique({
+    where: { userId_orgId: { userId: targetUserId, orgId: ctx.org.id } },
+  });
+  if (!existingTarget) return;
+  // Только OWNER может редактировать другого OWNER или повышать до OWNER
+  if (existingTarget.role === "OWNER" && ctx.membership.role !== "OWNER") return;
+  const nextRole =
+    role === "OWNER" && ctx.membership.role === "OWNER"
+      ? "OWNER"
+      : role === "SUPERVISOR"
+        ? "SUPERVISOR"
+        : "MANAGER";
+
   await prisma.membership.updateMany({
     where: { userId: targetUserId, orgId: ctx.org.id },
     data: {
-      role: role === "OWNER" ? "OWNER" : role === "SUPERVISOR" ? "SUPERVISOR" : "MANAGER",
+      role: nextRole,
       permissions: serializePermissions(perms),
       department,
     },
@@ -108,6 +127,12 @@ export async function removeTeamMember(formData: FormData) {
   const { user, ctx } = await requireTeamAccess();
   const targetUserId = String(formData.get("userId") ?? "");
   if (!targetUserId || targetUserId === user.id) return;
+
+  const existingTarget = await prisma.membership.findUnique({
+    where: { userId_orgId: { userId: targetUserId, orgId: ctx.org.id } },
+  });
+  if (!existingTarget) return;
+  if (existingTarget.role === "OWNER" && ctx.membership.role !== "OWNER") return;
 
   await prisma.membership.deleteMany({
     where: { userId: targetUserId, orgId: ctx.org.id },
@@ -227,12 +252,17 @@ export async function updateOrgRequisites(formData: FormData) {
   const kpp = String(formData.get("kpp") ?? "").trim() || null;
   const edoId = String(formData.get("edoId") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim() || null;
-  const plan = String(formData.get("plan")) === "PREMIUM" ? "PREMIUM" : "FREE";
+  const plan =
+    ctx.membership.role === "OWNER"
+      ? String(formData.get("plan")) === "PREMIUM"
+        ? "PREMIUM"
+        : "FREE"
+      : ctx.org.plan;
 
   let lat: number | undefined;
   let lng: number | undefined;
   let city: string | undefined;
-  if (address && address !== ctx.org.address) {
+  if (address && (address !== ctx.org.address || ctx.org.lat === null || ctx.org.lng === null)) {
     const geo = await geocodeAddress(address, ctx.org.city);
     if (geo) {
       lat = geo.lat;
@@ -272,11 +302,13 @@ export async function createOrgInviteAction(formData: FormData) {
   const department = String(formData.get("department") ?? "").trim() || null;
   const maxUses = Number(formData.get("maxUses") ?? 1);
   const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
+  const inviteRole =
+    preset.role === "OWNER" && ctx.membership.role !== "OWNER" ? "MANAGER" : preset.role;
 
   await createOrgInvite({
     orgId: ctx.org.id,
     createdById: user.id,
-    role: preset.role,
+    role: inviteRole,
     permissions: preset.permissions,
     department,
     maxUses,
@@ -305,18 +337,25 @@ export async function approveJoinRequestAction(formData: FormData) {
   if (!req) return;
 
   const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
+  const assignedRole =
+    preset.role === "OWNER" && ctx.membership.role !== "OWNER" ? "MANAGER" : preset.role;
+  const targetUser = await prisma.user.findUnique({
+    where: { id: req.userId },
+    select: { role: true, workerProfile: { select: { userId: true } } },
+  });
+
   await prisma.$transaction([
     prisma.membership.upsert({
       where: { userId_orgId: { userId: req.userId, orgId: ctx.org.id } },
       update: {
-        role: preset.role,
+        role: assignedRole,
         permissions: serializePermissions(preset.permissions),
         ...(req.note ? { department: req.note } : {}),
       },
       create: {
         userId: req.userId,
         orgId: ctx.org.id,
-        role: preset.role,
+        role: assignedRole,
         permissions: serializePermissions(preset.permissions),
         department: req.note,
       },
@@ -329,6 +368,20 @@ export async function approveJoinRequestAction(formData: FormData) {
         reviewedAt: new Date(),
       },
     }),
+    // Если пользователь регистрировался по коду отеля (ещё без workerProfile) —
+    // сразу переводим его роль в HR, чтобы при входе и клике по уведомлению он попадал в отель.
+    ...(targetUser && targetUser.role === "WORKER" && !targetUser.workerProfile
+      ? [
+          prisma.user.update({
+            where: { id: req.userId },
+            data: { role: "HR" },
+          }),
+          prisma.session.updateMany({
+            where: { userId: req.userId },
+            data: { activeOrgId: ctx.org.id },
+          }),
+        ]
+      : []),
   ]);
 
   await createNotification({

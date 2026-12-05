@@ -19,7 +19,7 @@ export interface AccrualRow {
   isFactHours: boolean;
   hourlyRate: number;
   grossAmount: number;
-  payoutState: "PAID" | "TO_PAY" | "PENDING_REVIEW" | "IN_PROGRESS";
+  payoutState: "PAID" | "TO_PAY" | "PENDING_REVIEW" | "IN_PROGRESS" | "NO_SHOW";
 }
 
 export interface HotelPayoutSummary {
@@ -59,6 +59,9 @@ function accrualStatusPill(state: AccrualRow["payoutState"]) {
   }
   if (state === "TO_PAY") {
     return { label: "К оплате", cls: "bg-[#EEF2FF] text-[#4338CA]" };
+  }
+  if (state === "NO_SHOW") {
+    return { label: "Невыход", cls: "bg-[#FBCFE8] text-[#9D174D]" };
   }
   if (state === "IN_PROGRESS") {
     return { label: "Идёт смена", cls: "bg-black/[0.06] text-black/65" };
@@ -507,6 +510,8 @@ export function AgencyFinanceBoard({
                             applicationId={row.id}
                             isPaid={row.payoutState === "PAID"}
                           />
+                        ) : row.payoutState === "NO_SHOW" ? (
+                          <span className="text-[11px] font-light text-black/35">Не оплачивается</span>
                         ) : (
                           <span className="text-[11px] font-light text-black/35">Ждём чекин</span>
                         )}
@@ -613,20 +618,28 @@ export function AgencyFinanceBoard({
                   </div>
 
                   <div className="flex md:justify-end items-center gap-2 flex-wrap">
-                    <a
-                      href={`/api/hr/export-upd?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}`}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
-                    >
-                      <FileCode2 className="w-3.5 h-3.5" />
-                      УПД XML 5.03
-                    </a>
-                    <a
-                      href={`/api/hr/export-1c?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}`}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-4 py-2 text-xs font-medium hover:bg-[#F4F4F5] transition-colors"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      Реестр 1С
-                    </a>
+                    {h.confirmedHours > 0 ? (
+                      <>
+                        <a
+                          href={`/api/hr/export-upd?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}`}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
+                        >
+                          <FileCode2 className="w-3.5 h-3.5" />
+                          УПД XML 5.03
+                        </a>
+                        <a
+                          href={`/api/hr/export-1c?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}`}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-4 py-2 text-xs font-medium hover:bg-[#F4F4F5] transition-colors"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          Реестр 1С
+                        </a>
+                      </>
+                    ) : (
+                      <span className="text-xs font-light text-black/40">
+                        Нет подтверждённых часов
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}

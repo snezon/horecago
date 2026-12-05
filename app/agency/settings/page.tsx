@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function AgencySettingsPage({
   searchParams,
 }: {
-  searchParams: { saved?: string; password?: string };
+  searchParams: { saved?: string; password?: string; error?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
@@ -22,8 +22,11 @@ export default async function AgencySettingsPage({
   const [agencyId] = await agencyIdsOf(user.id);
   if (!agencyId) redirect("/onboarding/agency");
 
-  const [org, joinCode, members, invites, joinRequests] = await Promise.all([
+  const [org, myMembership, joinCode, members, rawInvites, joinRequests] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
+    prisma.membership.findUnique({
+      where: { userId_orgId: { userId: user.id, orgId: agencyId } },
+    }),
     ensureOrgJoinCode(agencyId),
     prisma.membership.findMany({
       where: { orgId: agencyId },
@@ -42,6 +45,8 @@ export default async function AgencySettingsPage({
   ]);
 
   if (!org) redirect("/onboarding/agency");
+  const isOwner = myMembership?.role === "OWNER";
+  const invites = rawInvites.filter((i) => i.usedCount < i.maxUses);
 
   const appUrl = process.env.APP_URL || "https://horecago.tech";
 
@@ -63,6 +68,11 @@ export default async function AgencySettingsPage({
         <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>Реквизиты агентства сохранены и будут подставляться в УПД.</span>
+        </div>
+      )}
+      {searchParams.error === "owner_only" && (
+        <div className="rounded-[18px] bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+          Редактировать реквизиты и управлять командой может только руководитель (владелец) агентства.
         </div>
       )}
 
@@ -145,14 +155,20 @@ export default async function AgencySettingsPage({
             </div>
           </div>
 
-          <div className="pt-1">
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-6 py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
-            >
-              Сохранить реквизиты
-            </button>
-          </div>
+          {isOwner ? (
+            <div className="pt-1">
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-6 py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+              >
+                Сохранить реквизиты
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-black/45">
+              Изменять реквизиты и управлять доступом команды может только руководитель агентства.
+            </p>
+          )}
         </form>
       </section>
 
@@ -163,33 +179,35 @@ export default async function AgencySettingsPage({
           <h2 className="text-lg font-medium text-[#111111]">Команда агентства и приглашения</h2>
         </div>
 
-        <AgencyAccessPanel
-          joinCode={joinCode}
-          appUrl={appUrl}
-          joinRequests={joinRequests.map((r) => ({
-            id: r.id,
-            userId: r.userId,
-            userName: r.user.name || r.user.email,
-            userEmail: r.user.email,
-            note: r.note,
-            createdAtLabel: r.createdAt.toLocaleDateString("ru-RU", {
-              day: "numeric",
-              month: "short",
-            }),
-          }))}
-          invites={invites.map((i) => ({
-            id: i.id,
-            token: i.token,
-            roleLabel: i.role === "OWNER" ? "Руководитель агентства" : "Менеджер / рекрутер",
-            department: i.department,
-            usedCount: i.usedCount,
-            maxUses: i.maxUses,
-            expiresAtLabel: i.expiresAt.toLocaleDateString("ru-RU", {
-              day: "numeric",
-              month: "short",
-            }),
-          }))}
-        />
+        {isOwner && (
+          <AgencyAccessPanel
+            joinCode={joinCode}
+            appUrl={appUrl}
+            joinRequests={joinRequests.map((r) => ({
+              id: r.id,
+              userId: r.userId,
+              userName: r.user.name || r.user.email,
+              userEmail: r.user.email,
+              note: r.note,
+              createdAtLabel: r.createdAt.toLocaleDateString("ru-RU", {
+                day: "numeric",
+                month: "short",
+              }),
+            }))}
+            invites={invites.map((i) => ({
+              id: i.id,
+              token: i.token,
+              roleLabel: i.role === "OWNER" ? "Руководитель агентства" : "Менеджер / рекрутер",
+              department: i.department,
+              usedCount: i.usedCount,
+              maxUses: i.maxUses,
+              expiresAtLabel: i.expiresAt.toLocaleDateString("ru-RU", {
+                day: "numeric",
+                month: "short",
+              }),
+            }))}
+          />
+        )}
 
         {members.length > 0 && (
           <div className="rounded-[20px] bg-white border border-black/[0.08] overflow-hidden">
@@ -219,7 +237,7 @@ export default async function AgencySettingsPage({
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
                       {m.role === "OWNER" ? "Руководитель" : "Менеджер"}
                     </span>
-                    {m.userId !== user.id && (
+                    {isOwner && m.userId !== user.id && m.role !== "OWNER" && (
                       <form action={removeAgencyTeamMember}>
                         <input type="hidden" name="userId" value={m.userId} />
                         <button

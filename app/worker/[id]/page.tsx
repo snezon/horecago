@@ -19,6 +19,7 @@ import { canSeeWorkerContacts } from "@/lib/domain/contacts-access";
 import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { representingAgencies } from "@/lib/domain/representation";
 import { canViewWorkerDocuments } from "@/lib/domain/documents";
+import { getHotelContext } from "@/lib/domain/permissions";
 import { agencyLabel, representedNotice } from "@/lib/agency-label";
 
 const kindLabel: Record<string, string> = {
@@ -37,6 +38,8 @@ export default async function WorkerPage({
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
   if (user.role !== "HR") redirect("/");
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("AGENCIES")) redirect("/hr");
 
   const worker = await prisma.user.findUnique({
     where: { id: params.id },
@@ -51,18 +54,18 @@ export default async function WorkerPage({
   });
   if (!worker || worker.role !== "WORKER" || !worker.workerProfile) notFound();
 
-  // HR's own open shifts (for invite dropdown)
+  // Открытые смены активного отеля (для выпадашки приглашения)
   const myShifts = await prisma.shift.findMany({
-    where: { hrId: user.id, status: "OPEN", shiftEnd: { gte: new Date() } },
+    where: { orgId: ctx.org.id, status: "OPEN", shiftEnd: { gte: new Date() } },
     include: { position: true },
     orderBy: { shiftStart: "asc" },
   });
 
-  // Existing applications between this worker and HR's shifts
+  // Существующие отклики/приглашения между этим соискателем и активным отелем
   const existingApps = await prisma.application.findMany({
     where: {
       workerId: worker.id,
-      shift: { hrId: user.id },
+      shift: { orgId: ctx.org.id },
     },
     include: { shift: { include: { position: true } } },
     orderBy: { createdAt: "desc" },
@@ -81,7 +84,7 @@ export default async function WorkerPage({
   const canSeeDocuments = await canViewWorkerDocuments(user.id, worker.id);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
       <Link href="/workers" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
         <ArrowLeft className="w-4 h-4" /> К соискателям
       </Link>

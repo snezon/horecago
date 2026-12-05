@@ -310,9 +310,11 @@ export default async function AgencyWorkersPage({
         ? "Карточка сотрудника обновлена."
         : searchParams.ok === "removed"
           ? "Сотрудник удалён из базы агентства."
-          : searchParams.ok === "adopted"
-            ? "Самостоятельный сотрудник добавлен в базу вашего агентства — теперь его можно подавать на смены."
-            : undefined;
+          : searchParams.ok === "invited_worker"
+            ? "Исполнителю отправлен запрос на добавление в базу — его контакты и документы откроются после согласия в профиле."
+            : searchParams.ok === "adopted"
+              ? "Самостоятельный сотрудник добавлен в базу вашего агентства — теперь его можно подавать на смены."
+              : undefined;
   const bannerError =
     searchParams.error === "missing_fields"
       ? "Укажите ФИО и корректный номер телефона сотрудника."

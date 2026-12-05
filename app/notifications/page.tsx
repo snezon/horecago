@@ -12,7 +12,7 @@ export default async function NotificationsPage() {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
       <h1 className="text-3xl font-bold">Уведомления</h1>
 
       {publicKey ? (

@@ -119,6 +119,13 @@ function statusPill(s: ShiftBoardItem): {
       barColor: "bg-[#5250F7]",
     };
   }
+  if (s.status === "CLOSED" && s.hiredCount < s.headcount) {
+    return {
+      label: "Закрыта",
+      className: "bg-black/[0.06] text-black/60",
+      barColor: "bg-black/25",
+    };
+  }
   if (s.status === "CLOSED" || s.hiredCount >= s.headcount) {
     return {
       label: "Укомплектована",

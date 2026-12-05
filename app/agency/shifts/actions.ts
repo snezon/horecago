@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { checkWorkerEligibility, isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
+import { revokeRepresentation } from "@/lib/domain/representation";
 import { normalizeDigits, validateRussianInn } from "@/lib/domain/verification";
 import { syncContractorToJump } from "@/lib/domain/jump-finance";
 import { geocodeAddress } from "@/lib/domain/geo";
@@ -48,7 +49,12 @@ export async function submitAgencyCandidate(formData: FormData) {
   const note = String(formData.get("note") ?? "").trim() || null;
 
   const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
-  if (!shift || shift.status !== "OPEN") {
+  if (
+    !shift ||
+    shift.status !== "OPEN" ||
+    shift.shiftEnd.getTime() <= Date.now() ||
+    shift.hiredCount >= shift.headcount
+  ) {
     redirect("/agency/shifts?error=shift_closed");
   }
 
@@ -71,13 +77,14 @@ export async function submitAgencyCandidate(formData: FormData) {
   let workerId = existingWorkerId;
   let resolvedName = quickName;
   let resolvedPhone = quickPhone;
+  let isNewQuickWorker = false;
 
   if (!workerId) {
     if (!quickName || !quickPhone) {
       redirect("/agency/shifts?error=missing_worker");
     }
     // Ищем работника по ИНН или телефону, чтобы не плодить дубли и не обходить ЧС
-    let worker = await prisma.user.findFirst({
+    const existingWorker = await prisma.user.findFirst({
       where: {
         role: "WORKER",
         OR: [
@@ -85,11 +92,43 @@ export async function submitAgencyCandidate(formData: FormData) {
           { phone: quickPhone },
         ],
       },
+      include: {
+        representations: { where: { agencyId, status: "ACTIVE" }, select: { agencyId: true } },
+      },
     });
 
-    if (!worker) {
+    if (existingWorker) {
+      const isAlreadyOurs = existingWorker.representations.length > 0;
+      const isSynthetic = existingWorker.email.endsWith("@agency.horecago.local");
+      // 152-ФЗ: если это самостоятельный зарегистрированный работник не из нашей базы —
+      // не привязываем его насильно и не переписываем профиль, а отправляем запрос на согласие.
+      if (!isAlreadyOurs && !isSynthetic) {
+        const agencyOrg = await prisma.org.findUnique({
+          where: { id: agencyId },
+          select: { name: true },
+        });
+        await prisma.representation.upsert({
+          where: { workerId_agencyId: { workerId: existingWorker.id, agencyId } },
+          update: { status: "PENDING" },
+          create: { workerId: existingWorker.id, agencyId, status: "PENDING" },
+        });
+        await createNotification({
+          userId: existingWorker.id,
+          kind: "AGENCY_INVITE",
+          title: `Запрос от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
+          body: "Агентство хочет добавить вас в свою базу и подавать на смены. Подтвердите или отклоните запрос в профиле.",
+          url: "/profile",
+        }).catch(() => {});
+        revalidatePath("/agency/workers");
+        redirect("/agency/shifts?ok=worker_invited");
+      }
+      workerId = existingWorker.id;
+      resolvedName = existingWorker.name || quickName;
+      resolvedPhone = existingWorker.phone || quickPhone;
+    } else {
+      isNewQuickWorker = true;
       const syntheticEmail = `w.${quickPhone.replace(/\D/g, "")}@agency.horecago.local`;
-      worker = await prisma.user.upsert({
+      const created = await prisma.user.upsert({
         where: { email: syntheticEmail },
         update: { name: quickName, phone: quickPhone },
         create: {
@@ -106,33 +145,78 @@ export async function submitAgencyCandidate(formData: FormData) {
           },
         },
       });
+      workerId = created.id;
+      resolvedName = created.name || quickName;
+      resolvedPhone = created.phone || quickPhone;
     }
-
-    workerId = worker.id;
-    resolvedName = worker.name || quickName;
-    resolvedPhone = worker.phone || quickPhone;
   } else {
-    const existingUser = await prisma.user.findUnique({
-      where: { id: workerId },
-      select: { name: true, phone: true },
+    const existingUser = await prisma.user.findFirst({
+      where: { id: workerId, role: "WORKER" },
+      include: {
+        representations: { where: { agencyId, status: "ACTIVE" }, select: { agencyId: true } },
+      },
     });
-    if (existingUser) {
-      resolvedName = existingUser.name || "";
-      resolvedPhone = existingUser.phone || "";
+    if (!existingUser) {
+      redirect("/agency/shifts?error=missing_worker");
+    }
+    // 152-ФЗ: самостоятельного исполнителя без активного согласия с агентством нельзя подавать без его подтверждения
+    if (existingUser.representations.length === 0) {
+      const agencyOrg = await prisma.org.findUnique({
+        where: { id: agencyId },
+        select: { name: true },
+      });
+      await prisma.representation.upsert({
+        where: { workerId_agencyId: { workerId: existingUser.id, agencyId } },
+        update: { status: "PENDING" },
+        create: { workerId: existingUser.id, agencyId, status: "PENDING" },
+      });
+      await createNotification({
+        userId: existingUser.id,
+        kind: "AGENCY_INVITE",
+        title: `Запрос от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
+        body: `Агентство хочет предложить вам смену «${shift.title}». Подтвердите сотрудничество в профиле.`,
+        url: "/profile",
+      }).catch(() => {});
+      revalidatePath("/agency/workers");
+      redirect("/agency/shifts?ok=worker_invited");
+    }
+    resolvedName = existingUser.name || "";
+    resolvedPhone = existingUser.phone || "";
+  }
+
+  // Сначала проверяем допуск СБ / ЧС и отсутствие чужой заявки — ДО любых мутаций БД!
+  if (shift.orgId) {
+    const eligibility = await checkWorkerEligibility(shift.orgId, workerId);
+    if (!eligibility.allowed) {
+      const msg = encodeURIComponent(eligibility.reason || "Кандидат заблокирован отелем");
+      redirect(`/agency/shifts?error=blocked&msg=${msg}`);
     }
   }
 
-  // Привязываем к пулу агентства и добавляем навык по позиции смены
-  await prisma.representation.upsert({
-    where: { workerId_agencyId: { workerId, agencyId } },
-    update: { status: "ACTIVE", activatedAt: new Date() },
-    create: {
-      workerId,
-      agencyId,
-      status: "ACTIVE",
-      activatedAt: new Date(),
-    },
+  const existingApp = await prisma.application.findUnique({
+    where: { shiftId_workerId: { shiftId: shift.id, workerId } },
+    select: { status: true, agencyId: true },
   });
+  if (existingApp && existingApp.status === "HIRED") {
+    redirect("/agency/shifts?error=already_hired");
+  }
+  if (existingApp && existingApp.status === "PENDING" && existingApp.agencyId !== agencyId) {
+    redirect("/agency/shifts?error=already_applied");
+  }
+
+  // Привязываем к пулу агентства (для нового быстрого работника) и добавляем навык по позиции смены
+  if (isNewQuickWorker) {
+    await prisma.representation.upsert({
+      where: { workerId_agencyId: { workerId, agencyId } },
+      update: { status: "ACTIVE", activatedAt: new Date() },
+      create: {
+        workerId,
+        agencyId,
+        status: "ACTIVE",
+        activatedAt: new Date(),
+      },
+    });
+  }
   await prisma.workerSkill.upsert({
     where: { workerId_positionId: { workerId, positionId: shift.positionId } },
     update: {},
@@ -206,24 +290,6 @@ export async function submitAgencyCandidate(formData: FormData) {
         jumpContractorId: syncedJumpId,
       },
     });
-  }
-
-  // Жёсткая проверка Чёрного списка и отказа СБ отеля
-  if (shift.orgId) {
-    const eligibility = await checkWorkerEligibility(shift.orgId, workerId);
-    if (!eligibility.allowed) {
-      const msg = encodeURIComponent(eligibility.reason || "Кандидат заблокирован отелем");
-      redirect(`/agency/shifts?error=blocked&msg=${msg}`);
-    }
-  }
-
-  // Не перезаписываем уже подтверждённую (HIRED) заявку другого канала или агентства
-  const existingApp = await prisma.application.findUnique({
-    where: { shiftId_workerId: { shiftId: shift.id, workerId } },
-    select: { status: true },
-  });
-  if (existingApp && existingApp.status === "HIRED") {
-    redirect("/agency/shifts?error=already_hired");
   }
 
   // Создаём (или обновляем) заявку на смену
@@ -417,11 +483,37 @@ export async function addAgencyWorker(formData: FormData) {
         { phone },
       ],
     },
+    include: {
+      representations: { where: { agencyId, status: "ACTIVE" }, select: { agencyId: true } },
+    },
   });
+
+  // 152-ФЗ: если это уже существующий самостоятельный работник (не из нашей базы и не синтетический аккаунт),
+  // не перезаписываем его профиль и не открываем паспорт без согласия — шлём запрос на подтверждение.
+  if (worker && worker.representations.length === 0 && !worker.email.endsWith("@agency.horecago.local")) {
+    const agencyOrg = await prisma.org.findUnique({
+      where: { id: agencyId },
+      select: { name: true },
+    });
+    await prisma.representation.upsert({
+      where: { workerId_agencyId: { workerId: worker.id, agencyId } },
+      update: { status: "PENDING" },
+      create: { workerId: worker.id, agencyId, status: "PENDING" },
+    });
+    await createNotification({
+      userId: worker.id,
+      kind: "AGENCY_INVITE",
+      title: `Запрос от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
+      body: "Агентство хочет добавить вас в свою базу и подавать на смены. Подтвердите или отклоните запрос в разделе «Профиль».",
+      url: "/profile",
+    }).catch(() => {});
+    revalidatePath("/agency/workers");
+    redirect("/agency/workers?ok=invited_worker");
+  }
 
   if (!worker) {
     const syntheticEmail = `w.${phone.replace(/\D/g, "")}@agency.horecago.local`;
-    worker = await prisma.user.upsert({
+    const created = await prisma.user.upsert({
       where: { email: syntheticEmail },
       update: { name, phone },
       create: {
@@ -432,11 +524,13 @@ export async function addAgencyWorker(formData: FormData) {
         emailVerifiedAt: new Date(),
       },
     });
+    worker = { ...created, representations: [] };
   } else if (name && worker.name !== name) {
-    worker = await prisma.user.update({
+    const updated = await prisma.user.update({
       where: { id: worker.id },
       data: { name },
     });
+    worker = { ...updated, representations: worker.representations };
   }
 
   await prisma.workerProfile.upsert({
@@ -577,8 +671,8 @@ export async function updateAgencyWorker(formData: FormData) {
       city,
       cityKey: cityKeyOf(city),
       homeAddress,
-      ...(homeLat !== null ? { homeLat } : {}),
-      ...(homeLng !== null ? { homeLng } : {}),
+      homeLat: homeAddress ? homeLat : null,
+      homeLng: homeAddress ? homeLng : null,
       metro,
       birthDate,
       inn,
@@ -634,10 +728,7 @@ export async function removeAgencyWorker(formData: FormData) {
   const workerId = String(formData.get("workerId") ?? "").trim();
   if (!workerId) redirect("/agency/workers");
 
-  await prisma.representation.updateMany({
-    where: { workerId, agencyId, status: "ACTIVE" },
-    data: { status: "REVOKED", revokedAt: new Date() },
-  });
+  await revokeRepresentation(workerId, agencyId);
 
   revalidatePath("/agency/workers");
   revalidatePath("/agency/shifts");
@@ -645,7 +736,8 @@ export async function removeAgencyWorker(formData: FormData) {
 }
 
 /**
- * Добавляет самостоятельно зарегистрированного исполнителя в базу агентства в 1 клик.
+ * Отправляет самостоятельно зарегистрированному исполнителю запрос на вступление в базу агентства
+ * (152-ФЗ: доступ к контактам и документам открывается только после подтверждения работника в /profile).
  */
 export async function adoptSelfRegisteredWorker(formData: FormData) {
   const user = await requireUser();
@@ -656,35 +748,40 @@ export async function adoptSelfRegisteredWorker(formData: FormData) {
   const workerId = String(formData.get("workerId") ?? "").trim();
   if (!workerId) redirect("/agency/workers");
 
-  const [worker, agencyOrg] = await Promise.all([
+  const [worker, agencyOrg, existingRep] = await Promise.all([
     prisma.user.findFirst({
       where: { id: workerId, role: "WORKER" },
       select: { id: true },
     }),
     prisma.org.findUnique({ where: { id: agencyId }, select: { name: true } }),
+    prisma.representation.findUnique({
+      where: { workerId_agencyId: { workerId, agencyId } },
+      select: { status: true },
+    }),
   ]);
   if (!worker) redirect("/agency/workers");
 
-  await prisma.representation.upsert({
-    where: { workerId_agencyId: { workerId: worker.id, agencyId } },
-    update: { status: "ACTIVE", activatedAt: new Date() },
-    create: {
-      workerId: worker.id,
-      agencyId,
-      status: "ACTIVE",
-      activatedAt: new Date(),
-    },
-  });
+  if (existingRep?.status !== "ACTIVE") {
+    await prisma.representation.upsert({
+      where: { workerId_agencyId: { workerId: worker.id, agencyId } },
+      update: { status: "PENDING" },
+      create: {
+        workerId: worker.id,
+        agencyId,
+        status: "PENDING",
+      },
+    });
 
-  await createNotification({
-    userId: worker.id,
-    kind: "AGENCY_ADOPTED",
-    title: `HR-агентство «${agencyOrg?.name || "Агентство"}» добавило вас в базу`,
-    body: "Теперь агентство может предлагать вам смены. Управлять доступом агентств можно в разделе «Профиль».",
-    url: "/profile",
-  }).catch(() => {});
+    await createNotification({
+      userId: worker.id,
+      kind: "AGENCY_INVITE",
+      title: `Запрос от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
+      body: "Агентство хочет добавить вас в свою базу и предлагать смены. Подтвердите или отклоните запрос в разделе «Профиль».",
+      url: "/profile",
+    }).catch(() => {});
+  }
 
   revalidatePath("/agency/workers");
   revalidatePath("/agency/shifts");
-  redirect("/agency/workers?ok=adopted");
+  redirect("/agency/workers?ok=invited_worker");
 }

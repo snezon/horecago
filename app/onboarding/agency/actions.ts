@@ -4,10 +4,14 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createOrg } from "@/lib/domain/orgs";
-import { cityKeyOf } from "@/lib/domain/city";
+import { agencyIdsOf } from "@/lib/domain/access";
 
 export async function saveAgencyOnboarding(formData: FormData) {
   const user = await requireUser();
+  if (user.role !== "AGENCY") redirect("/");
+
+  const existing = await agencyIdsOf(user.id);
+  if (existing.length > 0) redirect("/agency/shifts");
 
   const name = String(formData.get("name") ?? "").trim();
   const contactName = String(formData.get("contactName") ?? "").trim();
@@ -25,5 +29,5 @@ export async function saveAgencyOnboarding(formData: FormData) {
 
   await createOrg({ type: "AGENCY", name, legalName, inn, city, ownerUserId: user.id });
 
-  redirect("/agency");
+  redirect("/agency/shifts");
 }

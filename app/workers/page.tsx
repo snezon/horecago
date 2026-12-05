@@ -72,6 +72,7 @@ export default async function WorkersPage({
   if (user.role !== "HR") redirect("/");
 
   const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("AGENCIES")) redirect("/hr");
   const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
 
   // Подбор под смену: условия берём из неё самой, чтобы заказчику не
@@ -81,10 +82,7 @@ export default async function WorkersPage({
     ? await prisma.shift.findFirst({
         where: {
           id: searchParams.shift,
-          OR: [
-            { hrId: user.id },
-            ...(ctx ? [{ orgId: ctx.org.id }] : []),
-          ],
+          orgId: ctx.org.id,
         },
         include: { position: true },
       })

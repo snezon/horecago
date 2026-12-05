@@ -92,9 +92,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(appUrl(target));
   }
 
-  // Вернувшийся пользователь: прежняя маршрутизация по незаполненному профилю.
+  // Вернувшийся пользователь: если HR уже состоит в команде отеля по инвайту,
+  // не заставляем его заполнять онбординг создания нового отеля.
   if (user.role === "HR" && !user.hrProfile) {
-    return NextResponse.redirect(appUrl("/onboarding/hr"));
+    const hasHotelMembership = await prisma.membership.findFirst({
+      where: { userId: user.id, org: { type: "CLIENT" } },
+      select: { orgId: true },
+    });
+    if (!hasHotelMembership) {
+      return NextResponse.redirect(appUrl("/onboarding/hr"));
+    }
   }
   if (user.role === "WORKER" && !user.workerProfile) {
     return NextResponse.redirect(appUrl("/onboarding/worker"));

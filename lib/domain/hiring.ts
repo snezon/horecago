@@ -22,9 +22,7 @@ export async function hireApplication(
     });
     if (!application) return "NOT_FOUND";
     if (expectOrgId) {
-      const sameOrg = application.shift.orgId === expectOrgId;
-      const sameHr = expectHrId ? application.shift.hrId === expectHrId : false;
-      if (!sameOrg && !sameHr) return "NOT_FOUND";
+      if (application.shift.orgId !== expectOrgId) return "NOT_FOUND";
     } else if (expectHrId && application.shift.hrId !== expectHrId) {
       return "NOT_FOUND";
     }
@@ -85,6 +83,8 @@ export async function syncShiftStatus(shiftId: string): Promise<SyncStatusResult
   let shift = await prisma.shift.findUnique({ where: { id: shiftId } });
   if (!shift) return "NOT_FOUND";
   if (shift.status === "REQUESTED") return "REQUESTED";
+  // Закрытая вручную смена (когда набрано меньше headcount) не переоткрывается автоматически.
+  if (shift.status === "CLOSED" && shift.hiredCount < shift.headcount) return "CLOSED";
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const nextStatus = shift.hiredCount >= shift.headcount ? "CLOSED" : "OPEN";
@@ -123,8 +123,11 @@ export async function releaseHire(
     include: { shift: true },
   });
   if (!application) return "NOT_FOUND";
-  const sameOrg = expectOrgId ? application.shift.orgId === expectOrgId : false;
-  if (application.shift.hrId !== expectHrId && !sameOrg) return "NOT_FOUND";
+  if (expectOrgId) {
+    if (application.shift.orgId !== expectOrgId) return "NOT_FOUND";
+  } else if (application.shift.hrId !== expectHrId) {
+    return "NOT_FOUND";
+  }
   if (application.status !== "HIRED") return "NOT_HIRED";
 
   const taken = await prisma.application.updateMany({

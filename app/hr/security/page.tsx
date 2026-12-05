@@ -21,6 +21,7 @@ export default async function SecurityQueuePage({
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
 
@@ -43,7 +44,7 @@ export default async function SecurityQueuePage({
     prisma.application.findMany({
       where: {
         shift: {
-          OR: [{ orgId: ctx.org.id }, { hr: { memberships: { some: { orgId: ctx.org.id } } } }],
+          orgId: ctx.org.id,
         },
       },
       include: {
@@ -105,7 +106,7 @@ export default async function SecurityQueuePage({
   const allWorkerIds = allRows.map((r) => r.worker.id);
   const latestChecks = allWorkerIds.length
     ? await prisma.candidateCheck.findMany({
-        where: { workerId: { in: allWorkerIds } },
+        where: { orgId: ctx.org.id, workerId: { in: allWorkerIds } },
         orderBy: { createdAt: "desc" },
       })
     : [];

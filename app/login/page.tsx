@@ -134,7 +134,7 @@ function LoginForm() {
 
   if (sent) {
     return (
-      <div className="max-w-md mx-auto py-8 sm:py-12">
+      <div className="max-w-md mx-auto px-4 py-8 sm:py-12">
         <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.05)] p-7 sm:p-8 text-center space-y-4">
           {bounce ? (
             <>
@@ -179,7 +179,7 @@ function LoginForm() {
   }
 
   return (
-    <div className="max-w-md mx-auto py-6 sm:py-12 space-y-5">
+    <div className="max-w-md mx-auto px-4 py-6 sm:py-12 space-y-5">
       <Link
         href="/"
         className="inline-flex items-center gap-1.5 text-xs font-medium text-black/50 hover:text-[#111111] transition-colors"

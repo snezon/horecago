@@ -23,6 +23,7 @@ async function workerRelatedToOrg(workerId: string, orgId: string): Promise<bool
 
 export async function saveAndVerifyCandidate(formData: FormData) {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
 
@@ -73,12 +74,14 @@ export async function saveAndVerifyCandidate(formData: FormData) {
 
 export async function setSecurityStatus(formData: FormData) {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
 
   const workerId = String(formData.get("workerId") ?? "");
   const status = String(formData.get("sbStatus") ?? "PENDING");
   if (!workerId || !["APPROVED", "REJECTED", "PENDING"].includes(status)) return;
+  if (!(await workerRelatedToOrg(workerId, ctx.org.id))) return;
 
   const now = new Date();
   const expires = status === "APPROVED" ? new Date(now.getTime() + 365 * 86_400_000) : null;
@@ -108,6 +111,7 @@ export async function setSecurityStatus(formData: FormData) {
 
 export async function setWorkerListStatus(formData: FormData) {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || (!ctx.can("SECURITY") && !ctx.can("CHECKIN") && !ctx.can("ANALYTICS"))) {
     redirect("/hr");
@@ -117,6 +121,7 @@ export async function setWorkerListStatus(formData: FormData) {
   const listStatus = String(formData.get("listStatus") ?? "NONE");
   const gradeNote = String(formData.get("gradeNote") ?? "").trim() || undefined;
   if (!workerId || !["NONE", "TOP", "BLACKLIST"].includes(listStatus)) return;
+  if (!(await workerRelatedToOrg(workerId, ctx.org.id))) return;
 
   await prisma.workerOrgClearance.upsert({
     where: { orgId_workerId: { orgId: ctx.org.id, workerId } },

@@ -43,7 +43,14 @@ export async function leaveReview(
   });
   if (!shift) return "NOT_FOUND";
 
-  const isEmployer = shift.hrId === authorId;
+  let isEmployer = shift.hrId === authorId;
+  if (!isEmployer && shift.orgId) {
+    const member = await prisma.membership.findUnique({
+      where: { userId_orgId: { userId: authorId, orgId: shift.orgId } },
+      select: { role: true },
+    });
+    isEmployer = Boolean(member);
+  }
   const application = isEmployer
     ? shift.applications[0]
     : shift.applications.find((a) => a.workerId === authorId);

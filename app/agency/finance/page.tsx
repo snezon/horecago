@@ -79,13 +79,10 @@ export default async function AgencyFinancePage() {
 
     let payoutState: AccrualRow["payoutState"];
     if (isNoShow) {
-      payoutState = "PENDING_REVIEW";
+      payoutState = "NO_SHOW";
     } else if (a.payoutStatus === "PAID") {
       payoutState = "PAID";
-    } else if (
-      a.supervisorConfirmedAt ||
-      (hasFact && (a.checkedOutAt || a.shift.shiftEnd.getTime() <= nowMs))
-    ) {
+    } else if (a.supervisorConfirmedAt) {
       payoutState = "TO_PAY";
     } else if (a.shift.shiftStart.getTime() <= nowMs && a.shift.shiftEnd.getTime() > nowMs) {
       payoutState = "IN_PROGRESS";
@@ -146,8 +143,8 @@ export default async function AgencyFinancePage() {
         contractNumber: "Открытый рынок",
         contractDate: null,
         vatRate: 0,
-        commissionPct: 0,
-        paymentDays: 7,
+        commissionPct: 3,
+        paymentDays: 14,
       });
     }
   }
@@ -206,13 +203,27 @@ export default async function AgencyFinancePage() {
     };
   });
 
+  // Диапазон выгрузки УПД/1С: если есть подтверждённые смены — охватываем их период,
+  // иначе берём текущий месяц (чтобы прошлый месяц не возвращал 400).
+  const confirmedDates = applications
+    .filter((a) => a.supervisorConfirmedAt && a.outcome !== "NO_SHOW")
+    .map((a) => a.shift.shiftStart.getTime());
+  const exportFrom =
+    confirmedDates.length > 0
+      ? new Date(Math.min(monthStart.getTime(), ...confirmedDates))
+      : monthStart;
+  const exportTo =
+    confirmedDates.length > 0
+      ? new Date(Math.max(monthEnd.getTime(), ...confirmedDates))
+      : monthEnd;
+
   return (
     <AgencyFinanceBoard
       agencyName={agencyOrg?.name || "Агентство"}
       accruals={accruals}
       hotels={hotels}
-      monthFrom={toYmd(monthStart)}
-      monthTo={toYmd(monthEnd)}
+      monthFrom={toYmd(exportFrom)}
+      monthTo={toYmd(exportTo)}
       monthLabel={monthLabel}
     />
   );

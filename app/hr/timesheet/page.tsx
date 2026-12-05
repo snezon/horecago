@@ -23,6 +23,7 @@ export default async function TimesheetPage({
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("TIMESHEET")) redirect("/hr");
 
@@ -32,11 +33,14 @@ export default async function TimesheetPage({
   const secondHalfFrom = toYmd(new Date(now.getFullYear(), now.getMonth(), 16));
   const secondHalfTo = toYmd(new Date(now.getFullYear(), now.getMonth() + 1, 0));
 
-  const fromStr = searchParams.from || firstHalfFrom;
-  const toStr = searchParams.to || secondHalfTo;
-
-  const from = new Date(`${fromStr}T00:00:00`);
-  const to = new Date(`${toStr}T23:59:59`);
+  const rawFromStr = searchParams.from || firstHalfFrom;
+  const rawToStr = searchParams.to || secondHalfTo;
+  const parsedFrom = new Date(`${rawFromStr}T00:00:00`);
+  const parsedTo = new Date(`${rawToStr}T23:59:59`);
+  const from = Number.isNaN(parsedFrom.getTime()) ? new Date(`${firstHalfFrom}T00:00:00`) : parsedFrom;
+  const to = Number.isNaN(parsedTo.getTime()) ? new Date(`${secondHalfTo}T23:59:59`) : parsedTo;
+  const fromStr = toYmd(from);
+  const toStr = toYmd(to);
 
   const ts = await buildHotelTimesheet({ orgId: ctx.org.id, from, to });
 

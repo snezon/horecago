@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { parsePermissions } from "@/lib/domain/permissions";
 
 /**
  * Кто вправе видеть документы работника — правило общее для всего, что
@@ -27,18 +28,35 @@ export async function canViewWorkerDocuments(
   });
   if (agencyLink) return true;
 
-  const application = await prisma.application.findFirst({
-    where: {
-      workerId: workerUserId,
-      shift: {
-        OR: [
-          { hrId: viewerUserId },
-          { org: { memberships: { some: { userId: viewerUserId } } } },
-        ],
-      },
-    },
+  // 152-ФЗ: в отеле сканы паспортов и медкнижек доступны только сотрудникам с правом SECURITY (или OWNER)
+  // той организации, на смену которой откликался или подавался данный работник.
+  const memberships = await prisma.membership.findMany({
+    where: { userId: viewerUserId, org: { type: "CLIENT" } },
+    select: { orgId: true, role: true, permissions: true },
   });
-  return Boolean(application);
+  const securityOrgIds = memberships
+    .filter((m) => m.role === "OWNER" || parsePermissions(m.permissions).includes("SECURITY"))
+    .map((m) => m.orgId);
+
+  if (securityOrgIds.length === 0) return false;
+
+  const [application, clearance] = await Promise.all([
+    prisma.application.findFirst({
+      where: {
+        workerId: workerUserId,
+        shift: { orgId: { in: securityOrgIds } },
+      },
+      select: { id: true },
+    }),
+    prisma.workerOrgClearance.findFirst({
+      where: {
+        workerId: workerUserId,
+        orgId: { in: securityOrgIds },
+      },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(application || clearance);
 }
 
 export async function canViewDocumentUrl(viewerUserId: string, url: string) {

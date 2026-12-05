@@ -179,6 +179,7 @@ export default async function FeedPage({
           payFrom: searchParams.from ?? "",
           payTo: searchParams.to ?? "",
           dates,
+          sort: sortMode === "near" ? "near" : "",
         }}
         days={days}
         hrefForDate={(next) => href({ dates: next.join(",") })}
@@ -201,7 +202,9 @@ export default async function FeedPage({
         )
       ) : groups.length === 0 ? (
         <div className="card text-center text-ink-500 py-12">
-          Под этот фильтр смен нет — попробуйте убрать часть условий
+          {shifts.length > 0
+            ? "Все найденные смены начинаются позже ближайших 7 дней — выберите дату в полосе выше или переключитесь на «Ближайшие ко мне»."
+            : "Под этот фильтр смен нет — попробуйте убрать часть условий"}
         </div>
       ) : (
         <div className="grid lg:grid-cols-3 gap-6 items-start">

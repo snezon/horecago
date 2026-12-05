@@ -11,6 +11,21 @@ import { prisma } from "@/lib/db";
  * 1) agencyCandidates — сотрудники из агентства
  * 2) selfRegisteredCandidates — сотрудники, зарегистрировавшиеся самостоятельно рядом
  */
+function maskSelfRegistered<T extends { phone: string | null; homeAddress: string | null; city: string | null; metro: string | null }>(
+  list: T[],
+): T[] {
+  return list.map((c) => {
+    const digits = (c.phone ?? "").replace(/\D/g, "");
+    const maskedPhone = digits.length >= 4 ? `+7 *** ***-**-${digits.slice(-2)}` : null;
+    const publicArea = [c.city, c.metro ? `м. ${c.metro}` : null].filter(Boolean).join(", ");
+    return {
+      ...c,
+      phone: maskedPhone,
+      homeAddress: publicArea || null,
+    };
+  });
+}
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: { id: string } },
@@ -47,19 +62,20 @@ export async function GET(
       shiftAddress: shift.address,
       shiftCity: shift.city,
       ...recs,
+      selfRegisteredCandidates: maskSelfRegistered(recs.selfRegisteredCandidates),
     });
   }
 
-  // HR отеля
+  // HR отеля: требуется право AGENCIES и принадлежность смены активному отелю
   const ctx = await getHotelContext(user.id);
-  const canView = shift.hrId === user.id || (ctx && shift.orgId === ctx.org.id);
-  if (!canView) {
+  const canView = Boolean(ctx && ctx.can("AGENCIES") && shift.orgId === ctx.org.id);
+  if (!canView || !ctx) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const recs = await recommendWorkersForShift({
     shiftId: shift.id,
-    orgId: ctx?.org.id ?? shift.orgId ?? undefined,
+    orgId: ctx.org.id,
     limitPerGroup: 15,
   });
 
@@ -67,5 +83,6 @@ export async function GET(
     shiftAddress: shift.address,
     shiftCity: shift.city,
     ...recs,
+    selfRegisteredCandidates: maskSelfRegistered(recs.selfRegisteredCandidates),
   });
 }

@@ -181,7 +181,7 @@ export async function publishShiftToAgencies(formData: FormData) {
   const shift = await prisma.shift.findFirst({
     where: {
       id,
-      OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
+      orgId: ctx.org.id,
     },
   });
   if (!shift || shift.status !== "REQUESTED") return;
@@ -236,27 +236,33 @@ export async function cancelShift(formData: FormData) {
 
 export async function updateShift(formData: FormData) {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   const id = String(formData.get("id"));
   const v = await prisma.shift.findUnique({ where: { id } });
-  const allowed =
+  const canEdit =
     v &&
-    (v.hrId === user.id || (ctx && ctx.can("SHIFTS") && v.orgId === ctx.org.id));
-  if (!allowed || !v) redirect("/hr");
+    ctx &&
+    v.orgId === ctx.org.id &&
+    (ctx.can("AGENCIES") ||
+      (ctx.can("SHIFTS") && v.status === "REQUESTED" && v.hrId === user.id));
+  if (!canEdit || !v) redirect("/hr");
 
   const title = String(formData.get("title") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
   const payment = Math.max(0, Number(formData.get("payment") ?? v.payment));
-  const hourlyRate = Number(formData.get("hourlyRate") ?? 0) || v.hourlyRate;
+  const hourlyRateRaw = String(formData.get("hourlyRate") ?? "").trim();
+  const hourlyRate = hourlyRateRaw === "" ? null : Number(hourlyRateRaw) || v.hourlyRate;
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim();
   const headcount = Math.max(v.hiredCount, Number(formData.get("headcount") ?? 1));
-  const visibility =
-    formData.get("visibility") === "PUBLIC"
+  const visibility = ctx.can("AGENCIES")
+    ? formData.get("visibility") === "PUBLIC"
       ? "PUBLIC"
       : formData.get("visibility") === "AGENCIES_ONLY"
         ? "AGENCIES_ONLY"
-        : v.visibility;
+        : v.visibility
+    : v.visibility;
 
   const when = parseWhen(formData);
   const { shiftStart, shiftEnd } = when;
@@ -299,13 +305,16 @@ export async function updateShift(formData: FormData) {
       headcount,
       shiftStart,
       shiftEnd,
+      isUrgent: isUrgentShift(shiftStart, new Date()),
       kind: when.kind,
       workHoursPerDay: when.workHoursPerDay,
       ...requirements,
       autoHireDecideAt,
     },
   });
-  await syncShiftStatus(id);
+  if (v.status !== "CLOSED") {
+    await syncShiftStatus(id);
+  }
 
   const changes = describeShiftChanges(v, {
     title,

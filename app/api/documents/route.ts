@@ -10,7 +10,7 @@ import { parseLocalDateInput } from "@/lib/datetime";
 import { appUrl } from "@/lib/app-url";
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
-const ALLOWED_DOC_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic"]);
+const ALLOWED_DOC_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]);
 const ALLOWED_DOC_KINDS = new Set(["PASSPORT", "MED_BOOK", "OTHER"]);
 
 function failDoc(req: NextRequest, basePath: string, error: string, status: number) {

@@ -31,7 +31,15 @@ export async function markOutcome(
     include: { shift: true, worker: true },
   });
   if (!application) return "NOT_FOUND";
-  if (application.shift.hrId !== hrUserId) return "NOT_OWNER";
+  let isEmployer = application.shift.hrId === hrUserId;
+  if (!isEmployer && application.shift.orgId) {
+    const member = await prisma.membership.findUnique({
+      where: { userId_orgId: { userId: hrUserId, orgId: application.shift.orgId } },
+      select: { role: true },
+    });
+    isEmployer = Boolean(member);
+  }
+  if (!isEmployer) return "NOT_OWNER";
   if (application.status !== "HIRED") return "NOT_HIRED";
   if (application.shift.shiftEnd.getTime() > now.getTime()) return "TOO_EARLY";
 

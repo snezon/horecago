@@ -49,11 +49,12 @@ export default async function AgencyShiftsPage({
       take: 250,
     }),
     prisma.position.findMany({ orderBy: { id: "asc" } }),
-    // Независимое HR-агентство видит ВСЕ опубликованные смены от всех отелей,
-    // ресторанов и компаний на платформе (а не только от привязанных по договору).
+    // Независимое HR-агентство видит ВСЕ актуальные опубликованные смены от всех отелей,
+    // ресторанов и компаний на платформе (ограничиваем окном от -14 дней, чтобы архив не вытеснял новые смены).
     prisma.shift.findMany({
       where: {
         status: { in: ["OPEN", "CLOSED"] },
+        shiftEnd: { gte: new Date(Date.now() - 14 * 86_400_000) },
       },
       include: {
         org: true,
@@ -232,16 +233,24 @@ export default async function AgencyShiftsPage({
   const bannerOk =
     searchParams.ok === "submitted"
       ? "Кандидат отправлен заказчику и поставлен в очередь СБ."
-      : searchParams.ok === "shift_created"
-        ? "Новая смена создана — теперь вы можете назначить на неё сотрудников."
-        : undefined;
+      : searchParams.ok === "worker_invited"
+        ? "Исполнителю отправлен запрос на сотрудничество — после его согласия в профиле вы сможете подавать его на смены."
+        : searchParams.ok === "shift_created"
+          ? "Новая смена создана — теперь вы можете назначить на неё сотрудников."
+          : undefined;
 
+  const errorMap: Record<string, string> = {
+    already_hired: "Этот сотрудник уже утверждён на данную смену.",
+    already_applied: "У этого сотрудника уже есть активная заявка на эту смену (напрямую или от другого агентства).",
+    shift_closed: "Смена уже закрыта, укомплектована или завершилась.",
+    not_accredited: "Отель временно приостановил работу с вашим агентством.",
+    missing_worker: "Выберите сотрудника из базы или заполните ФИО и телефон.",
+    invalid_shift: "Заполните все обязательные поля смены.",
+  };
   const bannerError = searchParams.error
     ? searchParams.msg
       ? decodeURIComponent(searchParams.msg)
-      : searchParams.error === "already_hired"
-        ? "Этот сотрудник уже утверждён на данную смену."
-        : "Не удалось выполнить действие — проверьте поля и статус смены."
+      : errorMap[searchParams.error] || "Не удалось выполнить действие — проверьте поля и статус смены."
     : undefined;
 
   return (

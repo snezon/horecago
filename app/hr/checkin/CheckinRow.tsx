@@ -33,6 +33,7 @@ export function CheckinBoardClient({
   doneItems,
   departments,
   myDepartment,
+  canSeeBudget = true,
   confirmedHours,
   confirmedBudgetLabel,
 }: {
@@ -42,6 +43,7 @@ export function CheckinBoardClient({
   doneItems: CheckinItemProps[];
   departments: string[];
   myDepartment?: string | null;
+  canSeeBudget?: boolean;
   confirmedHours: number;
   confirmedBudgetLabel: string;
 }) {
@@ -91,8 +93,12 @@ export function CheckinBoardClient({
         </div>
 
         <div className="px-4 py-2 rounded-full bg-[#F4F4F5] text-xs font-medium text-[#111111]">
-          В табеле: <span className="text-[#3F6212] font-semibold">{confirmedHours} ч</span> ·{" "}
-          <span>{confirmedBudgetLabel} ₽</span>
+          В табеле: <span className="text-[#3F6212] font-semibold">{confirmedHours} ч</span>
+          {canSeeBudget && (
+            <>
+              {" "}· <span>{confirmedBudgetLabel} ₽</span>
+            </>
+          )}
         </div>
       </div>
 
@@ -259,7 +265,7 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
             ) : (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#A3D133] text-white text-[11px] font-semibold">
                 <Check className="w-3 h-3" />
-                {item.actualHours} ч · ★{item.rating ?? 5}
+                {item.actualHours} ч{item.rating !== null ? ` · ★${item.rating}` : ""}
               </span>
             )
           ) : item.checkedInTime ? (

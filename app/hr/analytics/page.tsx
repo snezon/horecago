@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function AnalyticsPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("ANALYTICS")) redirect("/hr");
 
@@ -20,7 +21,7 @@ export default async function AnalyticsPage() {
       where: {
         status: "HIRED",
         shift: {
-          OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
+          orgId: ctx.org.id,
         },
       },
       include: {
@@ -177,11 +178,17 @@ export default async function AnalyticsPage() {
               В Premium открываются: SLA-рейтинг каждого агентства (% no-show и опозданий),
               выявление завышенных ставок по позициям, а также Топ-лист и Чёрный список работников с вызовом в 1 клик.
             </p>
-            <div className="flex justify-center gap-3 pt-2">
-              <Link href="/hr/settings" className="btn-primary !px-6 !py-2.5">
-                Переключить отель на Premium (39 000 ₽/мес)
-              </Link>
-            </div>
+            {ctx.can("TEAM") ? (
+              <div className="flex justify-center gap-3 pt-2">
+                <Link href="/hr/settings" className="btn-primary !px-6 !py-2.5">
+                  Переключить отель на Premium (39 000 ₽/мес)
+                </Link>
+              </div>
+            ) : (
+              <p className="text-xs text-ink-500 pt-1">
+                Для подключения тарифа Premium обратитесь к владельцу кабинета отеля.
+              </p>
+            )}
             <p className="text-xs text-ink-400">
               Укладывается в лимит отеля до 100 000 ₽ без тендера УК · окупается с первых 2–3 смен экстрастаффа.
             </p>

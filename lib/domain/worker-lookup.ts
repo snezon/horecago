@@ -73,15 +73,15 @@ export async function lookupWorkerFromDatabases(params: {
 
   const sources: LookupSourceStatus[] = [];
 
-  // 1. Внутренняя база Horeca.tech (по ИНН или последним 10 цифрам телефона)
+  // 1. Внутренняя база Horeca.tech (по точному 12-значному ИНН или полному 10-значному номеру телефона)
   const dbPromise = (async () => {
-    if (!inn && tail10.length < 7) return null;
+    if (inn.length !== 12 && tail10.length < 10) return null;
     const candidates = await prisma.user.findMany({
       where: {
         role: "WORKER",
         OR: [
           ...(inn.length === 12 ? [{ workerProfile: { inn } }] : []),
-          ...(tail10.length >= 7 ? [{ phone: { contains: tail10 } }] : []),
+          ...(tail10.length === 10 ? [{ phone: { endsWith: tail10 } }] : []),
         ],
       },
       include: {
@@ -180,20 +180,36 @@ export async function lookupWorkerFromDatabases(params: {
     });
   }
 
+  // 152-ФЗ: чувствительные ПДн и меж-отельные статусы СБ отдаём только если работник
+  // уже связан с запрашивающим агентством (ACTIVE) или отелем.
+  const isRelatedToRequester = dbWorker
+    ? Boolean(
+        (params.requestingAgencyId &&
+          dbWorker.representations.some((r) => r.agencyId === params.requestingAgencyId)) ||
+          (params.requestingOrgId &&
+            dbWorker.clearances.some((c) => c.orgId === params.requestingOrgId)),
+      )
+    : false;
+  const includeSensitive = Boolean(params.includeSensitive && isRelatedToRequester);
+
   // Источник 3: База Horeca.tech
   let existingWorker: WorkerLookupResult["existingWorker"] = null;
   if (dbWorker) {
-    const clearances = dbWorker.clearances;
-    const sbStatus: "APPROVED" | "PENDING" | "REJECTED" | "NONE" = clearances.some(
+    const scopedClearances = params.requestingOrgId
+      ? dbWorker.clearances.filter((c) => c.orgId === params.requestingOrgId)
+      : includeSensitive
+        ? dbWorker.clearances
+        : [];
+    const sbStatus: "APPROVED" | "PENDING" | "REJECTED" | "NONE" = scopedClearances.some(
       (c) => c.sbStatus === "REJECTED" || c.listStatus === "BLACKLIST",
     )
       ? "REJECTED"
-      : clearances.some((c) => c.sbStatus === "APPROVED")
+      : scopedClearances.some((c) => c.sbStatus === "APPROVED")
         ? "APPROVED"
-        : clearances.some((c) => c.sbStatus === "PENDING")
+        : scopedClearances.some((c) => c.sbStatus === "PENDING")
           ? "PENDING"
           : "NONE";
-    const isTop = clearances.some((c) => c.listStatus === "TOP");
+    const isTop = scopedClearances.some((c) => c.listStatus === "TOP");
     const ratings = [
       ...dbWorker.applications
         .map((a) => a.supervisorRating)
@@ -219,9 +235,9 @@ export async function lookupWorkerFromDatabases(params: {
       id: "db",
       label: "База Horeca.tech",
       status: "FOUND",
-      detail: isSelfRegistered
-        ? "Найден самостоятельно зарегистрированный исполнитель — данные подтянуты"
-        : "Найден в базе платформы — профиль, адрес и документы подтянуты",
+      detail: includeSensitive
+        ? "Найден в вашей базе — профиль, адрес и документы подтянуты"
+        : "Найден на платформе — ПДн и документы откроются после согласия сотрудника",
     });
   } else {
     sources.push({
@@ -247,17 +263,6 @@ export async function lookupWorkerFromDatabases(params: {
   });
 
   const p = dbWorker?.workerProfile;
-  // 152-ФЗ: чувствительные ПДн (паспорт, дата рождения, точный домашний адрес, № ЛМК)
-  // из базы отдаём только если работник уже связан с запрашивающим агентством или отелем.
-  const isRelatedToRequester = dbWorker
-    ? Boolean(
-        (params.requestingAgencyId &&
-          dbWorker.representations.some((r) => r.agencyId === params.requestingAgencyId)) ||
-          (params.requestingOrgId &&
-            dbWorker.clearances.some((c) => c.orgId === params.requestingOrgId)),
-      )
-    : false;
-  const includeSensitive = Boolean(params.includeSensitive && isRelatedToRequester);
 
   const npdStatus: "ACTIVE" | "INACTIVE" | "UNKNOWN" =
     fnsRes?.status && fnsRes.status !== "UNKNOWN"

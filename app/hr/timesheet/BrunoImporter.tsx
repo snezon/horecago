@@ -106,7 +106,11 @@ export function BrunoImporter() {
           name="file"
           accept=".xlsx"
           required
-          onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+          onChange={(e) => {
+            setSelectedFile(e.target.files?.[0] ?? null);
+            setData(null);
+            setError(null);
+          }}
           className="text-sm file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-ink-100 file:text-ink-800"
         />
         <button disabled={loading || applying} className="btn-secondary !py-2 !px-4 text-sm">

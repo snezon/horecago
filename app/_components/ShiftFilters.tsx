@@ -9,6 +9,7 @@ export interface FilterValues {
   payFrom: string;
   payTo: string;
   dates: string[];
+  sort?: string;
 }
 
 /**
@@ -47,6 +48,7 @@ export function ShiftFilters({
     <div className="card space-y-4">
       <form action={action} method="get" className="space-y-4">
         <input type="hidden" name="dates" value={values.dates.join(",")} />
+        {values.sort && <input type="hidden" name="sort" value={values.sort} />}
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <CitySelect defaultValue={values.city} />

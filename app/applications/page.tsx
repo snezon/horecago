@@ -31,15 +31,20 @@ export default async function ApplicationsPage() {
     where: { workerId: user.id },
     orderBy: { createdAt: "desc" },
     include: {
+      agency: { select: { name: true } },
       shift: {
-        include: { position: true, hr: { include: { hrProfile: true } } },
+        include: {
+          position: true,
+          org: { select: { name: true } },
+          hr: { include: { hrProfile: true } },
+        },
       },
     },
     take: APPS_LIMIT,
   });
 
   const invitations = apps.filter((a) => a.initiator === "HR");
-  const myApps = apps.filter((a) => a.initiator === "WORKER");
+  const myApps = apps.filter((a) => a.initiator === "WORKER" || a.initiator === "AGENCY");
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 space-y-8">
@@ -124,7 +129,7 @@ function InvitationCard({ a }: { a: any }) {
             </span>
             <span className="inline-flex items-center gap-1.5 text-ink-700">
               <Building2 className="w-3.5 h-3.5 text-ink-400" />
-              {a.shift.hr.hrProfile?.hotelName}
+              {a.shift.org?.name || a.shift.hr.hrProfile?.hotelName || "Работодатель"}
             </span>
           </div>
         </div>
@@ -170,8 +175,13 @@ function MyAppCard({ a }: { a: any }) {
       <Link href={`/shift/${a.shift.id}`} className="card-interactive block cursor-pointer">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 mb-2">
+            <div className="flex items-center gap-2 mb-2 flex-wrap">
               <span className="badge-neutral">{a.shift.position.name}</span>
+              {a.initiator === "AGENCY" && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
+                  Через агентство{a.agency?.name ? `: ${a.agency.name}` : ""}
+                </span>
+              )}
             </div>
             <h3 className="font-semibold text-ink-900 mb-2">{a.shift.title}</h3>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -185,7 +195,7 @@ function MyAppCard({ a }: { a: any }) {
               </span>
               <span className="inline-flex items-center gap-1.5 text-ink-700">
                 <Building2 className="w-3.5 h-3.5 text-ink-400" />
-                {a.shift.hr.hrProfile?.hotelName}
+                {a.shift.org?.name || a.shift.hr.hrProfile?.hotelName || "Работодатель"}
               </span>
             </div>
           </div>

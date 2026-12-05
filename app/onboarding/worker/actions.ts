@@ -87,8 +87,8 @@ export async function saveWorkerOnboarding(formData: FormData) {
     update: {
       city,
       homeAddress,
-      ...(homeLat !== null ? { homeLat } : {}),
-      ...(homeLng !== null ? { homeLng } : {}),
+      homeLat: homeAddress ? homeLat : null,
+      homeLng: homeAddress ? homeLng : null,
       ...(inn ? { inn } : {}),
       ...(birthDate ? { birthDate } : {}),
       ...(passportSeries ? { passportSeries } : {}),

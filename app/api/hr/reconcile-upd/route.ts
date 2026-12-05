@@ -11,6 +11,7 @@ import {
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  if (user.role !== "HR") return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("TIMESHEET")) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
@@ -40,8 +41,12 @@ export async function POST(req: Request) {
   }
 
   const now = new Date();
-  const from = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
-  const to = toStr ? new Date(`${toStr}T23:59:59`) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const defaultFrom = new Date(now.getFullYear(), now.getMonth(), 1);
+  const defaultTo = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const parsedFrom = fromStr ? new Date(`${fromStr}T00:00:00`) : defaultFrom;
+  const parsedTo = toStr ? new Date(`${toStr}T23:59:59`) : defaultTo;
+  const from = Number.isNaN(parsedFrom.getTime()) ? defaultFrom : parsedFrom;
+  const to = Number.isNaN(parsedTo.getTime()) ? defaultTo : parsedTo;
 
   const ts = await buildHotelTimesheet({ orgId: ctx.org.id, from, to });
   const result = reconcileUpdWithTimesheet(upd, ts.byAgency);

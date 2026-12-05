@@ -9,6 +9,7 @@ import { plannedHoursOf } from "@/lib/domain/vms";
 
 async function loadAuthorizedApp(appId: string) {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("CHECKIN")) redirect("/hr");
 
@@ -98,7 +99,11 @@ export async function confirmCheckoutAndRate(formData: FormData) {
       supervisorRating,
       supervisorNote,
       payoutStatus:
-        actualMinutes > 0 && app.payoutChannel === "JUMP_DIRECT" ? "READY" : "PENDING",
+        app.payoutStatus === "PAID"
+          ? "PAID"
+          : actualMinutes > 0 && app.payoutChannel === "JUMP_DIRECT"
+            ? "READY"
+            : "PENDING",
     },
   });
 
@@ -124,6 +129,15 @@ export async function confirmCheckoutAndRate(formData: FormData) {
         rating: supervisorRating,
         text: supervisorNote,
         publishedAt: now,
+      },
+    });
+  } else if (actualMinutes === 0) {
+    // Если смену перевели в невыход (0 ч), удаляем ранее выставленный отзыв по ней
+    await prisma.review.deleteMany({
+      where: {
+        shiftId: app.shiftId,
+        authorId: user.id,
+        subjectId: app.workerId,
       },
     });
   }

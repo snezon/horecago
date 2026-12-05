@@ -33,26 +33,38 @@ function requirementsLine(shift: {
 export default async function ShiftPage({ params }: { params: { id: string } }) {
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
-    include: { position: true, hr: { include: { hrProfile: true } }, files: true },
+    include: {
+      position: true,
+      org: { select: { name: true } },
+      hr: { include: { hrProfile: true } },
+      files: true,
+    },
   });
   if (!shift) notFound();
 
   const user = await getCurrentUser();
-  const myApp = user
-    ? await prisma.application.findUnique({
-        where: { shiftId_workerId: { shiftId: shift.id, workerId: user.id } },
-      })
-    : null;
+  const [myApp, myReview, activeAgencyRep] = user
+    ? await Promise.all([
+        prisma.application.findUnique({
+          where: { shiftId_workerId: { shiftId: shift.id, workerId: user.id } },
+        }),
+        prisma.review.findFirst({
+          where: { shiftId: shift.id, authorId: user.id },
+        }),
+        user.role === "WORKER"
+          ? prisma.representation.findFirst({
+              where: { workerId: user.id, status: "ACTIVE" },
+              select: { agencyId: true },
+            })
+          : Promise.resolve(null),
+      ])
+    : [null, null, null];
 
-  // Отзыв доступен, когда заказчик отметил выход и человек ещё не высказался.
-  const myReview = user
-    ? await prisma.review.findFirst({
-        where: { shiftId: shift.id, authorId: user.id },
-      })
-    : null;
   const canReview = myApp?.status === "HIRED" && myApp.outcome === "SHOWED" && !myReview;
-
   const isClosed = shift.status === "CLOSED";
+  const isPast = shift.shiftStart.getTime() <= Date.now();
+  const isAgencyOnlyBlocked = shift.visibility === "AGENCIES_ONLY" && !activeAgencyRep;
+  const employerName = shift.org?.name || shift.hr.hrProfile?.hotelName || "Работодатель";
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
@@ -78,7 +90,7 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
         <h1 className="text-3xl font-bold text-ink-900 leading-tight mb-2">{shift.title}</h1>
         <div className="flex items-center gap-2 text-ink-600 mb-6">
           <Building2 className="w-4 h-4 text-ink-400" />
-          {shift.hr.hrProfile?.hotelName}
+          {employerName}
         </div>
 
         <div className="grid sm:grid-cols-2 gap-3 mb-6">
@@ -126,14 +138,17 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
       {canReview && (
         <ReviewForm
           shiftId={shift.id}
-          subjectLabel={shift.hr.hrProfile?.hotelName ?? "работодателя"}
+          subjectLabel={employerName}
         />
       )}
 
       {myApp ? (
         <ApplicationStatus app={myApp} shift={shift} isClosed={isClosed} />
       ) : !user ? (
-        <Link href="/login?role=WORKER" className="btn-primary w-full !py-3.5 text-base">
+        <Link
+          href={`/login?role=WORKER&next=${encodeURIComponent(`/shift/${shift.id}`)}`}
+          className="btn-primary w-full !py-3.5 text-base"
+        >
           Войти и взять смену
         </Link>
       ) : user.role !== "WORKER" ? (
@@ -142,6 +157,12 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
         </div>
       ) : isClosed ? (
         <div className="card text-sm text-ink-500 text-center">Смена закрыта</div>
+      ) : isPast ? (
+        <div className="card text-sm text-ink-500 text-center">Смена уже началась — отклик закрыт</div>
+      ) : isAgencyOnlyBlocked ? (
+        <div className="card text-sm text-ink-500 text-center">
+          Эта смена закрывается только через аккредитованные HR-агентства
+        </div>
       ) : (
         <form action={applyToShift}>
           <input type="hidden" name="shiftId" value={shift.id} />
@@ -195,7 +216,11 @@ function ApplicationStatus({
         <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-ink-100 text-ink-500 mb-2">
           <XCircle className="w-5 h-5" />
         </div>
-        <p className="text-sm text-ink-600">Работодатель не подтвердил вашу заявку</p>
+        <p className="text-sm text-ink-600">
+          {app.initiator === "HR"
+            ? "Вы отклонили приглашение на эту смену"
+            : "Работодатель не подтвердил вашу заявку"}
+        </p>
       </div>
     );
   }

@@ -21,6 +21,7 @@ export default async function CheckinBoardPage({
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("CHECKIN")) redirect("/hr");
 
@@ -33,7 +34,8 @@ export default async function CheckinBoardPage({
       status: "HIRED",
       shift: {
         orgId: ctx.org.id,
-        shiftStart: { gte: startFilter, lte: endFilter },
+        shiftEnd: { gte: startFilter },
+        shiftStart: { lte: endFilter },
       },
     },
     include: {
@@ -156,6 +158,7 @@ export default async function CheckinBoardPage({
       doneItems={doneItems}
       departments={departments}
       myDepartment={ctx.membership.department ?? null}
+      canSeeBudget={ctx.can("TIMESHEET") || ctx.can("ANALYTICS")}
       confirmedHours={Math.round(confirmedHours * 10) / 10}
       confirmedBudgetLabel={formatRub(Math.round(confirmedBudget))}
     />

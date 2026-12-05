@@ -338,11 +338,33 @@ export function reconcileUpdWithTimesheet(
     };
   }
 
+  const usedIndices = new Set<number>();
   const lineChecks = upd.lines.map((l) => {
     const lowerName = l.name.toLowerCase();
-    const match = matched.groupedLines.find((g) =>
-      lowerName.includes(g.departmentName.toLowerCase()),
-    );
+    const candidates = matched.groupedLines.map((g, idx) => ({ g, idx }));
+
+    // Приоритет: 1) ЦФО + услуга/ставка (не использована), 2) ЦФО + ставка, 3) ЦФО (не использована), 4) первое совпадение по ЦФО
+    const pick =
+      candidates.find(
+        ({ g, idx }) =>
+          !usedIndices.has(idx) &&
+          lowerName.includes(g.departmentName.toLowerCase()) &&
+          lowerName.includes(g.serviceName.toLowerCase()),
+      ) ??
+      candidates.find(
+        ({ g, idx }) =>
+          !usedIndices.has(idx) &&
+          lowerName.includes(g.departmentName.toLowerCase()) &&
+          Math.abs(l.hourlyRate - g.hourlyRate) < 0.01,
+      ) ??
+      candidates.find(
+        ({ g, idx }) =>
+          !usedIndices.has(idx) && lowerName.includes(g.departmentName.toLowerCase()),
+      ) ??
+      candidates.find(({ g }) => lowerName.includes(g.departmentName.toLowerCase()));
+
+    if (pick) usedIndices.add(pick.idx);
+    const match = pick?.g;
     const systemHours = match?.hours ?? 0;
     const systemRate = match?.hourlyRate ?? null;
     const hoursDiff = Math.round((l.hours - systemHours) * 100) / 100;
