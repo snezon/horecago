@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Check,
   KeyRound,
+  Plus,
   X,
   Loader2,
   Clock,
@@ -25,11 +26,19 @@ interface Props {
 export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [switching, setSwitching] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [note, setNote] = useState("");
   const [joinLoading, setJoinLoading] = useState(false);
   const [joinMsg, setJoinMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [orgType, setOrgType] = useState<"CLIENT" | "AGENCY">("CLIENT");
+  const [orgName, setOrgName] = useState("");
+  const [orgCity, setOrgCity] = useState("Москва");
+  const [orgAddress, setOrgAddress] = useState("");
+  const [orgInn, setOrgInn] = useState("");
+  const [createLoading, setCreateLoading] = useState(false);
+  const [createErr, setCreateErr] = useState<string | null>(null);
 
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -75,13 +84,16 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!joinOpen) return;
+    if (!joinOpen && !createOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setJoinOpen(false);
+      if (e.key === "Escape") {
+        setJoinOpen(false);
+        setCreateOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [joinOpen]);
+  }, [joinOpen, createOpen]);
 
   const handleSwitch = async (orgId: string | null) => {
     const key = orgId ?? "PERSONAL";
@@ -133,6 +145,40 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
       setJoinMsg({ ok: false, text: "Ошибка сети — попробуйте ещё раз." });
     } finally {
       setJoinLoading(false);
+    }
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orgName.trim()) return;
+    setCreateLoading(true);
+    setCreateErr(null);
+    try {
+      const res = await fetch("/api/workspace/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: orgType,
+          name: orgName.trim(),
+          city: orgCity.trim() || undefined,
+          address: orgType === "CLIENT" ? orgAddress.trim() || undefined : undefined,
+          inn: orgInn.trim() || undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        redirectTo?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setCreateErr(data.error || "Не удалось создать организацию");
+        return;
+      }
+      window.location.href = data.redirectTo || (orgType === "AGENCY" ? "/agency/shifts" : "/hr");
+    } catch {
+      setCreateErr("Ошибка сети — попробуйте ещё раз.");
+    } finally {
+      setCreateLoading(false);
     }
   };
 
@@ -229,7 +275,19 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
               </div>
             )}
 
-            <div className="pt-1 mt-1 border-t border-black/[0.06]">
+            <div className="pt-1 mt-1 border-t border-black/[0.06] space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setCreateErr(null);
+                  setCreateOpen(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-2xl text-xs font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                Создать организацию
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -333,6 +391,154 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
                     <KeyRound className="w-4 h-4" />
                   )}
                   Отправить заявку
+                </button>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Модалка создания новой организации */}
+      {createOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
+            onClick={() => setCreateOpen(false)}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="w-full max-w-md rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-medium text-[#111111]">
+                    Новая организация
+                  </h2>
+                  <p className="text-xs font-light text-black/55 mt-1 leading-relaxed">
+                    Вы станете Владельцем: сможете добавить подразделения, пригласить команду и при необходимости передать владение другому сотруднику.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="p-1.5 rounded-full text-black/45 hover:text-[#111111] hover:bg-black/[0.05]"
+                  aria-label="Закрыть"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleCreateSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-black/65 mb-1.5">
+                    Тип организации
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOrgType("CLIENT")}
+                      className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-medium border transition-colors ${
+                        orgType === "CLIENT"
+                          ? "border-[#111111] bg-[#111111] text-white"
+                          : "border-black/[0.08] bg-white text-black/65 hover:border-black/25"
+                      }`}
+                    >
+                      <Building2 className="w-3.5 h-3.5" />
+                      Отель / ресторан
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrgType("AGENCY")}
+                      className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-medium border transition-colors ${
+                        orgType === "AGENCY"
+                          ? "border-[#111111] bg-[#111111] text-white"
+                          : "border-black/[0.08] bg-white text-black/65 hover:border-black/25"
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
+                      HR-агентство
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-black/65 mb-1.5">
+                    Название *
+                  </label>
+                  <input
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    required
+                    minLength={2}
+                    placeholder={
+                      orgType === "CLIENT"
+                        ? "Например: Отель Гранд Москва"
+                        : "Например: Кадровое агентство Стафф"
+                    }
+                    className="input !text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-black/65 mb-1.5">
+                      Город
+                    </label>
+                    <input
+                      value={orgCity}
+                      onChange={(e) => setOrgCity(e.target.value)}
+                      placeholder="Москва"
+                      className="input !text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-black/65 mb-1.5">
+                      ИНН (опц.)
+                    </label>
+                    <input
+                      value={orgInn}
+                      onChange={(e) => setOrgInn(e.target.value)}
+                      placeholder="7700000000"
+                      className="input !text-sm"
+                    />
+                  </div>
+                </div>
+
+                {orgType === "CLIENT" && (
+                  <div>
+                    <label className="block text-xs font-medium text-black/65 mb-1.5">
+                      Адрес объекта (опц.)
+                    </label>
+                    <input
+                      value={orgAddress}
+                      onChange={(e) => setOrgAddress(e.target.value)}
+                      placeholder="Улица и дом — для подбора ближайших исполнителей"
+                      className="input !text-sm"
+                    />
+                  </div>
+                )}
+
+                {createErr && (
+                  <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239] flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{createErr}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={createLoading}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-60"
+                >
+                  {createLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Plus className="w-4 h-4" />
+                  )}
+                  Создать и открыть кабинет
                 </button>
               </form>
             </div>
