@@ -136,8 +136,9 @@ export function SupportWidget({ userName }: { userName: string }) {
       <button
         type="button"
         onClick={openModal}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-normal text-black/60 hover:text-[#111111] hover:bg-black/[0.05] transition-colors whitespace-nowrap"
+        className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full text-[13px] font-normal text-black/60 hover:text-[#111111] hover:bg-black/[0.05] transition-colors whitespace-nowrap shrink-0"
         title="Написать в поддержку или предложить идею"
+        aria-label="Поддержка"
       >
         <MessageCircle className="w-3.5 h-3.5 text-[#5250F7]" />
         <span className="hidden sm:inline">Поддержка</span>

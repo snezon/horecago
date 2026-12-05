@@ -14,12 +14,21 @@
 }
 
 /* Компактный режим внутри WebView Telegram и MAX Mini Apps */
-html[data-miniapp] footer {
+html[data-miniapp] footer,
+html[data-miniapp] .miniapp-hide-brand {
   display: none;
 }
 
 html[data-miniapp] main {
   padding-bottom: max(2rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @layer components {

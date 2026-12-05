@@ -26,7 +26,7 @@ export default async function ProfilePage({
 
   if (user.role === "HR") {
     return (
-      <div className="max-w-2xl mx-auto space-y-6">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
         <div>
           <h1 className="text-3xl font-bold mb-1">Профиль</h1>
           <p className="text-ink-500 text-sm">Эти данные соискатели видят в ваших сменах</p>

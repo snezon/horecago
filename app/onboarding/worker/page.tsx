@@ -23,7 +23,7 @@ export default async function WorkerOnboardingPage({
   const skillIds = new Set(existingSkills.map((s) => s.positionId));
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10">
       <div className="mb-6">
         <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Шаг 1 из 1</div>
         <h1 className="text-3xl font-bold mb-1">Профиль соискателя</h1>

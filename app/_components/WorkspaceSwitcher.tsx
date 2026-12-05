@@ -148,7 +148,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
         ref={btnRef}
         type="button"
         onClick={() => setMenuOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F4F4F5] hover:bg-black/[0.07] text-[#111111] text-[12px] font-medium transition-colors max-w-[180px] sm:max-w-[210px] shrink-0"
+        className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#F4F4F5] hover:bg-black/[0.07] text-[#111111] text-[12px] font-medium transition-colors min-w-0 max-w-[165px] sm:max-w-[210px]"
         title="Переключить организацию или ввести код компании"
       >
         {active && iconFor(active.orgType)}

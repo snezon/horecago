@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Link from "next/link";
 import Script from "next/script";
+import { LogOut } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { getUserWorkspaces } from "@/lib/domain/workspace";
@@ -50,12 +51,12 @@ export default async function RootLayout({
         <MiniAppBridge isAuthenticated={Boolean(user)} />
           <div className="min-h-screen flex flex-col">
             {/* Чистая плавающая шапка-пилюля */}
-          <header className="sticky top-4 z-30 px-6 lg:px-10 pointer-events-none">
-            <div className="pointer-events-auto max-w-[1160px] mx-auto py-2 px-3 sm:px-4 rounded-full bg-white/95 backdrop-blur-md border border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.05)] flex items-center justify-between gap-6">
-              <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+          <header className="sticky top-2.5 sm:top-4 z-30 px-3 sm:px-6 lg:px-10 pointer-events-none">
+            <div className="pointer-events-auto max-w-[1160px] mx-auto py-1.5 sm:py-2 px-2.5 sm:px-4 rounded-full bg-white/95 backdrop-blur-md border border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.05)] flex items-center justify-between gap-2 sm:gap-5">
+              <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1 overflow-hidden">
                 <Link
                   href="/"
-                  className="pl-2.5 text-[15px] font-semibold tracking-tight text-[#111111] shrink-0 hover:opacity-75 transition-opacity"
+                  className="miniapp-hide-brand pl-1.5 sm:pl-2 text-[14px] sm:text-[15px] font-semibold tracking-tight text-[#111111] shrink-0 hover:opacity-75 transition-opacity"
                 >
                   Horeca<span className="text-[#4F46E5]">.tech</span>
                 </Link>
@@ -67,7 +68,7 @@ export default async function RootLayout({
                   />
                 )}
 
-                <nav className="flex items-center gap-1 text-[13px] font-normal text-black/60 overflow-x-auto">
+                <nav className="hidden md:flex items-center gap-1 text-[13px] font-normal text-black/60 overflow-x-auto">
                   {user?.role === "WORKER" && (
                     <>
                       <PillLink href="/feed">Смены</PillLink>
@@ -107,27 +108,32 @@ export default async function RootLayout({
                 </nav>
               </div>
 
-              <div className="shrink-0 flex items-center gap-1">
+              <div className="shrink-0 flex items-center gap-0.5 sm:gap-1">
                 {user ? (
                   <>
                     <SupportWidget userName={user.name || user.email || "Пользователь"} />
                     <form action="/api/auth/logout" method="post">
-                      <button className="px-4 py-1.5 rounded-full text-[13px] font-medium text-black/55 hover:text-black hover:bg-black/[0.05] transition-colors">
-                        Выйти
+                      <button
+                        aria-label="Выйти"
+                        title="Выйти"
+                        className="inline-flex items-center justify-center w-8 h-8 sm:w-auto sm:h-auto sm:px-3.5 sm:py-1.5 rounded-full text-[13px] font-medium text-black/55 hover:text-black hover:bg-black/[0.05] transition-colors"
+                      >
+                        <LogOut className="w-4 h-4 sm:hidden" />
+                        <span className="hidden sm:inline">Выйти</span>
                       </button>
                     </form>
                   </>
                 ) : (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1 sm:gap-1.5">
                     <Link
                       href="/login"
-                      className="inline-flex items-center px-4 py-1.5 rounded-full text-[13px] font-medium text-[#111111]/75 hover:text-[#111111] hover:bg-black/[0.05] transition-colors"
+                      className="inline-flex items-center px-3 sm:px-4 py-1.5 rounded-full text-[12px] sm:text-[13px] font-medium text-[#111111]/75 hover:text-[#111111] hover:bg-black/[0.05] transition-colors"
                     >
                       Войти
                     </Link>
                     <Link
                       href="/demo"
-                      className="inline-flex items-center px-5 py-1.5 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-[13px] font-medium transition-colors"
+                      className="inline-flex items-center px-4 sm:px-5 py-1.5 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-[12px] sm:text-[13px] font-medium transition-colors"
                     >
                       Демо
                     </Link>
@@ -135,6 +141,38 @@ export default async function RootLayout({
                 )}
               </div>
             </div>
+
+            {/* Компактная навигация для мобильных и Mini Apps */}
+            {user && (
+              <nav className="pointer-events-auto md:hidden mt-1.5 max-w-[1160px] mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5 py-0.5 text-[12px] font-medium text-black/65">
+                {user.role === "WORKER" && (
+                  <>
+                    <MobileNavLink href="/feed">Смены</MobileNavLink>
+                    <MobileNavLink href="/applications">Отклики</MobileNavLink>
+                    <MobileNavLink href="/profile">Профиль</MobileNavLink>
+                  </>
+                )}
+                {user.role === "AGENCY" && (
+                  <>
+                    <MobileNavLink href="/agency/shifts">Смены</MobileNavLink>
+                    <MobileNavLink href="/agency/workers">Сотрудники</MobileNavLink>
+                    <MobileNavLink href="/agency/finance">Финансы</MobileNavLink>
+                  </>
+                )}
+                {user.role === "HR" && hotelCtx && (
+                  <>
+                    {(hotelCtx.can("SHIFTS") || hotelCtx.can("AGENCIES")) && (
+                      <MobileNavLink href="/hr">Смены</MobileNavLink>
+                    )}
+                    {hotelCtx.can("CHECKIN") && <MobileNavLink href="/hr/checkin">Чекин</MobileNavLink>}
+                    {hotelCtx.can("SECURITY") && <MobileNavLink href="/hr/security">СБ</MobileNavLink>}
+                    {hotelCtx.can("TIMESHEET") && <MobileNavLink href="/hr/timesheet">Табель</MobileNavLink>}
+                    {hotelCtx.can("ANALYTICS") && <MobileNavLink href="/hr/analytics">Аналитика</MobileNavLink>}
+                    {hotelCtx.can("TEAM") && <MobileNavLink href="/hr/settings">Настройки</MobileNavLink>}
+                  </>
+                )}
+              </nav>
+            )}
           </header>
 
           {user && !user.emailVerifiedAt && (
@@ -189,6 +227,17 @@ function PillLink({ href, children }: { href: string; children: React.ReactNode 
     <Link
       href={href}
       className="px-3.5 py-1.5 rounded-full hover:bg-black/[0.05] hover:text-black transition-colors shrink-0"
+    >
+      {children}
+    </Link>
+  );
+}
+
+function MobileNavLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="px-3 py-1 rounded-full bg-white/95 border border-black/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.04)] whitespace-nowrap text-[#111111]/75 hover:text-[#111111] transition-colors shrink-0"
     >
       {children}
     </Link>
