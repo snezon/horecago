@@ -141,6 +141,39 @@ export async function checkLiveFnsNpd(inn: string): Promise<{
   }
 }
 
+let cachedJumpAgentId: number | null = null;
+
+/**
+ * Получает ID юрлица (`agent_id`) из Jump.Finance OpenAPI (с кешем в памяти)
+ * или из переменной окружения `JUMP_AGENT_ID`.
+ */
+async function resolveJumpAgentId(baseUrl: string, apiKey: string): Promise<number | null> {
+  const fromEnv = Number(process.env.JUMP_AGENT_ID ?? 0);
+  if (Number.isInteger(fromEnv) && fromEnv > 0) return fromEnv;
+  if (cachedJumpAgentId !== null) return cachedJumpAgentId;
+
+  try {
+    const res = await fetch(`${baseUrl}/agents`, {
+      method: "GET",
+      headers: {
+        "Client-Key": apiKey,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { items?: Array<{ id?: number | string }> };
+    const firstId = Number(data.items?.[0]?.id ?? 0);
+    if (Number.isInteger(firstId) && firstId > 0) {
+      cachedJumpAgentId = firstId;
+      return firstId;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
  * Поиск и подтягивание данных исполнителя из Jump.Finance OpenAPI по ИНН или телефону.
  */
@@ -174,10 +207,19 @@ export async function lookupContractorInJump(params: {
     };
   }
 
-  const query = new URLSearchParams();
-  if (inn.length === 12) query.set("inn", inn);
-  else if (phoneDigits.length >= 10) query.set("phone", `+7${phoneDigits.slice(-10)}`);
-  else {
+  const attempts: Array<URLSearchParams> = [];
+  if (inn.length === 12) {
+    const q = new URLSearchParams();
+    q.set("inn", inn);
+    attempts.push(q);
+  }
+  if (phoneDigits.length >= 10) {
+    const q = new URLSearchParams();
+    q.set("phone", `+7${phoneDigits.slice(-10)}`);
+    attempts.push(q);
+  }
+
+  if (attempts.length === 0) {
     return {
       mode: "LIVE",
       found: false,
@@ -195,67 +237,53 @@ export async function lookupContractorInJump(params: {
     };
   }
 
-  try {
-    const res = await fetch(`${baseUrl}/contractors?${query.toString()}`, {
-      method: "GET",
-      headers: {
-        "Client-Key": apiKey,
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(7000),
-    });
+  type JumpContractorItem = {
+    id?: string | number;
+    first_name?: string;
+    last_name?: string;
+    middle_name?: string;
+    phone?: string;
+    inn?: string;
+    birth_date?: string;
+    legal_form_id?: number;
+    is_self_employed?: boolean;
+    address?: string;
+    registration_address?: string;
+    city?: string;
+    passport?: { series?: string; number?: string };
+  };
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      return {
-        mode: "LIVE",
-        found: false,
-        contractorId: null,
-        fullName: null,
-        phone: null,
-        inn: null,
-        birthDate: null,
-        passportSeries: null,
-        passportNumber: null,
-        homeAddress: null,
-        city: null,
-        npdStatus: "UNKNOWN",
-        message: `Jump.Finance HTTP ${res.status}: ${errText.slice(0, 120)}`,
+  try {
+    let item: JumpContractorItem | undefined;
+    let lastHttpErr: string | null = null;
+
+    for (const query of attempts) {
+      const res = await fetch(`${baseUrl}/contractors?${query.toString()}`, {
+        method: "GET",
+        headers: {
+          "Client-Key": apiKey,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(7000),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        lastHttpErr = `Jump.Finance HTTP ${res.status}: ${errText.slice(0, 120)}`;
+        continue;
+      }
+
+      const data = (await res.json()) as {
+        items?: JumpContractorItem[];
+        item?: JumpContractorItem;
       };
+      const foundItem = data.items?.[0] ?? data.item;
+      if (foundItem?.id) {
+        item = foundItem;
+        break;
+      }
     }
 
-    const data = (await res.json()) as {
-      items?: Array<{
-        id?: string | number;
-        first_name?: string;
-        last_name?: string;
-        middle_name?: string;
-        phone?: string;
-        inn?: string;
-        birth_date?: string;
-        is_self_employed?: boolean;
-        address?: string;
-        registration_address?: string;
-        city?: string;
-        passport?: { series?: string; number?: string };
-      }>;
-      item?: {
-        id?: string | number;
-        first_name?: string;
-        last_name?: string;
-        middle_name?: string;
-        phone?: string;
-        inn?: string;
-        birth_date?: string;
-        is_self_employed?: boolean;
-        address?: string;
-        registration_address?: string;
-        city?: string;
-        passport?: { series?: string; number?: string };
-      };
-    };
-
-    const item = data.items?.[0] ?? data.item;
     if (!item || !item.id) {
       return {
         mode: "LIVE",
@@ -270,7 +298,9 @@ export async function lookupContractorInJump(params: {
         homeAddress: null,
         city: null,
         npdStatus: "UNKNOWN",
-        message: "Исполнитель не найден в вашем кабинете Jump.Finance (будет создан при сохранении)",
+        message:
+          lastHttpErr ??
+          "Jump.Finance подключён — исполнитель не найден в вашем кабинете (будет создан автоматически при сохранении)",
       };
     }
 
@@ -280,7 +310,7 @@ export async function lookupContractorInJump(params: {
       .trim();
 
     const npdStatus =
-      item.is_self_employed === true
+      item.is_self_employed === true || item.legal_form_id === 2
         ? "ACTIVE"
         : item.is_self_employed === false
           ? "INACTIVE"
@@ -348,9 +378,34 @@ export async function syncContractorToJump(
   }
 
   try {
-    const [lastName = "", firstName = "", middleName = ""] = payload.fullName
-      .trim()
-      .split(/\s+/);
+    // Проверяем, нет ли исполнителя уже в Jump.Finance, и параллельно уточняем НПД и agent_id
+    const [existing, fns, agentId] = await Promise.all([
+      lookupContractorInJump({ inn: payload.inn, phone: payload.phone }),
+      checkLiveFnsNpd(payload.inn),
+      resolveJumpAgentId(baseUrl, apiKey),
+    ]);
+
+    if (existing.found && existing.contractorId) {
+      return {
+        mode: "LIVE",
+        ok: true,
+        contractorId: existing.contractorId,
+        npdStatus: fns.status !== "UNKNOWN" ? fns.status : existing.npdStatus,
+        message: `Синхронизирован с Jump.Finance (ID #${existing.contractorId})`,
+      };
+    }
+
+    const parts = payload.fullName.trim().split(/\s+/).filter(Boolean);
+    const lastName = parts[0] || "Исполнитель";
+    const firstName = parts[1] || parts[0] || "Сотрудник";
+    const middleName = parts[2] || undefined;
+    const phoneDigits = payload.phone.replace(/\D/g, "");
+    const formattedPhone =
+      phoneDigits.length >= 10 ? `+7${phoneDigits.slice(-10)}` : payload.phone;
+
+    // 2 = Самозанятый (НПД), 1 = Физлицо (ГПХ)
+    const legalFormId = fns.status === "INACTIVE" ? 1 : 2;
+
     const res = await fetch(`${baseUrl}/contractors`, {
       method: "POST",
       headers: {
@@ -359,11 +414,13 @@ export async function syncContractorToJump(
         Accept: "application/json",
       },
       body: JSON.stringify({
-        phone: payload.phone,
-        first_name: firstName || lastName,
+        phone: formattedPhone,
+        first_name: firstName,
         last_name: lastName,
-        middle_name: middleName || undefined,
+        middle_name: middleName,
         inn: payload.inn,
+        legal_form_id: legalFormId,
+        ...(agentId ? { agent_id: agentId } : {}),
         birth_date: payload.birthDate || undefined,
         registration_address: payload.homeAddress || undefined,
         passport:
@@ -383,7 +440,7 @@ export async function syncContractorToJump(
         mode: "LIVE",
         ok: false,
         contractorId: null,
-        npdStatus: "UNKNOWN",
+        npdStatus: fns.status,
         message: `Jump.Finance HTTP ${res.status}: ${errText.slice(0, 140)}`,
       };
     }
@@ -394,11 +451,13 @@ export async function syncContractorToJump(
     };
     const contractorId = String(data.item?.id ?? data.id ?? "");
     const npdStatus =
-      data.item?.is_self_employed === true
-        ? "ACTIVE"
-        : data.item?.is_self_employed === false
-          ? "INACTIVE"
-          : "UNKNOWN";
+      fns.status !== "UNKNOWN"
+        ? fns.status
+        : data.item?.is_self_employed === true || data.item?.legal_form_id === 2
+          ? "ACTIVE"
+          : data.item?.is_self_employed === false
+            ? "INACTIVE"
+            : "UNKNOWN";
 
     return {
       mode: "LIVE",
@@ -406,7 +465,7 @@ export async function syncContractorToJump(
       contractorId: contractorId || null,
       npdStatus,
       message: contractorId
-        ? `Синхронизирован в Jump.Finance (ID ${contractorId})`
+        ? `Создан в Jump.Finance (ID #${contractorId})`
         : "Ответ Jump.Finance без ID исполнителя",
     };
   } catch (e) {
