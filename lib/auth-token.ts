@@ -25,6 +25,7 @@ export async function createMagicLink(
   role?: "WORKER" | "AGENCY" | "CLIENT" | "HR",
   agencyId?: string,
   ttlMinutes: number = LOGIN_TTL_MIN,
+  nextPath?: string | null,
 ) {
   const token = generateToken();
   const expiresAt = new Date(Date.now() + ttlMinutes * 60_000);
@@ -37,7 +38,14 @@ export async function createMagicLink(
       expiresAt,
     },
   });
-  const url = appUrl(`/auth/verify?token=${token}`).toString();
+  const safeNext =
+    nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
+      ? nextPath
+      : null;
+  const verifyPath = safeNext
+    ? `/auth/verify?token=${token}&next=${encodeURIComponent(safeNext)}`
+    : `/auth/verify?token=${token}`;
+  const url = appUrl(verifyPath).toString();
   const isAgencyInvite = Boolean(agencyId);
   const subject = isAgencyInvite
     ? "Приглашение на платформу Horeca.tech"

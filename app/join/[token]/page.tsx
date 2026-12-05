@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { Building2, CheckCircle2, AlertTriangle, ArrowRight } from "lucide-react";
+import { Building2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { acceptOrgInviteAction } from "./actions";
+import { JoinAuthForm } from "./JoinAuthForm";
 
 export const dynamic = "force-dynamic";
 
 const ROLE_LABELS: Record<string, string> = {
-  OWNER: "Управляющий",
+  OWNER: "Владелец",
+  ADMIN: "Администратор",
   MANAGER: "Менеджер / HR",
   SUPERVISOR: "Супервайзер смены",
 };
@@ -28,7 +30,6 @@ export default async function JoinOrgInvitePage({
   const isExpired = invite ? invite.expiresAt < new Date() : false;
   const isExhausted = invite ? invite.usedCount >= invite.maxUses : false;
   const isInvalid = !invite || isExpired || isExhausted;
-  const nextPath = `/join/${encodeURIComponent(params.token)}`;
 
   return (
     <div className="max-w-md mx-auto py-8 sm:py-14">
@@ -94,24 +95,7 @@ export default async function JoinOrgInvitePage({
                 </button>
               </form>
             ) : (
-              <div className="space-y-3">
-                <p className="text-xs font-light text-black/55">
-                  Войдите в свой аккаунт Horeca.tech или зарегистрируйтесь — доступ к «{invite.org.name}» подключится автоматически.
-                </p>
-                <Link
-                  href={`/login?next=${encodeURIComponent(nextPath)}`}
-                  className="inline-flex items-center justify-center gap-2 w-full rounded-full bg-[#111111] text-white py-3 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
-                >
-                  Войти и присоединиться
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  href={`/register?next=${encodeURIComponent(nextPath)}&role=${invite.org.type === "AGENCY" ? "AGENCY" : "CLIENT"}`}
-                  className="inline-flex items-center justify-center w-full rounded-full border border-black/15 bg-white text-[#111111] py-2.5 text-sm font-medium hover:bg-[#F4F4F5] transition-colors"
-                >
-                  Создать новый аккаунт
-                </Link>
-              </div>
+              <JoinAuthForm token={invite.token} orgName={invite.org.name} />
             )}
           </>
         )}

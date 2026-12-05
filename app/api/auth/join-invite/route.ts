@@ -1,0 +1,183 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createMagicLink, createSession } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { attemptPasswordLogin } from "@/lib/domain/password-auth";
+import { redeemOrgInvite } from "@/lib/domain/workspace";
+import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
+import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
+
+export async function POST(req: NextRequest) {
+  const rl = checkRateLimit({
+    key: `join-invite:${clientIpOf(req)}`,
+    windowMs: 10 * 60_000,
+    max: 20,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Слишком много попыток. Попробуйте через несколько минут." },
+      { status: 429 },
+    );
+  }
+
+  const body = await req.json().catch(() => ({}));
+  const token = String(body.token ?? "").trim();
+  const mode = String(body.mode ?? "register");
+  const email = String(body.email ?? "").trim().toLowerCase();
+  const password = typeof body.password === "string" ? body.password : "";
+  const name = String(body.name ?? "").trim().slice(0, 120) || null;
+
+  if (!token) {
+    return NextResponse.json({ error: "Отсутствует токен приглашения." }, { status: 400 });
+  }
+  if (!email || !email.includes("@")) {
+    return NextResponse.json({ error: "Укажите корректный email." }, { status: 400 });
+  }
+
+  const invite = await prisma.orgInvite.findUnique({
+    where: { token },
+    include: { org: { select: { id: true, name: true, type: true } } },
+  });
+  if (!invite) {
+    return NextResponse.json({ error: "Ссылка-приглашение не найдена." }, { status: 404 });
+  }
+  if (invite.expiresAt < new Date()) {
+    return NextResponse.json(
+      { error: "Срок действия ссылки истёк — попросите руководителя создать новую." },
+      { status: 410 },
+    );
+  }
+  if (invite.usedCount >= invite.maxUses) {
+    return NextResponse.json(
+      { error: "Эта ссылка-приглашение уже использована." },
+      { status: 410 },
+    );
+  }
+
+  const nextPath = `/join/${encodeURIComponent(token)}`;
+  const targetRole = invite.org.type === "AGENCY" ? "AGENCY" : "HR";
+  const magicRole = invite.org.type === "AGENCY" ? "AGENCY" : "CLIENT";
+  const redirectTo = targetRole === "AGENCY" ? "/agency/shifts" : "/hr";
+
+  if (mode === "magic") {
+    const { url, delivery } = await createMagicLink(email, magicRole, undefined, undefined, nextPath);
+    if (!delivery.ok) {
+      return NextResponse.json(
+        { error: "Не удалось отправить письмо. Проверьте адрес почты." },
+        { status: 502 },
+      );
+    }
+    return NextResponse.json({
+      ok: true,
+      magicSent: true,
+      message: `Мы отправили ссылку для входа на ${email}. Перейдите по ней — вы сразу попадёте в «${invite.org.name}».`,
+      url: process.env.SMTP_HOST ? undefined : url,
+    });
+  }
+
+  if (mode === "login") {
+    if (!password) {
+      return NextResponse.json({ error: "Введите пароль." }, { status: 400 });
+    }
+    const auth = await attemptPasswordLogin(email, password);
+    if (!auth.ok) {
+      return NextResponse.json(
+        {
+          error:
+            auth.reason === "LOCKED"
+              ? "Слишком много попыток. Подождите 15 минут или войдите по ссылке на почту."
+              : "Неверная почта или пароль. Если вы раньше входили по ссылке из письма и ещё не задавали пароль — нажмите «Войти по ссылке на почту» ниже.",
+        },
+        { status: 401 },
+      );
+    }
+
+    const res = await redeemOrgInvite({ userId: auth.userId, token });
+    if (!res.ok || !res.orgId) {
+      return NextResponse.json({ error: res.error ?? "Не удалось принять приглашение." }, { status: 400 });
+    }
+
+    await prisma.user.update({
+      where: { id: auth.userId },
+      data: { role: targetRole },
+    });
+    await createSession(auth.userId, res.orgId);
+    return NextResponse.json({ ok: true, redirectTo });
+  }
+
+  // mode === "register": приглашённый задаёт свой пароль и сразу входит в команду
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return NextResponse.json(
+      { error: `Пароль должен быть не короче ${MIN_PASSWORD_LENGTH} символов.` },
+      { status: 400 },
+    );
+  }
+
+  const existing = await prisma.user.findUnique({ where: { email } });
+
+  if (existing) {
+    // Если аккаунт уже есть и пароль к нему подходит — сразу пускаем и подключаем к организации
+    if (existing.passwordHash) {
+      const auth = await attemptPasswordLogin(email, password);
+      if (auth.ok) {
+        const res = await redeemOrgInvite({ userId: existing.id, token });
+        if (!res.ok || !res.orgId) {
+          return NextResponse.json(
+            { error: res.error ?? "Не удалось принять приглашение." },
+            { status: 400 },
+          );
+        }
+        await prisma.user.update({
+          where: { id: existing.id },
+          data: { role: targetRole, ...(name && !existing.name ? { name } : {}) },
+        });
+        await createSession(existing.id, res.orgId);
+        return NextResponse.json({ ok: true, redirectTo });
+      }
+      return NextResponse.json(
+        {
+          switchToLogin: true,
+          error:
+            "Аккаунт с этой почтой уже зарегистрирован. Введите ваш действующий пароль или нажмите «Войти по ссылке на почту».",
+        },
+        { status: 409 },
+      );
+    }
+
+    // Аккаунт уже существовал, но без пароля (например, вход был по ссылке или из Telegram):
+    // не позволяем чужому человеку перехватить его, а отправляем владельцу почты ссылку входа в 1 клик.
+    const { url, delivery } = await createMagicLink(email, magicRole, undefined, undefined, nextPath);
+    if (!delivery.ok) {
+      return NextResponse.json(
+        { error: "Не удалось отправить письмо для подтверждения почты." },
+        { status: 502 },
+      );
+    }
+    return NextResponse.json({
+      ok: true,
+      magicSent: true,
+      message: `Аккаунт с почтой ${email} уже существует без пароля. Мы отправили ссылку для входа на вашу почту — перейдите по ней, чтобы сразу подключиться к «${invite.org.name}» (пароль потом можно задать в Профиле).`,
+      url: process.env.SMTP_HOST ? undefined : url,
+    });
+  }
+
+  const newUser = await prisma.user.create({
+    data: {
+      email,
+      name,
+      role: targetRole,
+      passwordHash: await hashPassword(password),
+      emailVerifiedAt: new Date(),
+    },
+  });
+
+  const res = await redeemOrgInvite({ userId: newUser.id, token });
+  if (!res.ok || !res.orgId) {
+    return NextResponse.json(
+      { error: res.error ?? "Не удалось принять приглашение." },
+      { status: 400 },
+    );
+  }
+
+  await createSession(newUser.id, res.orgId);
+  return NextResponse.json({ ok: true, redirectTo });
+}

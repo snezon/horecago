@@ -8,10 +8,19 @@ import {
   userRoleFor,
 } from "@/lib/domain/signup";
 import { acceptPendingInvites } from "@/lib/domain/representation";
+import { redeemOrgInvite } from "@/lib/domain/workspace";
 import { appUrl } from "@/lib/app-url";
+
+function safeRelativePath(raw: string | null): string | null {
+  if (!raw) return null;
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  return raw;
+}
 
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get("token");
+  const nextPath = safeRelativePath(req.nextUrl.searchParams.get("next"));
+  const targetOrgId = req.nextUrl.searchParams.get("orgId")?.trim() || null;
   if (!token) return NextResponse.redirect(appUrl("/login"));
 
   const { link, reason } = await consumeMagicLink(token);
@@ -77,12 +86,52 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  await createSession(user.id);
-
   // Приглашение — самостоятельная запись в базе, а не состояние ссылки:
   // принимаем все ожидающие приглашения на этот адрес при любом входе, а не
   // только когда человек перешёл именно по ссылке приглашения.
   await acceptPendingInvites(user.id, user.email);
+
+  // Если переход был из письма-приглашения в конкретную организацию — сразу активируем
+  // её в сессии и выставляем роль HR/AGENCY (даже если раньше аккаунт был WORKER).
+  if (targetOrgId) {
+    const membership = await prisma.membership.findUnique({
+      where: { userId_orgId: { userId: user.id, orgId: targetOrgId } },
+      include: { org: { select: { id: true, type: true } } },
+    });
+    if (membership) {
+      const nextRole = membership.org.type === "AGENCY" ? "AGENCY" : "HR";
+      if (user.role !== nextRole) {
+        await prisma.user.update({ where: { id: user.id }, data: { role: nextRole } });
+      }
+      await createSession(user.id, membership.org.id);
+      return NextResponse.redirect(
+        appUrl(nextRole === "AGENCY" ? "/agency/shifts" : "/hr"),
+      );
+    }
+  }
+
+  // Если ссылка входа несла целевой путь (например, /join/<token> из инвайт-ссылки),
+  // автоматически принимаем инвайт и переводим прямо в кабинет организации.
+  if (nextPath) {
+    const joinMatch = nextPath.match(/^\/join\/([A-Za-z0-9_-]+)$/);
+    if (joinMatch) {
+      const res = await redeemOrgInvite({ userId: user.id, token: joinMatch[1] });
+      if (res.ok && res.orgId) {
+        const nextRole = res.orgType === "AGENCY" ? "AGENCY" : "HR";
+        if (user.role !== nextRole) {
+          await prisma.user.update({ where: { id: user.id }, data: { role: nextRole } });
+        }
+        await createSession(user.id, res.orgId);
+        return NextResponse.redirect(
+          appUrl(nextRole === "AGENCY" ? "/agency/shifts" : "/hr"),
+        );
+      }
+    }
+    await createSession(user.id);
+    return NextResponse.redirect(appUrl(nextPath));
+  }
+
+  await createSession(user.id);
 
   const target = resolveSignupTarget(
     { role: link.role, agencyId: link.agencyId },

@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "locked" }, { status: 429 });
   }
 
-  const { email, role, password, joinCode, joinNote } = await req.json();
+  const { email, role, password, joinCode, joinNote, next } = await req.json();
   if (!email || typeof email !== "string") {
     return NextResponse.json({ error: "Email required" }, { status: 400 });
   }
@@ -69,7 +69,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "role" }, { status: 400 });
   }
 
-  const { url, delivery } = await createMagicLink(email, validRole);
+  const safeNext =
+    typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
+      ? next
+      : null;
+  const { url, delivery } = await createMagicLink(email, validRole, undefined, undefined, safeNext);
   if (!delivery.ok) {
     return NextResponse.json({ error: "mail" }, { status: 502 });
   }

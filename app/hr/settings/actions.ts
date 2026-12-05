@@ -101,7 +101,9 @@ export async function addTeamMember(formData: FormData) {
         expiresAt: new Date(Date.now() + 7 * 86_400_000),
       },
     });
-  const loginUrl = appUrl(`/auth/verify?token=${token}`).toString();
+  const loginUrl = appUrl(
+    `/auth/verify?token=${token}&orgId=${encodeURIComponent(ctx.org.id)}`,
+  ).toString();
   const inviterName = user.name?.trim() || user.email;
 
   const { html, text } = renderBrandedEmail({
