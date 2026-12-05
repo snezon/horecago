@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Mail, Lock, User as UserIcon, CheckCircle2, ArrowRight, Sparkles } from "lucide-react";
+import { Mail, Lock, User as UserIcon, CheckCircle2, ArrowRight } from "lucide-react";
 
 type Tab = "register" | "login";
 
@@ -228,9 +228,8 @@ export function JoinAuthForm({
           type="button"
           onClick={sendMagicLink}
           disabled={magicLoading}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5250F7] hover:text-[#4338CA] transition-colors disabled:opacity-55"
+          className="text-xs font-medium text-black/60 hover:text-[#111111] underline underline-offset-2 transition-colors disabled:opacity-55"
         >
-          <Sparkles className="w-3.5 h-3.5" />
           {magicLoading
             ? "Отправляем ссылку…"
             : "Нет пароля или забыли его? Войти по ссылке на почту"}
