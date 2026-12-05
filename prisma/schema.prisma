@@ -28,6 +28,12 @@ model User {
   failedLogins   Int       @default(0)
   lockedUntil    DateTime?
 
+  // Привязки мессенджеров для бесшовного входа в Telegram и MAX Mini Apps
+  telegramId       String?   @unique
+  telegramUsername String?
+  maxUserId        String?   @unique
+  maxUsername      String?
+
   hrProfile       HRProfile?
   workerProfile   WorkerProfile?
   shifts          Shift[]

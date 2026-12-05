@@ -2,12 +2,14 @@ import "./globals.css";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Link from "next/link";
+import Script from "next/script";
 import { getCurrentSession } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { getUserWorkspaces } from "@/lib/domain/workspace";
 import { ResendVerification } from "@/app/_components/ResendVerification";
 import { SupportWidget } from "@/app/_components/SupportWidget";
 import { WorkspaceSwitcher } from "@/app/_components/WorkspaceSwitcher";
+import { MiniAppBridge } from "@/app/_components/MiniAppBridge";
 
 const inter = Inter({
   subsets: ["latin", "cyrillic"],
@@ -37,6 +39,15 @@ export default async function RootLayout({
   return (
     <html lang="ru" className={`${inter.variable} ${inter.className}`}>
       <body className={`${inter.className} bg-white text-[#111111]`}>
+        <Script
+          src="https://telegram.org/js/telegram-web-app.js"
+          strategy="afterInteractive"
+        />
+        <Script
+          src="https://st.max.ru/js/max-web-app.js"
+          strategy="afterInteractive"
+        />
+        <MiniAppBridge isAuthenticated={Boolean(user)} />
           <div className="min-h-screen flex flex-col">
             {/* Чистая плавающая шапка-пилюля */}
           <header className="sticky top-4 z-30 px-6 lg:px-10 pointer-events-none">

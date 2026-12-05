@@ -7,7 +7,11 @@ const SESSION_TTL_DAYS = 30;
 
 export { generateToken, createMagicLink, consumeMagicLink } from "./auth-token";
 
-export async function createSession(userId: string, activeOrgId?: string | null) {
+export async function createSession(
+  userId: string,
+  activeOrgId?: string | null,
+  opts?: { crossSite?: boolean },
+) {
   const token = generateToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 86400_000);
 
@@ -24,10 +28,12 @@ export async function createSession(userId: string, activeOrgId?: string | null)
   await prisma.session.create({
     data: { userId, token, activeOrgId: resolvedOrgId, expiresAt },
   });
+  const isProd = process.env.NODE_ENV === "production";
   cookies().set(SESSION_COOKIE, token, {
     httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    // Внутри WebView / iframe (Telegram и MAX Mini Apps) на HTTPS требуется SameSite=None; Secure
+    sameSite: opts?.crossSite && isProd ? "none" : "lax",
+    secure: isProd,
     path: "/",
     expires: expiresAt,
   });

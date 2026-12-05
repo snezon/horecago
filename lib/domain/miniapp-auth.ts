@@ -1,0 +1,260 @@
+import crypto from "crypto";
+import { prisma } from "@/lib/db";
+import { redeemOrgInvite, requestJoinByCode } from "@/lib/domain/workspace";
+
+export type MiniAppPlatform = "telegram" | "max";
+
+export interface MiniAppUserPayload {
+  id: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  username: string | null;
+  startParam: string | null;
+  authDate: number;
+}
+
+/**
+ * Криптографическая проверка `initData` (HMAC-SHA256 по стандарту WebAppData)
+ * для Telegram Mini Apps и MAX Mini Apps.
+ *
+ * 1) Извлекает `hash` и проверяет `auth_date` (не старше `maxAgeSec`)
+ * 2) Сортирует пары `key=value` по ключу и склеивает через `\n`
+ * 3) Считает `secretKey = HMAC_SHA256("WebAppData", botToken)`
+ * 4) Сравнивает `HMAC_SHA256(secretKey, dataCheckString)` с `hash` в постоянном времени
+ */
+export function verifyMiniAppInitData(
+  initData: string,
+  botToken: string,
+  maxAgeSec = 86_400,
+  nowSec = Math.floor(Date.now() / 1000),
+): { ok: true; user: MiniAppUserPayload } | { ok: false; error: string } {
+  const raw = initData.trim();
+  if (!raw || !botToken.trim()) {
+    return { ok: false, error: "MISSING_INIT_DATA" };
+  }
+
+  const params = new URLSearchParams(raw);
+  const hash = params.get("hash");
+  if (!hash || !/^[0-9a-fA-F]{64}$/.test(hash)) {
+    return { ok: false, error: "INVALID_HASH" };
+  }
+
+  const authDate = Number(params.get("auth_date") ?? 0);
+  if (!Number.isFinite(authDate) || authDate <= 0 || Math.abs(nowSec - authDate) > maxAgeSec) {
+    return { ok: false, error: "EXPIRED_INIT_DATA" };
+  }
+
+  params.delete("hash");
+  const dataCheckString = Array.from(params.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${v}`)
+    .join("\n");
+
+  const secretKey = crypto
+    .createHmac("sha256", "WebAppData")
+    .update(botToken.trim())
+    .digest();
+  const expectedHex = crypto
+    .createHmac("sha256", secretKey)
+    .update(dataCheckString)
+    .digest("hex");
+
+  const a = Buffer.from(expectedHex, "hex");
+  const b = Buffer.from(hash.toLowerCase(), "hex");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, error: "SIGNATURE_MISMATCH" };
+  }
+
+  const userJson = params.get("user");
+  if (!userJson) {
+    return { ok: false, error: "NO_USER_PAYLOAD" };
+  }
+
+  let parsed: {
+    id?: string | number;
+    first_name?: string;
+    last_name?: string;
+    username?: string;
+  };
+  try {
+    parsed = JSON.parse(userJson);
+  } catch {
+    return { ok: false, error: "INVALID_USER_JSON" };
+  }
+
+  if (parsed.id === undefined || parsed.id === null || String(parsed.id).trim() === "") {
+    return { ok: false, error: "MISSING_USER_ID" };
+  }
+
+  const firstName = String(parsed.first_name ?? "").trim();
+  const lastName = String(parsed.last_name ?? "").trim();
+  const username = parsed.username ? String(parsed.username).trim() : null;
+  const fullName = [firstName, lastName].filter(Boolean).join(" ") || username || "Пользователь";
+
+  return {
+    ok: true,
+    user: {
+      id: String(parsed.id),
+      firstName,
+      lastName,
+      fullName,
+      username,
+      startParam: params.get("start_param") || null,
+      authDate,
+    },
+  };
+}
+
+export function getMiniAppBotToken(platform: MiniAppPlatform): string {
+  if (platform === "max") {
+    return (process.env.MAX_BOT_TOKEN ?? "").trim();
+  }
+  return (
+    process.env.TELEGRAM_MINIAPP_BOT_TOKEN?.trim() ||
+    process.env.TELEGRAM_BOT_TOKEN?.trim() ||
+    ""
+  );
+}
+
+/**
+ * Находит или создаёт пользователя Horeca.tech по проверенной подписи
+ * Telegram / MAX Mini App. Если пользователь уже вошёл в браузере,
+ * аккуратно привязывает мессенджер к текущему аккаунту.
+ */
+export async function resolveMiniAppUser(params: {
+  platform: MiniAppPlatform;
+  payload: MiniAppUserPayload;
+  currentUserId?: string | null;
+  extraStartParam?: string | null;
+}): Promise<{
+  userId: string;
+  role: string;
+  activeOrgId: string | null;
+  isNew: boolean;
+  linked: boolean;
+  redirectTo: string;
+  joinMessage?: string;
+}> {
+  const { platform, payload, currentUserId } = params;
+  const startParam = (params.extraStartParam || payload.startParam || "").trim();
+
+  let user =
+    platform === "telegram"
+      ? await prisma.user.findUnique({ where: { telegramId: payload.id } })
+      : await prisma.user.findUnique({ where: { maxUserId: payload.id } });
+
+  let isNew = false;
+  let linked = false;
+
+  // Если уже есть веб-сессия и этот мессенджер ещё не привязан к другому аккаунту — связываем
+  if (!user && currentUserId) {
+    user = await prisma.user.update({
+      where: { id: currentUserId },
+      data:
+        platform === "telegram"
+          ? { telegramId: payload.id, telegramUsername: payload.username }
+          : { maxUserId: payload.id, maxUsername: payload.username },
+    });
+    linked = true;
+  }
+
+  if (!user) {
+    const syntheticEmail =
+      platform === "telegram"
+        ? `tg.${payload.id}@miniapp.horecago.local`
+        : `max.${payload.id}@miniapp.horecago.local`;
+
+    user = await prisma.user.upsert({
+      where: { email: syntheticEmail },
+      update:
+        platform === "telegram"
+          ? { telegramId: payload.id, telegramUsername: payload.username }
+          : { maxUserId: payload.id, maxUsername: payload.username },
+      create: {
+        email: syntheticEmail,
+        name: payload.fullName,
+        role: "WORKER",
+        emailVerifiedAt: new Date(),
+        ...(platform === "telegram"
+          ? { telegramId: payload.id, telegramUsername: payload.username }
+          : { maxUserId: payload.id, maxUsername: payload.username }),
+        workerProfile: {
+          create: {
+            isLookingForWork: true,
+          },
+        },
+      },
+    });
+    isNew = true;
+  } else if (
+    (platform === "telegram" && user.telegramUsername !== payload.username) ||
+    (platform === "max" && user.maxUsername !== payload.username)
+  ) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data:
+        platform === "telegram"
+          ? { telegramUsername: payload.username }
+          : { maxUsername: payload.username },
+    });
+  }
+
+  let activeOrgId: string | null = null;
+  let role = user.role;
+  let joinMessage: string | undefined;
+
+  // Deep-link поддержка: `join_<token>` (инвайт-ссылка) или `code_<COSMOS-4821>` (код организации)
+  if (startParam.startsWith("join_")) {
+    const token = startParam.slice("join_".length);
+    const res = await redeemOrgInvite({ userId: user.id, token });
+    if (res.ok && res.orgId) {
+      activeOrgId = res.orgId;
+      role = res.orgType === "AGENCY" ? "AGENCY" : "HR";
+      await prisma.user.update({ where: { id: user.id }, data: { role } });
+      joinMessage = `Вы подключены к «${res.orgName}»`;
+    }
+  } else if (startParam.startsWith("code_")) {
+    const code = startParam.slice("code_".length);
+    const res = await requestJoinByCode({ userId: user.id, code });
+    if (res.ok) {
+      joinMessage = res.message;
+      if (res.status === "ALREADY_MEMBER" && res.orgId) {
+        activeOrgId = res.orgId;
+        const org = await prisma.org.findUnique({ where: { id: res.orgId }, select: { type: true } });
+        role = org?.type === "AGENCY" ? "AGENCY" : "HR";
+        await prisma.user.update({ where: { id: user.id }, data: { role } });
+      }
+    }
+  }
+
+  if (!activeOrgId) {
+    const firstMembership = await prisma.membership.findFirst({
+      where: { userId: user.id },
+      include: { org: { select: { id: true, type: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    if (firstMembership && role !== "WORKER") {
+      activeOrgId = firstMembership.org.id;
+    }
+  }
+
+  const redirectTo =
+    role === "AGENCY"
+      ? "/agency/shifts"
+      : role === "HR"
+        ? "/hr"
+        : isNew
+          ? "/onboarding/worker"
+          : "/feed";
+
+  return {
+    userId: user.id,
+    role,
+    activeOrgId,
+    isNew,
+    linked,
+    redirectTo,
+    joinMessage,
+  };
+}
