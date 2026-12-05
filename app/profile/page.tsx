@@ -20,6 +20,7 @@ import {
 import { saveHrOnboarding } from "@/app/onboarding/hr/actions";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { PasswordSection } from "@/app/_components/PasswordSection";
+import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
 import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 import { WelcomeChecklist } from "@/app/_components/WelcomeChecklist";
 
@@ -122,6 +123,14 @@ export default async function ProfilePage({
             <button className="btn-primary">Сохранить</button>
           </form>
         )}
+
+        <MessengerConnectCard
+          userId={user.id}
+          telegramId={user.telegramId}
+          telegramUsername={user.telegramUsername}
+          maxUserId={user.maxUserId}
+          maxUsername={user.maxUsername}
+        />
 
         <EmailNote email={user.email} />
         <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
@@ -460,6 +469,14 @@ export default async function ProfilePage({
           </ul>
         )}
       </section>
+
+      <MessengerConnectCard
+        userId={user.id}
+        telegramId={user.telegramId}
+        telegramUsername={user.telegramUsername}
+        maxUserId={user.maxUserId}
+        maxUsername={user.maxUsername}
+      />
 
       <EmailNote email={user.email} />
 

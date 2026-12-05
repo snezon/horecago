@@ -12,10 +12,12 @@ import { formatMetroSelection } from "@/lib/domain/metro-input";
 import { resolveStations } from "@/lib/domain/metro";
 import { cityKeyOf } from "@/lib/domain/city";
 import { buildHourlyRange, buildDailyRange, type ShiftKind } from "@/lib/domain/shift-time";
-import { getHotelContext } from "@/lib/domain/permissions";
+import { getHotelContext, parsePermissions } from "@/lib/domain/permissions";
 import { isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { createNotification } from "@/lib/domain/notifications";
+import { notify } from "@/lib/domain/notify";
+import { shiftLabel } from "@/lib/datetime";
 
 function parseWhen(formData: FormData): {
   kind: ShiftKind;
@@ -160,6 +162,36 @@ export async function createShift(formData: FormData) {
     },
   });
 
+  // Если смену создал супервайзер (статус REQUESTED) — уведомляем HR/Owner отеля в Telegram, MAX и кабинете
+  if (initialStatus === "REQUESTED") {
+    const members = await prisma.membership.findMany({
+      where: { orgId: ctx.org.id },
+      select: { userId: true, role: true, permissions: true },
+    });
+    const hrTargets = members.filter(
+      (m) =>
+        m.userId !== user.id &&
+        (m.role === "OWNER" || parsePermissions(m.permissions).includes("AGENCIES")),
+    );
+    const authorName = user.name?.trim() || user.email;
+    await Promise.all(
+      hrTargets.map((m) =>
+        notify(m.userId, {
+          kind: "SHIFT_REQUESTED",
+          title: `📋 Новая заявка от супервайзера: ${title}`,
+          body: [
+            `${authorName} запросил персонал в «${ctx.org.name}».`,
+            `Когда: ${shiftLabel(shiftStart, shiftEnd)}`,
+            `Нужно человек: ${headcount}`,
+            "Проверьте заявку и отправьте в работу агентствам / на ленту.",
+          ].join("\n"),
+          url: `/hr/shifts/${v.id}`,
+          buttonText: "Открыть заявку",
+        }).catch(() => {}),
+      ),
+    );
+  }
+
   revalidatePath("/hr");
   revalidatePath("/agency/shifts");
   redirect(`/hr/shifts/${v.id}`);
@@ -193,6 +225,21 @@ export async function publishShiftToAgencies(formData: FormData) {
       isUrgent: isUrgentShift(shift.shiftStart, new Date()),
     },
   });
+
+  // Уведомляем супервайзера-автора заявки, что HR опубликовал смену в работу
+  if (shift.hrId !== user.id) {
+    await notify(shift.hrId, {
+      kind: "SHIFT_PUBLISHED",
+      title: `🚀 Заявка опубликована: ${shift.title}`,
+      body: [
+        `HR подтвердил вашу заявку на смену «${shift.title}» и отправил её в подбор.`,
+        `Когда: ${shiftLabel(shift.shiftStart, shift.shiftEnd)}`,
+        `Нужно человек: ${shift.headcount}`,
+      ].join("\n"),
+      url: `/hr/shifts/${shift.id}`,
+      buttonText: "Открыть смену",
+    }).catch(() => {});
+  }
 
   revalidatePath("/hr");
   revalidatePath(`/hr/shifts/${shift.id}`);

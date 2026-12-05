@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { appUrl } from "@/lib/app-url";
+import { linkMessengerByToken } from "@/lib/domain/messenger-link";
 
 /**
  * POST /api/telegram/webhook
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   let update: {
     message?: {
       chat?: { id?: number | string };
-      from?: { first_name?: string };
+      from?: { id?: number | string; first_name?: string; username?: string };
       text?: string;
     };
   };
@@ -41,11 +42,45 @@ export async function POST(req: NextRequest) {
   const text = (msg?.text ?? "").trim();
   if (!chatId) return NextResponse.json({ ok: true });
 
-  // Разбираем `/start <payload>` (например `/start join_xxx` или `/start code_COSMOS-4821`)
+  // Разбираем `/start <payload>` (например `/start link_xxx`, `/start join_xxx` или `/start code_COSMOS-4821`)
   const startMatch = text.match(/^\/start(?:\s+(\S+))?/i);
   if (startMatch || text === "/app" || text === "/shifts") {
     const startParam = startMatch?.[1]?.trim() || "";
     const baseMiniApp = appUrl("/miniapp").toString();
+
+    // Привязка Telegram к существующему веб-аккаунту для уведомлений
+    if (startParam.startsWith("link_")) {
+      const linkToken = startParam.slice("link_".length);
+      const tgUserId = String(msg?.from?.id ?? chatId);
+      const linked = await linkMessengerByToken({
+        token: linkToken,
+        platform: "telegram",
+        externalId: tgUserId,
+        username: msg?.from?.username ?? null,
+      });
+
+      const replyText = linked.ok
+        ? `✅ Telegram подключён к аккаунту Horeca.tech (${linked.userName}).\n\nТеперь уведомления об откликах, подтверждении на смены и ежемесячные отчёты будут приходить прямо сюда.`
+        : linked.reason === "already_used"
+          ? "Этот Telegram уже привязан к другому аккаунту Horeca.tech. Откройте Mini App, чтобы войти в него."
+          : "Ссылка для подключения устарела. Откройте раздел «Профиль» на сайте и нажмите «Подключить Telegram» ещё раз.";
+
+      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: replyText,
+          reply_markup: {
+            inline_keyboard: [[{ text: "Открыть Horeca.tech", web_app: { url: baseMiniApp } }]],
+          },
+        }),
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => {});
+
+      return NextResponse.json({ ok: true });
+    }
+
     const targetUrl = startParam
       ? `${baseMiniApp}?startapp=${encodeURIComponent(startParam)}`
       : baseMiniApp;

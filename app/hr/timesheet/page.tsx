@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import { Download, FileCode2, FileSpreadsheet } from "lucide-react";
+import { Download, FileCode2, FileSpreadsheet, Send, CheckCircle2 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import { formatRub } from "@/lib/datetime";
 import { UpdReconciler } from "./UpdReconciler";
 import { BrunoImporter } from "./BrunoImporter";
+import { sendMonthlyReportNowAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ function toYmd(d: Date): string {
 export default async function TimesheetPage({
   searchParams,
 }: {
-  searchParams: { from?: string; to?: string };
+  searchParams: { from?: string; to?: string; reportSent?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -55,14 +56,37 @@ export default async function TimesheetPage({
           </p>
         </div>
 
-        <a
-          href={`/api/hr/export-1c?from=${fromStr}&to=${toStr}`}
-          className="btn-primary !py-2.5 !px-4 text-sm"
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          Выгрузить табель Excel (1С)
-        </a>
+        <div className="flex items-center gap-2 flex-wrap">
+          <form action={sendMonthlyReportNowAction}>
+            <input type="hidden" name="from" value={fromStr} />
+            <input type="hidden" name="to" value={toStr} />
+            <button
+              type="submit"
+              className="btn-secondary !py-2.5 !px-4 text-sm"
+              title="Отправить сводку за выбранный месяц HR и супервайзерам в Telegram и MAX"
+            >
+              <Send className="w-4 h-4" />
+              Отчёт в Telegram / MAX
+            </button>
+          </form>
+          <a
+            href={`/api/hr/export-1c?from=${fromStr}&to=${toStr}`}
+            className="btn-primary !py-2.5 !px-4 text-sm"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Выгрузить табель Excel (1С)
+          </a>
+        </div>
       </div>
+
+      {searchParams.reportSent !== undefined && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>
+            Отчёт за месяц отправлен команде отеля (получателей: {searchParams.reportSent}) в Telegram, MAX и раздел «Уведомления».
+          </span>
+        </div>
+      )}
 
       {/* Фильтр периода с пресетами 1–15 и 16–31 */}
       <form method="get" className="card !p-4 flex flex-wrap items-center gap-3">

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { ensureOrgJoinCode } from "@/lib/domain/workspace";
 import { PasswordSection } from "@/app/_components/PasswordSection";
+import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
 import { AgencyAccessPanel } from "./AgencyAccessPanel";
 import { removeAgencyTeamMember, updateAgencyRequisites } from "./actions";
 
@@ -256,6 +257,15 @@ export default async function AgencySettingsPage({
           </div>
         )}
       </section>
+
+      {/* Подключение Telegram и MAX для уведомлений о принятии кандидатов */}
+      <MessengerConnectCard
+        userId={user.id}
+        telegramId={user.telegramId}
+        telegramUsername={user.telegramUsername}
+        maxUserId={user.maxUserId}
+        maxUsername={user.maxUsername}
+      />
 
       {/* Пароль для входа */}
       <PasswordSection

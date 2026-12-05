@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { prisma } from "@/lib/db";
-import { serializePermissions, type Permission } from "@/lib/domain/permissions";
+import { parsePermissions, serializePermissions, type Permission } from "@/lib/domain/permissions";
+import { notify } from "@/lib/domain/notify";
 
 const TRANSLIT: Record<string, string> = {
   а: "A", б: "B", в: "V", г: "G", д: "D", е: "E", ё: "E", ж: "ZH", з: "Z",
@@ -242,6 +243,42 @@ export async function requestJoinByCode(params: {
       note: params.note?.trim().slice(0, 140) || null,
     },
   });
+
+  // Уведомляем владельцев (и HR с правом TEAM) о новой заявке в команду
+  const [requester, orgMembers] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: params.userId },
+      select: { name: true, email: true },
+    }),
+    prisma.membership.findMany({
+      where: { orgId: org.id },
+      select: { userId: true, role: true, permissions: true },
+    }),
+  ]);
+  const approvers = orgMembers.filter(
+    (m) =>
+      m.role === "OWNER" ||
+      (org.type === "CLIENT" && parsePermissions(m.permissions).includes("TEAM")),
+  );
+  const reqName = requester?.name?.trim() || requester?.email || "Новый сотрудник";
+  const settingsUrl = org.type === "AGENCY" ? "/agency/settings" : "/hr/settings";
+  await Promise.all(
+    approvers.map((m) =>
+      notify(m.userId, {
+        kind: "JOIN_REQUEST",
+        title: `🔑 Заявка в команду «${org.name}»`,
+        body: [
+          `${reqName} запросил доступ в «${org.name}» по коду организации.`,
+          params.note ? `Комментарий: ${params.note.trim().slice(0, 140)}` : "",
+          "Подтвердите или отклоните заявку в настройках команды.",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        url: settingsUrl,
+        buttonText: "Открыть настройки команды",
+      }).catch(() => {}),
+    ),
+  );
 
   return {
     ok: true,

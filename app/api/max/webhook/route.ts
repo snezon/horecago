@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { linkMessengerByToken } from "@/lib/domain/messenger-link";
 
 /**
  * POST /api/max/webhook
@@ -26,10 +27,10 @@ export async function POST(req: NextRequest) {
     update_type?: string;
     chat_id?: number | string;
     payload?: string;
-    user?: { user_id?: number | string; name?: string };
+    user?: { user_id?: number | string; name?: string; username?: string };
     message?: {
       recipient?: { chat_id?: number | string };
-      sender?: { user_id?: number | string; name?: string };
+      sender?: { user_id?: number | string; name?: string; username?: string };
       body?: { text?: string };
     };
   };
@@ -40,13 +41,35 @@ export async function POST(req: NextRequest) {
   }
 
   const chatId = update.chat_id ?? update.message?.recipient?.chat_id;
+  const senderUser = update.user ?? update.message?.sender;
   const text = (update.message?.body?.text ?? "").trim();
-  const isStart = update.update_type === "bot_started" || /^\/(start|app)/i.test(text);
+  const textStartMatch = text.match(/^\/start(?:\s+(\S+))?/i);
+  const isStart = update.update_type === "bot_started" || Boolean(textStartMatch) || /^\/app/i.test(text);
 
   if (chatId && isStart) {
-    const startParam = update.payload?.trim() || "";
+    const startParam = (update.payload?.trim() || textStartMatch?.[1]?.trim() || "");
     const botUsername = process.env.MAX_BOT_USERNAME?.trim() || "id310259579703_1_bot";
     const botContactId = Number(process.env.MAX_BOT_CONTACT_ID || 587462383);
+
+    let replyText =
+      "Добро пожаловать в Horeca.tech! Откройте личный кабинет смен, чекина и выплат прямо в MAX:";
+    let appPayload = startParam;
+
+    if (startParam.startsWith("link_") && senderUser?.user_id) {
+      const linkToken = startParam.slice("link_".length);
+      const linked = await linkMessengerByToken({
+        token: linkToken,
+        platform: "max",
+        externalId: String(senderUser.user_id),
+        username: senderUser.username ?? null,
+      });
+      appPayload = "";
+      replyText = linked.ok
+        ? `✅ MAX подключён к аккаунту Horeca.tech (${linked.userName}).\n\nТеперь уведомления об откликах, подтверждении на смены и ежемесячные отчёты будут приходить прямо сюда.`
+        : linked.reason === "already_used"
+          ? "Этот MAX-аккаунт уже привязан к другому профилю Horeca.tech. Откройте Mini App ниже."
+          : "Ссылка для подключения устарела. Откройте «Профиль» на сайте и нажмите «Подключить MAX» ещё раз.";
+    }
 
     await fetch(`https://platform-api.max.ru/messages?chat_id=${encodeURIComponent(String(chatId))}`, {
       method: "POST",
@@ -55,7 +78,7 @@ export async function POST(req: NextRequest) {
         Authorization: maxToken,
       },
       body: JSON.stringify({
-        text: "Добро пожаловать в Horeca.tech! Откройте личный кабинет смен, чекина и выплат прямо в MAX:",
+        text: replyText,
         attachments: [
           {
             type: "inline_keyboard",
@@ -69,7 +92,7 @@ export async function POST(req: NextRequest) {
                     ...(Number.isFinite(botContactId) && botContactId > 0
                       ? { contact_id: botContactId }
                       : {}),
-                    ...(startParam ? { payload: startParam } : {}),
+                    ...(appPayload ? { payload: appPayload } : {}),
                   },
                 ],
               ],

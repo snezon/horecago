@@ -1,5 +1,6 @@
 import type { Notification } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { sendMessengerNotification } from "@/lib/messenger-notify";
 
 export async function createNotification(input: {
   userId: string;
@@ -8,7 +9,7 @@ export async function createNotification(input: {
   body: string;
   url: string;
 }): Promise<Notification> {
-  return prisma.notification.create({
+  const record = await prisma.notification.create({
     data: {
       userId: input.userId,
       kind: input.kind,
@@ -17,6 +18,21 @@ export async function createNotification(input: {
       url: input.url,
     },
   });
+
+  // Параллельно дублируем уведомление в Telegram и MAX, если они привязаны у пользователя.
+  const user = await prisma.user.findUnique({
+    where: { id: input.userId },
+    select: { telegramId: true, maxUserId: true },
+  });
+  if (user && (user.telegramId || user.maxUserId)) {
+    await sendMessengerNotification(user, {
+      title: input.title,
+      body: input.body,
+      url: input.url,
+    }).catch(() => {});
+  }
+
+  return record;
 }
 
 /** Считаем запросом, а не выборкой записей: в шапке нужно только число. */

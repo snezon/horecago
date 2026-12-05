@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { listNotifications } from "@/lib/domain/notifications";
 import { PushToggle } from "@/app/_components/PushToggle";
+import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
 import { openNotification } from "./actions";
 
 export default async function NotificationsPage() {
@@ -14,6 +15,14 @@ export default async function NotificationsPage() {
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
       <h1 className="text-3xl font-bold">Уведомления</h1>
+
+      <MessengerConnectCard
+        userId={user.id}
+        telegramId={user.telegramId}
+        telegramUsername={user.telegramUsername}
+        maxUserId={user.maxUserId}
+        maxUsername={user.maxUsername}
+      />
 
       {publicKey ? (
         <div className="card">

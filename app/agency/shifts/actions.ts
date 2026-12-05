@@ -13,6 +13,7 @@ import { geocodeAddress } from "@/lib/domain/geo";
 import { buildHourlyRange } from "@/lib/domain/shift-time";
 import { cityKeyOf } from "@/lib/domain/city";
 import { createNotification } from "@/lib/domain/notifications";
+import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { normalizePhone, parseCoord } from "@/lib/format";
 
 /**
@@ -293,7 +294,7 @@ export async function submitAgencyCandidate(formData: FormData) {
   }
 
   // Создаём (или обновляем) заявку на смену
-  await prisma.application.upsert({
+  const submittedApp = await prisma.application.upsert({
     where: { shiftId_workerId: { shiftId: shift.id, workerId } },
     update: {
       agencyId,
@@ -328,6 +329,8 @@ export async function submitAgencyCandidate(formData: FormData) {
       },
     });
   }
+
+  await notifyNewApplication(submittedApp.id).catch(() => {});
 
   revalidatePath("/agency/shifts");
   revalidatePath("/agency/workers");

@@ -4,17 +4,37 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hireApplication } from "@/lib/domain/hiring";
+import { notifyHired } from "@/lib/domain/hire-notice";
+import { notify } from "@/lib/domain/notify";
+import { shiftLabel } from "@/lib/datetime";
 
 export async function acceptInvitation(formData: FormData) {
   const user = await requireUser();
   if (user.role !== "WORKER") return;
 
   const appId = String(formData.get("appId"));
-  const app = await prisma.application.findUnique({ where: { id: appId } });
+  const app = await prisma.application.findUnique({
+    where: { id: appId },
+    include: { shift: true },
+  });
   if (!app || app.workerId !== user.id) return;
   if (app.initiator !== "HR" || app.status !== "PENDING") return;
 
-  await hireApplication(appId);
+  const res = await hireApplication(appId);
+  if (res === "HIRED") {
+    await notifyHired(appId).catch(() => {});
+    const workerName = user.name?.trim() || user.email;
+    await notify(app.shift.hrId, {
+      kind: "HIRED",
+      title: `✅ Приглашение принято: ${workerName}`,
+      body: [
+        `${workerName} подтвердил выход на смену «${app.shift.title}».`,
+        `Когда: ${shiftLabel(app.shift.shiftStart, app.shift.shiftEnd)}`,
+      ].join("\n"),
+      url: `/hr/shifts/${app.shiftId}`,
+      buttonText: "Открыть смену",
+    }).catch(() => {});
+  }
   revalidatePath("/applications");
   revalidatePath(`/shift/${app.shiftId}`);
 }
