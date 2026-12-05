@@ -114,6 +114,9 @@ export async function createShift(formData: FormData) {
         : 0;
 
   const requirements = await parseRequirements(formData);
+  // Супервайзер размещает внутренний запрос для HR отеля (статус REQUESTED),
+  // а HR (с правом AGENCIES) публикует сразу агентствам (статус OPEN).
+  const initialStatus = ctx.can("AGENCIES") ? "OPEN" : "REQUESTED";
 
   const v = await prisma.shift.create({
     data: {
@@ -135,6 +138,7 @@ export async function createShift(formData: FormData) {
       shiftEnd,
       kind: when.kind,
       workHoursPerDay: when.workHoursPerDay,
+      status: initialStatus,
       ...requirements,
       autoHireDecideAt: requirements.autoHire
         ? computeDecideAt(publishedAt, requirements.autoHireWindowMin, shiftStart)
@@ -142,7 +146,40 @@ export async function createShift(formData: FormData) {
     },
   });
 
+  revalidatePath("/hr");
+  revalidatePath("/agency/shifts");
   redirect(`/hr/shifts/${v.id}`);
+}
+
+/**
+ * HR отеля (право AGENCIES) подтверждает запрос супервайзера и отправляет
+ * смену аккредитованным агентствам-аутсорсерам.
+ */
+export async function publishShiftToAgencies(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("AGENCIES")) redirect("/hr");
+
+  const id = String(formData.get("id") ?? "");
+  if (!id) return;
+
+  const shift = await prisma.shift.findFirst({
+    where: {
+      id,
+      OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
+    },
+  });
+  if (!shift || shift.status !== "REQUESTED") return;
+
+  await prisma.shift.update({
+    where: { id: shift.id },
+    data: { status: "OPEN" },
+  });
+
+  revalidatePath("/hr");
+  revalidatePath(`/hr/shifts/${shift.id}`);
+  revalidatePath("/agency/shifts");
 }
 
 export async function updateShift(formData: FormData) {

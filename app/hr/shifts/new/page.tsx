@@ -43,15 +43,29 @@ export default async function NewShiftPage({
     : null;
   const defaults = source ? repeatDefaults(source) : null;
 
+  const canDispatch = ctx.can("AGENCIES");
+  const defaultDepartmentId =
+    source?.departmentId ??
+    departments.find((d) => d.name === ctx.membership.department)?.id ??
+    "";
+
   return (
     <div className="max-w-2xl mx-auto">
-      <Link href="/hr" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900 mb-6">
+      <Link href="/hr" className="inline-flex items-center gap-1.5 text-sm text-black/50 hover:text-[#111111] mb-6">
         <ArrowLeft className="w-4 h-4" /> К сменам отеля
       </Link>
       <div className="mb-6">
-        <h1 className="text-3xl font-bold mb-1">{defaults ? "Повтор заявки" : "Новая заявка на смену"}</h1>
-        <p className="text-ink-500 text-sm">
-          Заявки ближе 72 часов автоматически помечаются как <b>Экстрастафф</b>. Аккредитованные агентства увидят заявку сразу.
+        <h1 className="text-3xl font-medium tracking-[-0.02em] text-[#111111] mb-1.5">
+          {defaults
+            ? "Повтор заявки"
+            : canDispatch
+              ? "Новая смена"
+              : "Запрос на персонал"}
+        </h1>
+        <p className="text-black/55 font-light text-sm">
+          {canDispatch
+            ? "Смена сразу уйдёт аккредитованным агентствам отеля. Заявки ближе 72 часов автоматически помечаются как Экстрастафф."
+            : "Запрос попадёт HR отеля — они проверят ставку и отправят его аккредитованным агентствам. Запросы ближе 72 часов помечаются как Экстрастафф."}
         </p>
       </div>
       <form action={createShift} className="card space-y-5">
@@ -69,7 +83,7 @@ export default async function NewShiftPage({
         <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-ink-100">
           <div>
             <label className="label">Подразделение / ЦФО (для 1С и УПД)</label>
-            <select name="departmentId" className="input" defaultValue={source?.departmentId ?? ""}>
+            <select name="departmentId" className="input" defaultValue={defaultDepartmentId}>
               <option value="">Не выбрано</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>
@@ -167,7 +181,9 @@ export default async function NewShiftPage({
 
         <ShiftRequirementsFields values={defaults ?? {}} employerCity={ctx.org.city ?? user.hrProfile?.city ?? ""} />
 
-        <button className="btn-primary w-full !py-3">Отправить заявку агентствам</button>
+        <button className="btn-primary w-full !py-3">
+          {canDispatch ? "Отправить заявку агентствам" : "Отправить запрос HR отеля"}
+        </button>
       </form>
     </div>
   );

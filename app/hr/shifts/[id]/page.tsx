@@ -12,7 +12,7 @@ import { commitmentsFor } from "@/lib/domain/commitments";
 import { canSeeWorkerContacts } from "@/lib/domain/contacts-access";
 import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { locationLine } from "@/lib/domain/location";
-import { updateShift, hireApplicant, rejectApplicant, releaseApplicant } from "../actions";
+import { updateShift, hireApplicant, rejectApplicant, releaseApplicant, publishShiftToAgencies } from "../actions";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
 import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
@@ -233,6 +233,11 @@ export default async function HRShiftPage({
                   <Zap className="w-3 h-3" /> Экстрастафф
                 </span>
               )}
+              {shift.status === "REQUESTED" && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#EEF2FF] text-[#4338CA]">
+                  Ждёт отправки HR
+                </span>
+              )}
               {shift.status === "CLOSED" && <span className="badge-muted">Закрыта</span>}
               {shift.autoHire && (
                 <span className="badge-warning">
@@ -256,6 +261,31 @@ export default async function HRShiftPage({
             <div className="text-xs text-ink-500 uppercase tracking-wide">подтверждено</div>
           </div>
         </div>
+
+        {shift.status === "REQUESTED" && (
+          <div className="mb-5 rounded-[18px] bg-[#EEF2FF] p-4 flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <div className="text-sm font-medium text-[#312E81]">
+                {ctx?.can("AGENCIES")
+                  ? "Запрос от супервайзера ждёт отправки агентствам"
+                  : "Запрос передан HR отеля"}
+              </div>
+              <p className="text-xs font-light text-[#312E81]/80 mt-0.5">
+                {ctx?.can("AGENCIES")
+                  ? "Проверьте подразделение, грейд и ставку — после нажатия все аккредитованные агентства отеля увидят эту смену."
+                  : "Агентства увидят смену сразу после того, как HR отеля подтвердит ставку и отправит её в работу."}
+              </p>
+            </div>
+            {ctx?.can("AGENCIES") && (
+              <form action={publishShiftToAgencies}>
+                <input type="hidden" name="id" value={shift.id} />
+                <button className="btn-primary !px-5 !py-2.5 text-xs">
+                  Отправить агентствам
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         {shift.status === "OPEN" && (
           <div className="mb-4 flex flex-wrap gap-2">

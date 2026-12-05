@@ -1,83 +1,85 @@
+@import "@gravity-ui/uikit/styles/fonts.css";
+@import "@gravity-ui/uikit/styles/styles.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+.g-root.g-root_theme_light {
+  --g-font-family-sans: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --g-color-base-brand: #111111;
+  --g-color-base-brand-hover: #2C2C2E;
+  --g-color-text-brand: #4F46E5;
+  --g-color-text-brand-heavy: #3730A3;
+  --g-color-text-brand-contrast: #FFFFFF;
+  --g-color-base-selection: rgba(79, 70, 229, 0.09);
+  --g-color-base-selection-hover: rgba(79, 70, 229, 0.15);
+  --g-color-line-brand: #4F46E5;
+}
+
 @layer base {
   html {
-    @apply antialiased;
+    @apply antialiased scroll-smooth;
   }
   body {
-    @apply bg-ink-50 text-ink-900 font-sans;
-  }
-  h1, h2, h3, h4 {
-    @apply tracking-tight;
-  }
-  a, button, [role="button"] {
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: rgba(15, 23, 42, 0.05);
+    background-color: #ffffff;
+    color: #111111;
+    font-family: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   }
 }
 
 @layer components {
   .btn {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-ink-900 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full font-medium text-sm transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98];
   }
   .btn-primary {
-    @apply btn bg-ink-900 text-white hover:bg-ink-800 active:bg-ink-950 shadow-sm;
+    @apply btn bg-[#111111] text-white hover:bg-[#2C2C2E];
   }
   .btn-secondary {
-    @apply btn bg-white text-ink-900 border border-ink-200 hover:border-ink-300 hover:bg-ink-50;
+    @apply btn bg-white text-[#111111] border border-black/15 hover:bg-[#F4F4F5];
   }
   .btn-accent {
-    @apply btn bg-accent-500 text-ink-900 hover:bg-accent-400 active:bg-accent-600 shadow-sm font-semibold;
+    @apply btn bg-[#4F46E5] text-white hover:bg-[#4338CA];
   }
   .btn-ghost {
-    @apply btn text-ink-600 hover:text-ink-900 hover:bg-ink-100;
+    @apply btn text-black/55 hover:text-black hover:bg-black/[0.05];
   }
   .btn-danger-ghost {
-    @apply btn text-red-600 hover:bg-red-50 hover:text-red-700;
+    @apply btn text-[#E11D48] hover:bg-[#FFF1F2];
   }
 
   .input {
-    @apply w-full rounded-lg border border-ink-200 bg-white px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-ink-400 transition-colors focus:outline-none focus:border-ink-900 focus:ring-2 focus:ring-ink-900/10;
+    @apply w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-black/35 transition-colors focus:outline-none focus:border-[#4F46E5];
   }
-  textarea.input {
-    @apply leading-relaxed;
-  }
-
   .label {
-    @apply block text-sm font-medium text-ink-700 mb-1.5;
+    @apply block text-sm font-medium text-black/75 mb-1.5;
   }
-
   .card {
-    @apply bg-white rounded-2xl border border-ink-200/70 shadow-card p-6;
+    @apply bg-[#F4F4F5] rounded-[24px] p-6;
   }
   .card-interactive {
-    @apply card transition-all duration-150 hover:shadow-card-hover hover:border-ink-300;
+    @apply card transition-all duration-200 hover:bg-[#EEEEF0];
   }
-
   .badge {
-    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium;
+    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium;
   }
-  .badge-neutral { @apply badge bg-ink-100 text-ink-700; }
-  .badge-success { @apply badge bg-emerald-50 text-emerald-700 border border-emerald-200/60; }
-  .badge-warning { @apply badge bg-accent-50 text-accent-700 border border-accent-200/50; }
-  .badge-muted   { @apply badge bg-ink-100 text-ink-500; }
-
+  .badge-neutral { @apply badge bg-[#EEF2FF] text-[#4338CA]; }
+  .badge-success { @apply badge bg-[#ECFCCB] text-[#3F6212]; }
+  .badge-warning { @apply badge bg-[#FEF3C7] text-[#92400E]; }
+  .badge-muted   { @apply badge bg-black/[0.05] text-black/55; }
   .chip {
-    @apply inline-flex items-center px-3 py-1.5 rounded-full text-sm font-medium border transition-colors;
+    @apply inline-flex items-center px-4 py-1.5 rounded-full text-sm font-medium border transition-colors;
   }
   .chip-default {
-    @apply chip bg-white text-ink-700 border-ink-200 hover:border-ink-400;
+    @apply chip bg-white text-black/70 border-black/[0.12] hover:border-black/35;
   }
   .chip-active {
-    @apply chip bg-ink-900 text-white border-ink-900;
+    @apply chip bg-[#111111] text-white border-[#111111];
   }
-
   .section-title {
-    @apply text-lg font-semibold text-ink-900;
+    @apply text-base font-medium text-[#111111];
   }
   .meta {
-    @apply text-sm text-ink-500;
+    @apply text-sm font-light text-black/55;
   }
 }

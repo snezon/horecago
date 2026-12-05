@@ -5,8 +5,10 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
-import { checkWorkerEligibility } from "@/lib/domain/vms";
+import { checkWorkerEligibility, isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
 import { normalizeDigits } from "@/lib/domain/verification";
+import { buildHourlyRange } from "@/lib/domain/shift-time";
+import { cityKeyOf } from "@/lib/domain/city";
 
 function normalizePhone(raw: string): string {
   return raw.replace(/[^\d+]/g, "").slice(0, 20);
@@ -173,4 +175,167 @@ export async function submitAgencyCandidate(formData: FormData) {
   revalidatePath(`/hr/shifts/${shift.id}`);
   revalidatePath("/hr/security");
   redirect("/agency/shifts?ok=submitted");
+}
+
+/**
+ * Создание новой смены со стороны HR-агентства (например, по договорённости с
+ * отелем или для закрытия регулярного графика клиентов агентства).
+ */
+export async function createAgencyShift(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "AGENCY") redirect("/");
+  const [agencyId] = await agencyIdsOf(user.id);
+  if (!agencyId) redirect("/onboarding/agency");
+
+  const clientOrgId = String(formData.get("clientOrgId") ?? "").trim();
+  const departmentId = String(formData.get("departmentId") ?? "").trim() || null;
+  const positionId = Number(formData.get("positionId"));
+  const title = String(formData.get("title") ?? "").trim();
+  const description = String(formData.get("description") ?? "").trim() || "Смена создана HR-агентством";
+  const dateStr = String(formData.get("date") ?? "").trim();
+  const startTime = String(formData.get("startTime") ?? "09:00").trim();
+  const endTime = String(formData.get("endTime") ?? "20:00").trim();
+  const headcount = Math.max(1, Math.min(50, Number(formData.get("headcount") ?? 1)));
+  const hourlyRate = Math.max(100, Number(formData.get("hourlyRate") ?? 550));
+
+  if (!clientOrgId || !positionId || !title || !dateStr) {
+    redirect("/agency/shifts?error=invalid_shift");
+  }
+
+  const link = await prisma.hotelAgencyLink.findUnique({
+    where: {
+      clientOrgId_agencyOrgId: { clientOrgId, agencyOrgId: agencyId },
+    },
+    include: { clientOrg: true },
+  });
+  if (!link || !link.active) {
+    redirect("/agency/shifts?error=not_accredited");
+  }
+
+  const { shiftStart, shiftEnd } = buildHourlyRange(dateStr, startTime, endTime);
+  const hours = plannedHoursOf({ kind: "HOURLY", shiftStart, shiftEnd, workHoursPerDay: null });
+  const payment = Math.round(hourlyRate * hours);
+  const urgent = isUrgentShift(shiftStart, new Date());
+
+  await prisma.shift.create({
+    data: {
+      hrId: user.id,
+      orgId: clientOrgId,
+      departmentId,
+      positionId,
+      title,
+      description,
+      hourlyRate,
+      payment,
+      isUrgent: urgent,
+      visibility: "AGENCIES_ONLY",
+      status: "OPEN",
+      headcount,
+      shiftStart,
+      shiftEnd,
+      kind: "HOURLY",
+      address: link.clientOrg.address || "По адресу отеля",
+      city: link.clientOrg.city || "Москва",
+      cityKey: cityKeyOf(link.clientOrg.city || "Москва"),
+    },
+  });
+
+  revalidatePath("/agency/shifts");
+  revalidatePath("/hr");
+  redirect("/agency/shifts?ok=shift_created");
+}
+
+/**
+ * Быстрое добавление сотрудника в базу HR-агентства (ФИО + телефон + позиция + документы).
+ */
+export async function addAgencyWorker(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "AGENCY") redirect("/");
+  const [agencyId] = await agencyIdsOf(user.id);
+  if (!agencyId) redirect("/onboarding/agency");
+
+  const name = String(formData.get("name") ?? "").trim().slice(0, 120);
+  const phone = normalizePhone(String(formData.get("phone") ?? ""));
+  const positionId = Number(formData.get("positionId") ?? 0);
+  const city = String(formData.get("city") ?? "Москва").trim().slice(0, 80) || "Москва";
+  const inn = normalizeDigits(String(formData.get("inn") ?? ""), 12) || null;
+  const passportSeries = normalizeDigits(String(formData.get("passportSeries") ?? ""), 4) || null;
+  const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
+  const medBookNumber = String(formData.get("medBookNumber") ?? "").trim().slice(0, 40) || null;
+  const hasMedBook = Boolean(formData.get("hasMedBook")) || Boolean(medBookNumber);
+
+  if (name.length < 2 || phone.length < 7) {
+    redirect("/agency/workers?error=missing_fields");
+  }
+
+  let worker = await prisma.user.findFirst({
+    where: { phone, role: "WORKER" },
+  });
+
+  if (!worker) {
+    const syntheticEmail = `w.${phone.replace(/\D/g, "")}@agency.horecago.local`;
+    worker = await prisma.user.upsert({
+      where: { email: syntheticEmail },
+      update: { name, phone },
+      create: {
+        email: syntheticEmail,
+        name,
+        phone,
+        role: "WORKER",
+        emailVerifiedAt: new Date(),
+      },
+    });
+  } else if (name && worker.name !== name) {
+    worker = await prisma.user.update({
+      where: { id: worker.id },
+      data: { name },
+    });
+  }
+
+  await prisma.workerProfile.upsert({
+    where: { userId: worker.id },
+    update: {
+      city,
+      cityKey: cityKeyOf(city),
+      hasMedBook,
+      ...(inn ? { inn } : {}),
+      ...(passportSeries ? { passportSeries } : {}),
+      ...(passportNumber ? { passportNumber } : {}),
+      ...(medBookNumber ? { medBookNumber } : {}),
+    },
+    create: {
+      userId: worker.id,
+      city,
+      cityKey: cityKeyOf(city),
+      isLookingForWork: true,
+      hasMedBook,
+      inn,
+      passportSeries,
+      passportNumber,
+      medBookNumber,
+    },
+  });
+
+  await prisma.representation.upsert({
+    where: { workerId_agencyId: { workerId: worker.id, agencyId } },
+    update: { status: "ACTIVE", activatedAt: new Date() },
+    create: {
+      workerId: worker.id,
+      agencyId,
+      status: "ACTIVE",
+      activatedAt: new Date(),
+    },
+  });
+
+  if (positionId > 0) {
+    await prisma.workerSkill.upsert({
+      where: { workerId_positionId: { workerId: worker.id, positionId } },
+      update: {},
+      create: { workerId: worker.id, positionId },
+    });
+  }
+
+  revalidatePath("/agency/workers");
+  revalidatePath("/agency/shifts");
+  redirect("/agency/workers?ok=added");
 }

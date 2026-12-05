@@ -39,8 +39,8 @@ export async function sendWorkerInvites(formData: FormData) {
   }
 
   const skipped = emails.length - list.length;
-  revalidatePath("/agency");
+  revalidatePath("/agency/workers");
   redirect(
-    `/agency?sent=${sent}&failed=${failed}&invalid=${invalid.length}&skipped=${skipped}`,
+    `/agency/workers?ok=added&sent=${sent}&failed=${failed}&invalid=${invalid.length}&skipped=${skipped}`,
   );
 }

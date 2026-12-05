@@ -1,0 +1,365 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check, Star, AlertCircle } from "lucide-react";
+import { checkInWorker, markWorkerNoShow, confirmCheckoutAndRate } from "./actions";
+
+export interface CheckinItemProps {
+  id: string;
+  workerName: string;
+  initials: string;
+  positionName: string;
+  departmentName: string;
+  timeRange: string;
+  dateLabel: string;
+  plannedHours: number;
+  actualHours: number;
+  lateMinutes: number;
+  checkedInTime: string | null;
+  isDone: boolean;
+  outcome: string | null;
+  rating: number | null;
+  listStatus: string;
+  note: string | null;
+  anomalyLabel: string | null;
+  mode: "ARRIVAL" | "CLOSE" | "DONE";
+}
+
+export function CheckinBoardClient({
+  step,
+  arrivalItems,
+  closeItems,
+  doneItems,
+  confirmedHours,
+  confirmedBudgetLabel,
+}: {
+  step: string;
+  arrivalItems: CheckinItemProps[];
+  closeItems: CheckinItemProps[];
+  doneItems: CheckinItemProps[];
+  confirmedHours: number;
+  confirmedBudgetLabel: string;
+}) {
+  const router = useRouter();
+  const totalCount = arrivalItems.length + closeItems.length + doneItems.length;
+  const donePct = totalCount > 0 ? Math.round((doneItems.length / totalCount) * 100) : 0;
+
+  const currentItems =
+    step === "arrival" ? arrivalItems : step === "close" ? closeItems : doneItems;
+
+  const headingByStep: Record<string, { title: string; subtitle: string }> = {
+    arrival: {
+      title: "Кто вышел на смену",
+      subtitle: "Нажмите «Пришёл», когда сотрудник появился на объекте.",
+    },
+    close: {
+      title: "Закройте отработанные смены",
+      subtitle: "Подтвердите часы и поставьте оценку — данные сразу уйдут в табель и УПД.",
+    },
+    done: {
+      title: "Подтверждённые смены",
+      subtitle: "Эти часы уже учтены в табеле 1С и УПД Диадока.",
+    },
+  };
+  const currentHeading = headingByStep[step] ?? headingByStep.arrival!;
+
+  return (
+    <div className="max-w-4xl mx-auto pt-4 space-y-8">
+      {/* Воздушная шапка с лёгкой типографикой */}
+      <div className="flex items-end justify-between gap-4 flex-wrap">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-medium tracking-[-0.025em] text-[#111111]">
+            {currentHeading.title}
+          </h1>
+          <p className="text-[15px] font-light text-[#555555]">{currentHeading.subtitle}</p>
+        </div>
+
+        <div className="px-4 py-2 rounded-full bg-[#F4F4F5] text-xs font-medium text-[#111111]">
+          В табеле: <span className="text-[#3F6212] font-semibold">{confirmedHours} ч</span> ·{" "}
+          <span>{confirmedBudgetLabel} ₽</span>
+        </div>
+      </div>
+
+      {/* Плоские табы с подчёркиванием прямо на белом фоне — без вложенных пилюль */}
+      <div className="space-y-4">
+        <div className="flex items-end justify-between gap-4 flex-wrap border-b border-black/[0.08]">
+          <div className="flex items-center gap-6 overflow-x-auto">
+            {[
+              { id: "arrival", label: "Приход", count: arrivalItems.length },
+              {
+                id: "close",
+                label: "Закрыть смену",
+                count: closeItems.length,
+                alert: closeItems.some((i) => Boolean(i.anomalyLabel)),
+              },
+              { id: "done", label: "Готово", count: doneItems.length },
+            ].map((t) => {
+              const active = step === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => router.push(`/hr/checkin?step=${t.id}`)}
+                  className={`relative inline-flex items-center gap-1.5 pb-3 text-sm transition-colors whitespace-nowrap -mb-px border-b-2 ${
+                    active
+                      ? "border-[#111111] text-[#111111] font-medium"
+                      : "border-transparent text-black/45 hover:text-[#111111] font-normal"
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  <span
+                    className={`text-xs tabular-nums ${
+                      t.alert
+                        ? "text-[#BE185D] font-medium"
+                        : active
+                          ? "text-black/50"
+                          : "text-black/35"
+                    }`}
+                  >
+                    {t.count}
+                  </span>
+                  {t.alert && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F43F5E]" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2.5 pb-3 text-xs text-black/50">
+            <span className="font-light">Закрыто {donePct}%</span>
+            <div className="w-20 h-1.5 rounded-full bg-black/[0.07] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#A3D133] transition-all duration-500"
+                style={{ width: `${donePct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Белая таблица с индиго-шапкой прямо на белом холсте — без лишней серой обёртки */}
+        <div className="bg-white rounded-[20px] border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
+          <div className="bg-[#5250F7] text-white px-5 py-3 hidden sm:grid grid-cols-[1.6fr,1.4fr,0.9fr,auto] gap-4 text-xs font-medium">
+            <span>Сотрудник</span>
+            <span>Служба и смена</span>
+            <span>Статус</span>
+            <span className="text-right">Действие</span>
+          </div>
+
+          {currentItems.length === 0 ? (
+            <div className="p-12 text-center text-sm font-light text-black/50">
+              В этом разделе сейчас нет открытых задач.
+            </div>
+          ) : (
+            <ul className="divide-y divide-black/[0.06]">
+              {currentItems.map((item) => (
+                <ReferenceCheckinRow key={item.id} item={item} />
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
+  const [expanded, setExpanded] = useState(Boolean(item.anomalyLabel));
+  const [rating, setRating] = useState(item.rating ?? 5);
+  const [listStatus, setListStatus] = useState(item.listStatus || "NONE");
+  const [hoursVal, setHoursVal] = useState(
+    String(item.anomalyLabel ? item.plannedHours : item.actualHours),
+  );
+
+  const hasAnomaly = Boolean(item.anomalyLabel && item.mode !== "DONE");
+
+  return (
+    <li className="transition-colors hover:bg-[#FAFAFC]">
+      <div className="px-5 py-4 grid sm:grid-cols-[1.6fr,1.4fr,0.9fr,auto] gap-3 sm:gap-4 items-center">
+        {/* Сотрудник */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className={`w-9 h-9 rounded-full text-xs font-semibold flex items-center justify-center shrink-0 ${
+              hasAnomaly
+                ? "bg-[#FCE7F3] text-[#9D174D]"
+                : item.mode === "DONE"
+                  ? "bg-[#ECFCCB] text-[#3F6212]"
+                  : "bg-[#EEF2FF] text-[#4338CA]"
+            }`}
+          >
+            {item.initials}
+          </div>
+          <div className="min-w-0">
+            <div className="font-medium text-sm text-[#111111] truncate">{item.workerName}</div>
+            <div className="text-xs font-light text-black/50 truncate">{item.positionName}</div>
+          </div>
+        </div>
+
+        {/* Служба и смена */}
+        <div className="text-xs space-y-0.5">
+          <div className="text-[#111111] font-normal">{item.departmentName}</div>
+          <div className="text-black/45 font-light">
+            {item.dateLabel} · {item.timeRange} ({item.plannedHours} ч)
+          </div>
+        </div>
+
+        {/* Цветной статус-блок (в точности как в Compliance на референсе!) */}
+        <div>
+          {hasAnomaly ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FBCFE8] text-[#9D174D] text-[11px] font-medium">
+              <AlertCircle className="w-3 h-3" />
+              Аномалия
+            </span>
+          ) : item.mode === "DONE" ? (
+            item.outcome === "NO_SHOW" ? (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-black/[0.06] text-black/55 text-[11px] font-medium">
+                Невыход
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#A3D133] text-white text-[11px] font-semibold">
+                <Check className="w-3 h-3" />
+                {item.actualHours} ч · ★{item.rating ?? 5}
+              </span>
+            )
+          ) : item.checkedInTime ? (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#FEF3C7] text-[#92400E] text-[11px] font-medium">
+              С {item.checkedInTime}
+            </span>
+          ) : (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#EEF2FF] text-[#4338CA] text-[11px] font-medium">
+              Ожидается
+            </span>
+          )}
+        </div>
+
+        {/* Ровно ОДНО главное действие */}
+        <div className="flex items-center sm:justify-end gap-2">
+          {item.mode === "ARRIVAL" && (
+            <>
+              <form action={markWorkerNoShow}>
+                <input type="hidden" name="appId" value={item.id} />
+                <button className="text-xs font-light text-black/45 hover:text-[#E11D48] px-2 py-1.5 transition-colors">
+                  Не вышел
+                </button>
+              </form>
+              <form action={checkInWorker}>
+                <input type="hidden" name="appId" value={item.id} />
+                <button className="px-5 py-2 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-xs font-medium transition-all active:scale-[0.98]">
+                  Пришёл
+                </button>
+              </form>
+            </>
+          )}
+
+          {item.mode === "CLOSE" && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className={`px-5 py-2 rounded-full text-xs font-medium transition-all ${
+                expanded
+                  ? "bg-[#F4F4F5] text-[#111111]"
+                  : "bg-[#111111] hover:bg-[#2A2A2A] text-white"
+              }`}
+            >
+              {expanded ? "Свернуть" : `Закрыть (${item.plannedHours} ч)`}
+            </button>
+          )}
+
+          {item.mode === "DONE" && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="text-xs text-black/45 hover:text-black px-2 py-1 transition-colors"
+            >
+              {expanded ? "Скрыть" : "Изменить"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Предупреждение по аномалии Bruno */}
+      {hasAnomaly && (
+        <div className="mx-5 mb-3 px-3.5 py-2 rounded-xl bg-[#FFF1F2] text-xs text-[#9D174D] flex items-center gap-2">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>{item.anomalyLabel} — лишние часы не попадут в табель без вашего подтверждения.</span>
+        </div>
+      )}
+
+      {/* Раскрываемая панель оценки и подтверждения часов */}
+      {expanded && (
+        <form
+          action={confirmCheckoutAndRate}
+          className="px-5 py-4 bg-[#F8F8FA] border-t border-black/[0.05] flex flex-wrap items-center justify-between gap-4"
+        >
+          <input type="hidden" name="appId" value={item.id} />
+          <input type="hidden" name="rating" value={rating} />
+          <input type="hidden" name="listStatus" value={listStatus} />
+          <input type="hidden" name="lateMinutes" value={item.lateMinutes} />
+
+          <div className="flex flex-wrap items-center gap-5">
+            <label className="flex items-center gap-2 text-xs text-black/60">
+              <span>Часы:</span>
+              <input
+                name="actualHours"
+                type="number"
+                step="0.5"
+                min="0"
+                max="24"
+                value={hoursVal}
+                onChange={(e) => setHoursVal(e.target.value)}
+                className="w-20 px-2.5 py-1.5 rounded-xl border border-black/12 bg-white text-center text-sm font-medium text-[#111]"
+              />
+            </label>
+
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setRating(n)}
+                  className="p-1 transition-transform hover:scale-125"
+                >
+                  <Star
+                    className={`w-4 h-4 ${
+                      n <= rating ? "fill-[#F59E0B] text-[#F59E0B]" : "text-black/20"
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08] text-[11px]">
+              {[
+                { v: "NONE", l: "Обычный" },
+                { v: "TOP", l: "В Топ" },
+                { v: "BLACKLIST", l: "В ЧС" },
+              ].map((opt) => (
+                <button
+                  key={opt.v}
+                  type="button"
+                  onClick={() => setListStatus(opt.v)}
+                  className={`px-3 py-1 rounded-full font-medium transition-colors ${
+                    listStatus === opt.v
+                      ? opt.v === "TOP"
+                        ? "bg-[#A3D133] text-white"
+                        : opt.v === "BLACKLIST"
+                          ? "bg-[#111111] text-white"
+                          : "bg-[#EEF2FF] text-[#4338CA]"
+                      : "text-black/50 hover:text-black"
+                  }`}
+                >
+                  {opt.l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button className="px-6 py-2 rounded-full bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-medium transition-all">
+            Подтвердить в табель
+          </button>
+        </form>
+      )}
+    </li>
+  );
+}

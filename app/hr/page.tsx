@@ -1,27 +1,17 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import {
-  Plus,
-  Users,
-  Bell,
-  Briefcase,
-  MapPin,
-  Calendar,
-  Wallet,
-  Zap,
-  ClipboardCheck,
-  ShieldCheck,
-  FileSpreadsheet,
-  BarChart3,
-  Settings,
-} from "lucide-react";
+import { Plus } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { shiftLabel, formatRub } from "@/lib/datetime";
+import { shiftLabel } from "@/lib/datetime";
 import { isBurned } from "@/lib/domain/feed-days";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { plannedHoursOf } from "@/lib/domain/vms";
+import { ShiftsBoard, type ShiftBoardItem } from "./ShiftsBoard";
 
-const SHIFTS_LIMIT = 100;
+export const dynamic = "force-dynamic";
+
+const SHIFTS_LIMIT = 150;
 
 export default async function HRDashboardPage() {
   const user = await getCurrentUser();
@@ -49,212 +39,148 @@ export default async function HRDashboardPage() {
       position: true,
       department: true,
       grade: true,
-      _count: { select: { applications: { where: { status: "PENDING" } } } },
+      hr: { select: { name: true } },
+      applications: {
+        select: {
+          status: true,
+          checkedInAt: true,
+          checkedOutAt: true,
+        },
+      },
     },
     take: SHIFTS_LIMIT,
   });
 
   const now = new Date();
-  const active = shifts.filter((s) => s.shiftEnd.getTime() > now.getTime());
-  const archived = shifts
-    .filter((s) => s.shiftEnd.getTime() <= now.getTime())
-    .reverse();
+  const nowMs = now.getTime();
+  const canCreate = ctx.can("SHIFTS");
+  const canDispatch = ctx.can("AGENCIES");
+  const canCheckin = ctx.can("CHECKIN");
 
-  const open = active.filter((s) => s.status === "OPEN").length;
-  const urgentOpen = active.filter((s) => s.status === "OPEN" && s.isUrgent).length;
-  const totalHired = shifts.reduce((acc, s) => acc + s.hiredCount, 0);
-  const totalPending = shifts.reduce((acc, s) => acc + s._count.applications, 0);
+  const boardItems: ShiftBoardItem[] = shifts.map((s) => {
+    const startMs = s.shiftStart.getTime();
+    const endMs = s.shiftEnd.getTime();
+    const pendingCount = s.applications.filter((a) => a.status === "PENDING").length;
+    const checkedInCount = s.applications.filter(
+      (a) => a.status === "HIRED" && a.checkedInAt && !a.checkedOutAt,
+    ).length;
+
+    let bucket: "open" | "in_progress" | "archive";
+    if (endMs <= nowMs) {
+      bucket = "archive";
+    } else if (startMs <= nowMs || checkedInCount > 0) {
+      bucket = "in_progress";
+    } else {
+      bucket = "open";
+    }
+
+    const hoursCount = Math.round(
+      plannedHoursOf({
+        kind: s.kind,
+        shiftStart: s.shiftStart,
+        shiftEnd: s.shiftEnd,
+        workHoursPerDay: s.workHoursPerDay,
+      }),
+    );
+
+    return {
+      id: s.id,
+      title: s.title,
+      positionName: s.position.name,
+      gradeName: s.grade?.name ?? null,
+      departmentName: s.department?.name ?? null,
+      creatorName: s.hr?.name ?? null,
+      status: s.status,
+      isUrgent: s.isUrgent,
+      visibility: s.visibility,
+      shiftStartIso: s.shiftStart.toISOString(),
+      shiftEndIso: s.shiftEnd.toISOString(),
+      whenLabel: shiftLabel(s.shiftStart, s.shiftEnd),
+      hoursCount,
+      hourlyRate: s.hourlyRate,
+      payment: s.payment,
+      headcount: s.headcount,
+      hiredCount: s.hiredCount,
+      pendingCount,
+      checkedInCount,
+      bucket,
+      isBurned: isBurned(s, now),
+    };
+  });
+
+  // Сортировка внутри вкладок:
+  // - В «Открытых»: запросы супервайзера (REQUESTED) и срочные сверху, далее по дате
+  // - В «Архиве»: свежие сверху
+  const openItems = boardItems
+    .filter((i) => i.bucket === "open")
+    .sort((a, b) => {
+      const aReq = a.status === "REQUESTED" ? 0 : 1;
+      const bReq = b.status === "REQUESTED" ? 0 : 1;
+      if (aReq !== bReq) return aReq - bReq;
+      return new Date(a.shiftStartIso).getTime() - new Date(b.shiftStartIso).getTime();
+    });
+  const inProgressItems = boardItems.filter((i) => i.bucket === "in_progress");
+  const archiveItems = boardItems
+    .filter((i) => i.bucket === "archive")
+    .sort(
+      (a, b) =>
+        new Date(b.shiftStartIso).getTime() - new Date(a.shiftStartIso).getTime(),
+    );
+
+  const orderedItems = [...openItems, ...inProgressItems, ...archiveItems];
+
+  const departments = Array.from(
+    new Set(
+      boardItems
+        .map((s) => s.departmentName)
+        .filter((d): d is string => Boolean(d)),
+    ),
+  ).sort((a, b) => a.localeCompare(b, "ru"));
+
+  const roleBadge =
+    ctx.membership.role === "OWNER"
+      ? "Управляющий"
+      : canDispatch
+        ? "HR отеля"
+        : "Супервайзер";
 
   return (
-    <div className="space-y-8">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs uppercase tracking-wide text-ink-500">
-              Кабинет отеля{ctx.membership.department ? ` · ${ctx.membership.department}` : ""}
-            </span>
-            <span className={ctx.isPremium ? "badge-success" : "badge-muted"}>
-              {ctx.isPremium ? "Premium" : "Freemium"}
-            </span>
-          </div>
-          <h1 className="text-3xl font-bold text-ink-900">{ctx.org.name}</h1>
-          {(ctx.org.address || user.hrProfile?.address) && (
-            <div className="flex items-center gap-1.5 text-sm text-ink-500 mt-1">
-              <MapPin className="w-3.5 h-3.5" />
-              {ctx.org.address || user.hrProfile?.address}
-            </div>
-          )}
+          <p className="text-xs font-light text-black/45 mb-1.5">
+            {ctx.org.name} · {roleBadge}
+            {ctx.membership.department ? ` · ${ctx.membership.department}` : ""}
+          </p>
+          <h1 className="text-3xl sm:text-[34px] font-medium tracking-[-0.02em] text-[#111111]">
+            Смены
+          </h1>
+          <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
+            {canDispatch
+              ? "Принимайте запросы от супервайзеров, отправляйте их агентствам в 1 клик и контролируйте выход персонала."
+              : "Размещайте запросы на персонал для своего подразделения — HR отеля проверит ставку и отправит агентствам."}
+          </p>
         </div>
-        {ctx.can("SHIFTS") && (
-          <Link href="/hr/shifts/new" className="btn-accent !px-5 !py-2.5">
+
+        {canCreate && (
+          <Link
+            href="/hr/shifts/new"
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white px-5 py-2.5 text-sm font-medium hover:bg-[#2C2C2E] transition-colors shrink-0 self-start sm:self-auto"
+          >
             <Plus className="w-4 h-4" />
-            Новая заявка на смену
+            {canDispatch ? "Новая смена" : "Запросить смену"}
           </Link>
         )}
       </div>
 
-      {/* Быстрый доступ к разделам по галочкам прав */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {ctx.can("CHECKIN") && (
-          <QuickTile href="/hr/checkin" icon={<ClipboardCheck className="w-4 h-4" />} title="Чекин и оценки" sub="Сегодня на объекте" />
-        )}
-        {ctx.can("SECURITY") && (
-          <QuickTile href="/hr/security" icon={<ShieldCheck className="w-4 h-4" />} title="Очередь СБ" sub="Паспорта и допуски" />
-        )}
-        {ctx.can("TIMESHEET") && (
-          <QuickTile href="/hr/timesheet" icon={<FileSpreadsheet className="w-4 h-4" />} title="Табель 1С / УПД" sub="Сверка и Диадок" />
-        )}
-        {ctx.can("ANALYTICS") && (
-          <QuickTile href="/hr/analytics" icon={<BarChart3 className="w-4 h-4" />} title="Аналитика" sub={ctx.isPremium ? "SLA и рейтинги" : "Premium превью"} />
-        )}
-        {ctx.can("TEAM") && (
-          <QuickTile href="/hr/settings" icon={<Settings className="w-4 h-4" />} title="Настройки" sub="Права, ЦФО, агентства" />
-        )}
-      </div>
-
-      <div className="grid sm:grid-cols-4 gap-4">
-        <Stat icon={<Briefcase className="w-4 h-4" />} label="Открытых заявок" value={open} />
-        <Stat icon={<Zap className="w-4 h-4" />} label="Экстрастафф (<72ч)" value={urgentOpen} highlight={urgentOpen > 0} />
-        <Stat icon={<Bell className="w-4 h-4" />} label="Новых кандидатов" value={totalPending} highlight={totalPending > 0} />
-        <Stat icon={<Users className="w-4 h-4" />} label="Подтверждено всего" value={totalHired} />
-      </div>
-
-      <section>
-        <h2 className="section-title mb-4">Актуальные смены отеля</h2>
-        {active.length === 0 ? (
-          <div className="card text-center py-12">
-            <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-ink-100 text-ink-500 mb-3">
-              <Briefcase className="w-6 h-6" />
-            </div>
-            <p className="text-ink-600 mb-4">
-              {archived.length > 0 ? "Предстоящих смен нет" : "Пока нет ни одной заявки на смену"}
-            </p>
-            {ctx.can("SHIFTS") && (
-              <Link href="/hr/shifts/new" className="btn-primary">Создать первую заявку</Link>
-            )}
-          </div>
-        ) : (
-          <ul className="space-y-3">
-            {active.map((s) => (
-              <li key={s.id}>
-                <Link href={`/hr/shifts/${s.id}`} className="card-interactive block cursor-pointer">
-                  <div className="flex items-start justify-between gap-4 flex-wrap">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-2 flex-wrap">
-                        <span className="badge-neutral">{s.position.name}</span>
-                        {s.grade && <span className="badge-muted">{s.grade.name}</span>}
-                        {s.department && <span className="badge-muted">{s.department.name}</span>}
-                        {s.isUrgent && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">
-                            <Zap className="w-3 h-3" /> Экстрастафф
-                          </span>
-                        )}
-                        {s.visibility === "AGENCIES_ONLY" ? (
-                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-ink-100 text-ink-600">
-                            Только агентства
-                          </span>
-                        ) : (
-                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
-                            Агентства + биржа
-                          </span>
-                        )}
-                        {s.status === "CLOSED" && <span className="badge-muted">Закрыта</span>}
-                        {s._count.applications > 0 && (
-                          <span className="badge-warning">
-                            <Bell className="w-3 h-3" />
-                            {s._count.applications} {s._count.applications === 1 ? "кандидат" : "кандидатов"}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="font-semibold text-ink-900 mb-1">{s.title}</h3>
-                      <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm">
-                        <span className="inline-flex items-center gap-1.5 text-ink-700">
-                          <Calendar className="w-3.5 h-3.5 text-ink-400" />
-                          {shiftLabel(s.shiftStart, s.shiftEnd)}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 text-ink-700">
-                          <Wallet className="w-3.5 h-3.5 text-ink-400" />
-                          {s.hourlyRate ? `${formatRub(s.hourlyRate)} ₽/ч · ` : ""}
-                          {formatRub(s.payment)} ₽/смена
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-2xl font-bold text-ink-900">
-                        {s.hiredCount}<span className="text-ink-400 text-base font-normal"> / {s.headcount}</span>
-                      </div>
-                      <div className="text-xs text-ink-500">подтверждено</div>
-                    </div>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {archived.length > 0 && (
-        <section>
-          <details className="card">
-            <summary className="cursor-pointer text-sm text-ink-600 select-none">
-              Прошедшие смены ({archived.length})
-            </summary>
-            <ul className="mt-3 space-y-2">
-              {archived.map((s) => (
-                <li key={s.id} className="flex items-center justify-between gap-3 flex-wrap text-sm">
-                  <Link href={`/hr/shifts/${s.id}`} className="text-ink-700 hover:text-ink-900 underline">
-                    {s.title}{s.department ? ` · ${s.department.name}` : ""}
-                  </Link>
-                  <span className="text-ink-500">
-                    {shiftLabel(s.shiftStart, s.shiftEnd)} ·{" "}
-                    {isBurned(s, now) ? (
-                      <span className="text-red-600">
-                        недобор ({s.hiredCount} из {s.headcount})
-                      </span>
-                    ) : (
-                      <>закрыта: {s.hiredCount} из {s.headcount}</>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function QuickTile({
-  href,
-  icon,
-  title,
-  sub,
-}: {
-  href: string;
-  icon: React.ReactNode;
-  title: string;
-  sub: string;
-}) {
-  return (
-    <Link href={href} className="card-interactive !p-4 flex flex-col gap-1">
-      <div className="inline-flex items-center gap-1.5 font-semibold text-sm text-ink-900">
-        <span className="text-accent-600">{icon}</span>
-        {title}
-      </div>
-      <div className="text-xs text-ink-500">{sub}</div>
-    </Link>
-  );
-}
-
-function Stat({ icon, label, value, highlight }: { icon: React.ReactNode; label: string; value: number; highlight?: boolean }) {
-  return (
-    <div className={`card !p-5 ${highlight ? "border-accent-200 bg-accent-50/30" : ""}`}>
-      <div className="flex items-center gap-2 text-ink-500 mb-2">
-        {icon}
-        <span className="text-xs uppercase tracking-wide">{label}</span>
-      </div>
-      <div className="text-3xl font-bold text-ink-900">{value}</div>
+      <ShiftsBoard
+        shifts={orderedItems}
+        canCreate={canCreate}
+        canDispatch={canDispatch}
+        canCheckin={canCheckin}
+        departments={departments}
+        nowIso={now.toISOString()}
+      />
     </div>
   );
 }

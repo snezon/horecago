@@ -70,7 +70,7 @@ export async function hireApplication(
   return "NO_SEATS";
 }
 
-export type SyncStatusResult = "OPEN" | "CLOSED" | "NOT_FOUND";
+export type SyncStatusResult = "REQUESTED" | "OPEN" | "CLOSED" | "NOT_FOUND";
 
 /**
  * Приводит статус смены в соответствие фактическому числу занятых мест.
@@ -84,6 +84,7 @@ export type SyncStatusResult = "OPEN" | "CLOSED" | "NOT_FOUND";
 export async function syncShiftStatus(shiftId: string): Promise<SyncStatusResult> {
   let shift = await prisma.shift.findUnique({ where: { id: shiftId } });
   if (!shift) return "NOT_FOUND";
+  if (shift.status === "REQUESTED") return "REQUESTED";
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const nextStatus = shift.hiredCount >= shift.headcount ? "CLOSED" : "OPEN";

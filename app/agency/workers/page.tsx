@@ -1,36 +1,22 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, MapPin, Wallet } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
-import { formatRub } from "@/lib/datetime";
-import { locationLine } from "@/lib/domain/location";
-import { AccessBadges } from "@/app/_components/AccessBadges";
-import { WorkerFiltersForm, positionHref } from "@/app/_components/WorkerFilters";
-import { filtersFromParams, workerFilterWhere } from "@/lib/domain/worker-filter";
-import { Pager } from "@/app/_components/Pager";
+import { AgencyWorkersBoard, type AgencyWorkerRow } from "./AgencyWorkersBoard";
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 50;
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "??";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
-/**
- * Свои работники глазами агентства: тем же отбором, что у заказчика. Агентство
- * должно уметь ответить на вопрос заказчика «есть у вас пятеро с медкнижкой на
- * Тверской» до того, как отправит людей.
- */
 export default async function AgencyWorkersPage({
   searchParams,
 }: {
-  searchParams: {
-    city?: string;
-    metro?: string;
-    med?: string;
-    permit?: string;
-    position?: string;
-    page?: string;
-  };
+  searchParams: { ok?: string; error?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
@@ -39,142 +25,180 @@ export default async function AgencyWorkersPage({
   const [agencyId] = await agencyIdsOf(user.id);
   if (!agencyId) redirect("/onboarding/agency");
 
-  const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
-  const positionId = searchParams.position ? Number(searchParams.position) : null;
-  const filters = filtersFromParams(searchParams);
-
-  const total = await prisma.representation.count({
-    where: { agencyId, status: "ACTIVE" },
-  });
-
-  const where = {
-    agencyId,
-    status: "ACTIVE",
-    worker: {
-      workerProfile: {
-        ...workerFilterWhere(filters, new Date()),
-        ...(positionId ? { skills: { some: { positionId } } } : {}),
-      },
-    },
-  };
-
-  const page = Math.max(1, Number(searchParams.page) || 1);
-  const matching = await prisma.representation.count({ where });
-
-  const reps = await prisma.representation.findMany({
-    where,
-    include: {
-      worker: {
-        include: {
-          workerProfile: { include: { skills: { include: { position: true } } } },
+  const [agencyOrg, reps, invites, positions] = await Promise.all([
+    prisma.org.findUnique({ where: { id: agencyId } }),
+    prisma.representation.findMany({
+      where: { agencyId, status: "ACTIVE" },
+      include: {
+        worker: {
+          include: {
+            workerProfile: {
+              include: { skills: { include: { position: true } } },
+            },
+            clearances: {
+              include: { org: { select: { name: true } } },
+            },
+            applications: {
+              where: { status: "HIRED" },
+              orderBy: { shift: { shiftStart: "desc" } },
+              select: {
+                id: true,
+                outcome: true,
+                lateMinutes: true,
+                supervisorRating: true,
+                supervisorNote: true,
+                shift: {
+                  select: {
+                    title: true,
+                    shiftStart: true,
+                    org: { select: { name: true } },
+                  },
+                },
+              },
+            },
+            reviewsReceived: {
+              where: { authorRole: "HR", publishedAt: { not: null } },
+              orderBy: { createdAt: "desc" },
+              select: {
+                id: true,
+                rating: true,
+                text: true,
+                createdAt: true,
+                shift: {
+                  select: {
+                    title: true,
+                    org: { select: { name: true } },
+                  },
+                },
+              },
+            },
+          },
         },
       },
-    },
-    orderBy: { createdAt: "desc" },
-    skip: (page - 1) * PAGE_SIZE,
-    take: PAGE_SIZE,
+      orderBy: { createdAt: "desc" },
+      take: 250,
+    }),
+    prisma.agencyInvite.findMany({
+      where: { agencyId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
+    prisma.position.findMany({ orderBy: { id: "asc" } }),
+  ]);
+
+  const workers: AgencyWorkerRow[] = reps.map((r) => {
+    const w = r.worker;
+    const p = w.workerProfile;
+    const displayName = w.name || w.email;
+    const clearances = w.clearances;
+    const blocked = clearances.some((c) => c.sbStatus === "REJECTED" || c.listStatus === "BLACKLIST");
+    const isTop = clearances.some((c) => c.listStatus === "TOP");
+    const approved = clearances.filter((c) => c.sbStatus === "APPROVED");
+    const pending = clearances.some((c) => c.sbStatus === "PENDING");
+
+    const sbState: AgencyWorkerRow["sbState"] = blocked
+      ? "BLOCKED"
+      : approved.length > 0
+        ? "APPROVED"
+        : pending
+          ? "PENDING"
+          : "NONE";
+
+    // Собираем оценки из чекаутов супервайзеров и опубликованных отзывов HR
+    const feedback: AgencyWorkerRow["feedback"] = [];
+    const scores: number[] = [];
+
+    for (const a of w.applications) {
+      if (typeof a.supervisorRating === "number" && a.supervisorRating > 0) {
+        scores.push(a.supervisorRating);
+        feedback.push({
+          id: `app-${a.id}`,
+          hotelName: a.shift.org?.name || "Отель",
+          shiftTitle: a.shift.title,
+          dateLabel: a.shift.shiftStart.toLocaleDateString("ru-RU", {
+            day: "numeric",
+            month: "short",
+          }),
+          rating: a.supervisorRating,
+          note: a.supervisorNote || null,
+        });
+      }
+    }
+
+    for (const rev of w.reviewsReceived) {
+      scores.push(rev.rating);
+      feedback.push({
+        id: `rev-${rev.id}`,
+        hotelName: rev.shift.org?.name || "Отель",
+        shiftTitle: rev.shift.title,
+        dateLabel: rev.createdAt.toLocaleDateString("ru-RU", {
+          day: "numeric",
+          month: "short",
+        }),
+        rating: rev.rating,
+        note: rev.text || null,
+      });
+    }
+
+    const avgRating =
+      scores.length > 0
+        ? Math.round((scores.reduce((sum, x) => sum + x, 0) / scores.length) * 10) / 10
+        : null;
+
+    const noShows = w.applications.filter((a) => a.outcome === "NO_SHOW").length;
+    const lateCount = w.applications.filter((a) => a.lateMinutes > 0).length;
+
+    return {
+      id: w.id,
+      name: displayName,
+      initials: initialsOf(displayName),
+      phone: w.phone,
+      email: w.email,
+      city: p?.city ?? null,
+      positions: (p?.skills ?? []).map((s) => s.position.name),
+      hasMedBook: Boolean(p?.hasMedBook || p?.medBookNumber),
+      hasInn: Boolean(p?.inn),
+      hasPassport: Boolean(p?.passportSeries && p?.passportNumber),
+      sbState,
+      isTop,
+      sbHotelsLabel:
+        approved.length > 0 ? approved.map((c) => c.org.name).slice(0, 2).join(", ") : null,
+      shiftsCount: w.applications.length,
+      avgRating,
+      ratingsCount: scores.length,
+      noShows,
+      lateCount,
+      feedback: feedback.slice(0, 10),
+    };
   });
 
-  const workers = reps.map((r) => r.worker);
+  const inviteRows = invites.map((inv) => ({
+    id: inv.id,
+    email: inv.email,
+    status: inv.status,
+    createdAtLabel: inv.createdAt.toLocaleDateString("ru-RU", {
+      day: "numeric",
+      month: "short",
+    }),
+  }));
+
+  const bannerOk =
+    searchParams.ok === "added"
+      ? "Сотрудник добавлен в базу агентства и готов к подаче на смены."
+      : undefined;
+  const bannerError =
+    searchParams.error === "missing_fields"
+      ? "Укажите ФИО и корректный номер телефона сотрудника."
+      : undefined;
 
   return (
-    <div className="space-y-6">
-      <Link href="/agency" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
-        <ArrowLeft className="w-4 h-4" /> В кабинет агентства
-      </Link>
-
-      <div>
-        <h1 className="text-3xl font-bold text-ink-900 mb-1">Наши работники</h1>
-        <p className="text-ink-500">
-          {matching} из {total} подходят под отбор
-        </p>
-      </div>
-
-      <WorkerFiltersForm
-        action="/agency/workers"
-        filters={filters}
-        hidden={{ position: searchParams.position }}
-      />
-
-      <div className="flex flex-wrap gap-2">
-        <Link
-          href={positionHref("/agency/workers", null, searchParams)}
-          className={!positionId ? "chip-active" : "chip-default"}
-        >
-          Все
-        </Link>
-        {positions.map((p) => (
-          <Link
-            key={p.id}
-            href={positionHref("/agency/workers", p.id, searchParams)}
-            className={positionId === p.id ? "chip-active" : "chip-default"}
-          >
-            {p.name}
-          </Link>
-        ))}
-      </div>
-
-      {workers.length === 0 ? (
-        <div className="card text-center text-ink-500 py-12">
-          {total === 0
-            ? "У агентства пока нет подтверждённых работников"
-            : "Под этот отбор никто не подходит"}
-        </div>
-      ) : (
-        <ul className="grid sm:grid-cols-2 gap-4">
-          {workers.map((w) => (
-            <li key={w.id} className="card">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-ink-900 text-accent-400 font-semibold shrink-0">
-                  {(w.name ?? "?").charAt(0).toUpperCase()}
-                </div>
-                <div className="min-w-0">
-                  <div className="font-semibold text-ink-900 truncate">{w.name ?? "Без имени"}</div>
-                  {locationLine(w.workerProfile) && (
-                    <div className="flex items-center gap-1 text-xs text-ink-500 truncate">
-                      <MapPin className="w-3 h-3 shrink-0" /> {locationLine(w.workerProfile)}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {w.workerProfile?.isLookingForWork === false && (
-                <div className="mb-2">
-                  <span className="badge-muted">Сейчас не ищет смены</span>
-                </div>
-              )}
-
-              <AccessBadges profile={w.workerProfile} className="mb-3" />
-
-              <div className="flex flex-wrap gap-1.5 mb-3">
-                {(w.workerProfile?.skills ?? []).slice(0, 4).map((s) => (
-                  <span key={s.positionId} className="text-xs bg-ink-100 text-ink-700 px-2 py-0.5 rounded-full">
-                    {s.position.name}
-                  </span>
-                ))}
-              </div>
-
-              <div className="text-sm text-ink-700 space-y-1">
-                {w.workerProfile?.minPayment != null && (
-                  <div className="flex items-center gap-2 text-ink-900 font-medium">
-                    <Wallet className="w-3.5 h-3.5 text-accent-500 shrink-0" />
-                    от {formatRub(w.workerProfile.minPayment)} ₽ за смену
-                  </div>
-                )}
-                <div className="text-ink-500 text-xs">{w.phone ?? w.email}</div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <Pager
-        base="/agency/workers"
-        params={searchParams}
-        page={page}
-        pageSize={PAGE_SIZE}
-        total={matching}
-      />
-    </div>
+    <AgencyWorkersBoard
+      agencyName={agencyOrg?.name || "Агентство"}
+      workers={workers}
+      invites={inviteRows}
+      positions={positions.map((p) => ({ id: p.id, name: p.name }))}
+      bannerOk={bannerOk}
+      bannerError={bannerError}
+    />
   );
 }

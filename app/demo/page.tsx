@@ -38,7 +38,7 @@ export default async function DemoPage() {
   }
 
   return (
-    <div className="space-y-10 max-w-4xl mx-auto">
+    <div className="space-y-10 max-w-5xl mx-auto px-6 lg:px-10 py-10">
       <div className="text-center">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-50 border border-accent-200/50 text-xs font-medium text-accent-700 mb-4">
           Демо-режим
