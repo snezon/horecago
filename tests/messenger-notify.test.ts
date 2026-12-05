@@ -7,6 +7,7 @@ import {
   formatMonthlyReportMessage,
   previousCalendarMonth,
 } from "@/lib/domain/monthly-report";
+import { daysUntil } from "@/lib/domain/scheduled-alerts";
 
 describe("messenger link tokens", () => {
   it("signs and verifies a compact link token within Telegram 64-byte start limit", () => {
@@ -79,5 +80,11 @@ describe("monthly HR & supervisor reports", () => {
     expect(supMsg.title).toContain("Хаускипинг");
     expect(supMsg.body).toContain("Закрыто смен: 11");
     expect(supMsg.body).toContain("Всего по отелю «Cosmos Hotel»");
+  });
+
+  it("computes remaining days until medbook expiry safely", () => {
+    const now = new Date("2026-12-05T08:00:00Z");
+    expect(daysUntil(new Date("2026-12-19T08:00:00Z"), now)).toBe(14);
+    expect(daysUntil(new Date("2026-12-04T08:00:00Z"), now)).toBe(0);
   });
 });

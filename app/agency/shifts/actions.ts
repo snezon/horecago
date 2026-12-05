@@ -14,6 +14,7 @@ import { buildHourlyRange } from "@/lib/domain/shift-time";
 import { cityKeyOf } from "@/lib/domain/city";
 import { createNotification } from "@/lib/domain/notifications";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
+import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { normalizePhone, parseCoord } from "@/lib/format";
 
 /**
@@ -331,6 +332,13 @@ export async function submitAgencyCandidate(formData: FormData) {
   }
 
   await notifyNewApplication(submittedApp.id).catch(() => {});
+  if (shift.orgId) {
+    await notifySecurityPending({
+      orgId: shift.orgId,
+      workerId,
+      shiftTitle: shift.title,
+    }).catch(() => {});
+  }
 
   revalidatePath("/agency/shifts");
   revalidatePath("/agency/workers");

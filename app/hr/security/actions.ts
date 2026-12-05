@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { normalizeDigits, runCandidateVerification } from "@/lib/domain/verification";
+import { notifySecurityRejectedToAgency } from "@/lib/domain/operational-alerts";
 
 async function workerRelatedToOrg(workerId: string, orgId: string): Promise<boolean> {
   const [clearance, application] = await Promise.all([
@@ -103,6 +104,14 @@ export async function setSecurityStatus(formData: FormData) {
       sbExpiresAt: expires,
     },
   });
+
+  if (status === "REJECTED") {
+    await notifySecurityRejectedToAgency({
+      orgId: ctx.org.id,
+      orgName: ctx.org.name,
+      workerId,
+    }).catch(() => {});
+  }
 
   revalidatePath("/hr/security");
   revalidatePath("/hr/checkin");

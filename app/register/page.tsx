@@ -211,7 +211,7 @@ function RegisterForm() {
               <input
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="Опционально, например COSMOS-4821"
+                placeholder="Опционально"
                 className="input !pl-10 !text-sm font-mono uppercase tracking-wider"
               />
             </div>

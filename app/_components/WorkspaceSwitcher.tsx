@@ -289,7 +289,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
                     value={code}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
                     required
-                    placeholder="Например: COSMOS-4821"
+                    placeholder="Код организации"
                     className="input !text-sm font-mono uppercase tracking-wider"
                   />
                 </div>

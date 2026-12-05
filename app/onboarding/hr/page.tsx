@@ -50,7 +50,7 @@ export default async function HROnboardingPage() {
               className="input"
               defaultValue={user.hrProfile?.hotelName ?? ""}
               required
-              placeholder="Cosmos Hotel / Ресторан Форрест"
+              placeholder="Название отеля или ресторана"
             />
           </div>
           <div>

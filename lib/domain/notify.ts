@@ -17,7 +17,15 @@ export type NotificationKind =
   | "AGENCY_INVITE"
   | "JOIN_REQUEST"
   | "JOIN_APPROVED"
-  | "MONTHLY_REPORT";
+  | "MONTHLY_REPORT"
+  | "SHIFT_REMINDER"
+  | "MORNING_DIGEST"
+  | "SHIFT_UNDERSTAFFED"
+  | "SECURITY_PENDING"
+  | "SECURITY_REJECTED"
+  | "MEDBOOK_EXPIRING"
+  | "FORGOT_CHECKOUT"
+  | "WORKER_NO_SHOW";
 
 export interface NotificationInput {
   kind: NotificationKind;

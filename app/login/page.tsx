@@ -237,7 +237,7 @@ function LoginForm() {
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                     required
-                    placeholder="COSMOS-4821"
+                    placeholder="Опционально"
                     className="w-full rounded-xl bg-white border border-black/[0.08] pl-9 pr-3 py-2 text-sm font-mono uppercase tracking-wider text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
                   />
                 </div>

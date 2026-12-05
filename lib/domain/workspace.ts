@@ -199,7 +199,7 @@ export async function requestJoinByCode(params: {
     return {
       ok: false,
       status: "NOT_FOUND",
-      message: "Введите корректный код организации (например, COSMOS-4821)",
+      message: "Введите корректный код организации",
     };
   }
 

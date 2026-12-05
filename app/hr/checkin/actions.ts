@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
+import { notifyNoShowAlert } from "@/lib/domain/operational-alerts";
 
 async function loadAuthorizedApp(appId: string) {
   const user = await requireUser();
@@ -61,6 +62,8 @@ export async function markWorkerNoShow(formData: FormData) {
       supervisorConfirmedAt: now,
     },
   });
+
+  await notifyNoShowAlert({ applicationId: appId, actorUserId: loaded.user.id }).catch(() => {});
 
   revalidatePath("/hr/checkin");
   revalidatePath("/hr/timesheet");
@@ -140,6 +143,9 @@ export async function confirmCheckoutAndRate(formData: FormData) {
         subjectId: app.workerId,
       },
     });
+    if (app.outcome !== "NO_SHOW") {
+      await notifyNoShowAlert({ applicationId: appId, actorUserId: user.id }).catch(() => {});
+    }
   }
 
   if (["TOP", "BLACKLIST", "NONE"].includes(listAction)) {

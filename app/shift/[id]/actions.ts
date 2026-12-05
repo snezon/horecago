@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { autoHireOnApplication } from "@/lib/domain/auto-hire";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
+import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 
 export async function applyToShift(formData: FormData) {
   const user = await requireUser();
@@ -60,7 +61,21 @@ export async function applyToShift(formData: FormData) {
 
   // Письмо после найма, а не до: иначе заказчика звали бы «посмотреть отклик»
   // на человека, которого автоматика уже взяла.
-  if (!existing) await notifyNewApplication(application.id);
+  if (!existing) {
+    await notifyNewApplication(application.id);
+    if (shift.orgId) {
+      await prisma.workerOrgClearance.upsert({
+        where: { orgId_workerId: { orgId: shift.orgId, workerId: user.id } },
+        update: {},
+        create: { orgId: shift.orgId, workerId: user.id, sbStatus: "PENDING", listStatus: "NONE" },
+      });
+      await notifySecurityPending({
+        orgId: shift.orgId,
+        workerId: user.id,
+        shiftTitle: shift.title,
+      }).catch(() => {});
+    }
+  }
 
   revalidatePath(`/shift/${shiftId}`);
 }

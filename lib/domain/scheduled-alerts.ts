@@ -1,0 +1,483 @@
+import { prisma } from "@/lib/db";
+import { shiftLabel } from "@/lib/datetime";
+import { notify } from "@/lib/domain/notify";
+import { parsePermissions } from "@/lib/domain/permissions";
+
+function fmtHm(d: Date): string {
+  return d.toLocaleTimeString("ru-RU", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Moscow",
+  });
+}
+
+function fmtDateRu(d: Date): string {
+  return d.toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "long",
+    timeZone: "Europe/Moscow",
+  });
+}
+
+export function daysUntil(target: Date, now: Date): number {
+  return Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 86_400_000));
+}
+
+/**
+ * Запускается каждые 30 минут (`POST /api/cron/shift-alerts`):
+ * 1) Напоминание нанятому кандидату за 2–3 часа до начала смены (`SHIFT_REMINDER`)
+ * 2) Алерт HR отеля о неукомплектованной смене за 2–12 часов до старта (`SHIFT_UNDERSTAFFED`)
+ * 3) Напоминание супервайзеру о незакрытом чекауте >2 часов после окончания (`FORGOT_CHECKOUT`)
+ */
+export async function runShiftAlerts(now: Date = new Date()): Promise<{
+  remindersSent: number;
+  understaffedSent: number;
+  forgotCheckoutSent: number;
+}> {
+  let remindersSent = 0;
+  let understaffedSent = 0;
+  let forgotCheckoutSent = 0;
+
+  // 1. Напоминание кандидату за 90–210 минут до смены
+  const remFrom = new Date(now.getTime() + 90 * 60_000);
+  const remTo = new Date(now.getTime() + 210 * 60_000);
+  const upcomingApps = await prisma.application.findMany({
+    where: {
+      status: "HIRED",
+      shift: {
+        status: { in: ["OPEN", "CLOSED"] },
+        shiftStart: { gte: remFrom, lte: remTo },
+      },
+    },
+    include: {
+      shift: {
+        include: {
+          position: { select: { name: true } },
+          org: { select: { name: true } },
+          hr: { include: { hrProfile: { select: { hotelName: true } } } },
+        },
+      },
+    },
+  });
+
+  for (const app of upcomingApps) {
+    const shiftUrl = `/shift/${app.shiftId}`;
+    const already = await prisma.notification.findFirst({
+      where: { userId: app.workerId, kind: "SHIFT_REMINDER", url: shiftUrl },
+      select: { id: true },
+    });
+    if (already) continue;
+
+    const hotelName = app.shift.org?.name || app.shift.hr.hrProfile?.hotelName || "Отель";
+    const res = await notify(app.workerId, {
+      kind: "SHIFT_REMINDER",
+      title: `⏰ Скоро смена: ${app.shift.title}`,
+      body: [
+        `Напоминание: через 2–3 часа начинается ваша смена в «${hotelName}» (${app.shift.position.name}).`,
+        `Время: ${shiftLabel(app.shift.shiftStart, app.shift.shiftEnd)}`,
+        `Адрес: ${app.shift.address}`,
+        "Не забудьте паспорт и медкнижку (если требуется). Если задерживаетесь — предупредите заранее.",
+      ].join("\n"),
+      url: shiftUrl,
+      buttonText: "Открыть детали смены",
+      skipEmail: true,
+    });
+    if (res.saved) remindersSent += 1;
+  }
+
+  // 2. Неукомплектованные смены за 2–12 часов до старта → HR / Owner отеля
+  const underFrom = new Date(now.getTime() + 2 * 3_600_000);
+  const underTo = new Date(now.getTime() + 12 * 3_600_000);
+  const openShifts = await prisma.shift.findMany({
+    where: {
+      status: "OPEN",
+      orgId: { not: null },
+      shiftStart: { gte: underFrom, lte: underTo },
+    },
+    include: {
+      position: { select: { name: true } },
+      org: { select: { id: true, name: true } },
+    },
+  });
+
+  for (const shift of openShifts) {
+    if (!shift.orgId || shift.hiredCount >= shift.headcount) continue;
+    const members = await prisma.membership.findMany({
+      where: { orgId: shift.orgId },
+      select: { userId: true, role: true, permissions: true },
+    });
+    const hrTargets = members.filter(
+      (m) => m.role === "OWNER" || parsePermissions(m.permissions).includes("AGENCIES"),
+    );
+    const shiftUrl = `/hr/shifts/${shift.id}`;
+    const hoursLeft = Math.max(1, Math.round((shift.shiftStart.getTime() - now.getTime()) / 3_600_000));
+    const missing = shift.headcount - shift.hiredCount;
+
+    for (const m of hrTargets) {
+      const already = await prisma.notification.findFirst({
+        where: { userId: m.userId, kind: "SHIFT_UNDERSTAFFED", url: shiftUrl },
+        select: { id: true },
+      });
+      if (already) continue;
+
+      const res = await notify(m.userId, {
+        kind: "SHIFT_UNDERSTAFFED",
+        title: `🔥 Недобор на смену (${shift.hiredCount}/${shift.headcount}): ${shift.title}`,
+        body: [
+          `До начала смены «${shift.title}» (${shift.position.name}) осталось ~${hoursLeft} ч, не хватает ещё ${missing} чел.`,
+          `Когда: ${shiftLabel(shift.shiftStart, shift.shiftEnd)}`,
+          "Проверьте новых кандидатов или пригласите исполнителей рядом.",
+        ].join("\n"),
+        url: shiftUrl,
+        buttonText: "Подобрать кандидатов",
+        skipEmail: true,
+      });
+      if (res.saved) understaffedSent += 1;
+    }
+  }
+
+  // 3. Незакрытый чекаут (>2 часов после окончания смены, но не старше 36 часов)
+  const checkoutOlderThan = new Date(now.getTime() - 2 * 3_600_000);
+  const checkoutNewerThan = new Date(now.getTime() - 36 * 3_600_000);
+  const unclosedApps = await prisma.application.findMany({
+    where: {
+      status: "HIRED",
+      checkedInAt: { not: null },
+      supervisorConfirmedAt: null,
+      shift: {
+        orgId: { not: null },
+        shiftEnd: { gte: checkoutNewerThan, lte: checkoutOlderThan },
+      },
+    },
+    include: {
+      worker: { select: { name: true, email: true } },
+      shift: {
+        include: {
+          department: { select: { name: true } },
+          org: { select: { id: true, name: true } },
+        },
+      },
+    },
+  });
+
+  // Группируем по отелю + службе, чтобы не слать 10 отдельных сообщений за одну смену
+  const unclosedByOrg = new Map<string, typeof unclosedApps>();
+  for (const app of unclosedApps) {
+    if (!app.shift.orgId) continue;
+    const list = unclosedByOrg.get(app.shift.orgId) ?? [];
+    list.push(app);
+    unclosedByOrg.set(app.shift.orgId, list);
+  }
+
+  const twentyFourHoursAgo = new Date(now.getTime() - 24 * 3_600_000);
+  for (const [orgId, apps] of Array.from(unclosedByOrg.entries())) {
+    const members = await prisma.membership.findMany({
+      where: { orgId },
+      select: { userId: true, role: true, permissions: true, department: true },
+    });
+    const checkinMembers = members.filter(
+      (m) =>
+        m.role === "OWNER" ||
+        m.role === "SUPERVISOR" ||
+        parsePermissions(m.permissions).includes("CHECKIN"),
+    );
+
+    for (const m of checkinMembers) {
+      const relevant =
+        m.role === "SUPERVISOR" && m.department
+          ? apps.filter(
+              (a) =>
+                (a.shift.department?.name ?? "").toLowerCase() ===
+                m.department!.trim().toLowerCase(),
+            )
+          : apps;
+      if (relevant.length === 0) continue;
+
+      const sampleWorker = relevant[0]!.worker.name?.trim() || relevant[0]!.worker.email;
+      const already = await prisma.notification.findFirst({
+        where: {
+          userId: m.userId,
+          kind: "FORGOT_CHECKOUT",
+          createdAt: { gte: twentyFourHoursAgo },
+        },
+        select: { id: true },
+      });
+      if (already) continue;
+
+      const listLines = relevant
+        .slice(0, 5)
+        .map(
+          (a) =>
+            `• ${a.worker.name?.trim() || a.worker.email} — ${a.shift.title} (окончание ${fmtHm(a.shift.shiftEnd)})`,
+        );
+
+      const res = await notify(m.userId, {
+        kind: "FORGOT_CHECKOUT",
+        title: `🔔 Незакрытые смены в чекине (${relevant.length})`,
+        body: [
+          `Смена уже закончилась более 2 часов назад, но выход не закрыт (${sampleWorker}${relevant.length > 1 ? ` и ещё ${relevant.length - 1}` : ""}):`,
+          ...listLines,
+          "Подтвердите фактические часы в разделе «Чекин», чтобы не было аномалий в табеле.",
+        ].join("\n"),
+        url: "/hr/checkin?step=close",
+        buttonText: "Закрыть смены",
+        skipEmail: true,
+      });
+      if (res.saved) forgotCheckoutSent += 1;
+    }
+  }
+
+  return { remindersSent, understaffedSent, forgotCheckoutSent };
+}
+
+/**
+ * Запускается ежедневно в 08:00 МСК (`POST /api/cron/daily-digest`):
+ * 1) Утренняя сводка супервайзерам и HR «Кто сегодня выходит на смену» (`MORNING_DIGEST`)
+ * 2) Предупреждение работнику и его HR-агентству об истечении медкнижки (ЛМК) за ≤14 дней (`MEDBOOK_EXPIRING`)
+ */
+export async function runDailyDigest(now: Date = new Date()): Promise<{
+  morningDigestsSent: number;
+  medBookAlertsSent: number;
+}> {
+  let morningDigestsSent = 0;
+  let medBookAlertsSent = 0;
+
+  // 1. Утренняя сводка «Кто сегодня выходит» (по МСК UTC+3)
+  const mskOffsetMs = 3 * 3_600_000;
+  const mskNow = new Date(now.getTime() + mskOffsetMs);
+  const startOfMskDay = new Date(
+    Date.UTC(mskNow.getUTCFullYear(), mskNow.getUTCMonth(), mskNow.getUTCDate()) - mskOffsetMs,
+  );
+  const endOfMskDay = new Date(startOfMskDay.getTime() + 86_400_000 - 1);
+  const todayLabel = fmtDateRu(now);
+
+  const todayApps = await prisma.application.findMany({
+    where: {
+      status: "HIRED",
+      shift: {
+        orgId: { not: null },
+        shiftStart: { gte: startOfMskDay, lte: endOfMskDay },
+      },
+    },
+    include: {
+      worker: { select: { name: true, email: true } },
+      shift: {
+        include: {
+          position: { select: { name: true } },
+          department: { select: { name: true } },
+          org: { select: { id: true, name: true } },
+        },
+      },
+    },
+    orderBy: { shift: { shiftStart: "asc" } },
+  });
+
+  const byOrg = new Map<string, typeof todayApps>();
+  for (const app of todayApps) {
+    if (!app.shift.orgId) continue;
+    const arr = byOrg.get(app.shift.orgId) ?? [];
+    arr.push(app);
+    byOrg.set(app.shift.orgId, arr);
+  }
+
+  for (const [orgId, apps] of Array.from(byOrg.entries())) {
+    const members = await prisma.membership.findMany({
+      where: { orgId },
+      select: { userId: true, role: true, permissions: true, department: true },
+    });
+    const targets = members.filter(
+      (m) =>
+        m.role === "OWNER" ||
+        m.role === "SUPERVISOR" ||
+        parsePermissions(m.permissions).includes("CHECKIN") ||
+        parsePermissions(m.permissions).includes("AGENCIES"),
+    );
+
+    for (const m of targets) {
+      const relevant =
+        m.role === "SUPERVISOR" && m.department
+          ? apps.filter(
+              (a) =>
+                (a.shift.department?.name ?? "").toLowerCase() ===
+                m.department!.trim().toLowerCase(),
+            )
+          : apps;
+      if (relevant.length === 0) continue;
+
+      const already = await prisma.notification.findFirst({
+        where: {
+          userId: m.userId,
+          kind: "MORNING_DIGEST",
+          title: { contains: todayLabel },
+        },
+        select: { id: true },
+      });
+      if (already) continue;
+
+      const hotelName = relevant[0]!.shift.org?.name || "Отель";
+      const scope = m.role === "SUPERVISOR" && m.department ? `${hotelName} · ${m.department}` : hotelName;
+      const lines = relevant
+        .slice(0, 12)
+        .map(
+          (a) =>
+            `• ${fmtHm(a.shift.shiftStart)}–${fmtHm(a.shift.shiftEnd)} — ${a.worker.name?.trim() || a.worker.email} (${a.shift.position.name})`,
+        );
+      if (relevant.length > 12) {
+        lines.push(`…и ещё ${relevant.length - 12} чел.`);
+      }
+
+      const res = await notify(m.userId, {
+        kind: "MORNING_DIGEST",
+        title: `☀️ Сегодня на смене (${todayLabel}): ${relevant.length} чел. — ${scope}`,
+        body: [
+          `Ожидаем выход персонала (${scope}):`,
+          ...lines,
+          "Отмечайте приход в 1 клик в разделе «Чекин».",
+        ].join("\n"),
+        url: "/hr/checkin?step=arrival",
+        buttonText: "Открыть чекин",
+        skipEmail: true,
+      });
+      if (res.saved) morningDigestsSent += 1;
+    }
+  }
+
+  // 2. Истекающие медкнижки (ЛМК) в ближайшие 14 дней → работнику + его активному HR-агентству
+  const in14Days = new Date(now.getTime() + 14 * 86_400_000);
+  const fourteenDaysAgo = new Date(now.getTime() - 14 * 86_400_000);
+
+  const [expiringProfiles, expiringDocs] = await Promise.all([
+    prisma.workerProfile.findMany({
+      where: {
+        medBookExpiresAt: { gte: now, lte: in14Days },
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            representations: { where: { status: "ACTIVE" }, select: { agencyId: true } },
+          },
+        },
+      },
+    }),
+    prisma.document.findMany({
+      where: {
+        kind: "MED_BOOK",
+        expiresAt: { gte: now, lte: in14Days },
+      },
+      include: {
+        worker: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                representations: { where: { status: "ACTIVE" }, select: { agencyId: true } },
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+
+  // Дедуплицируем по workerId, выбирая ближайшую дату окончания ЛМК
+  const expiringByWorker = new Map<
+    string,
+    {
+      workerId: string;
+      workerName: string;
+      expiresAt: Date;
+      agencyIds: string[];
+    }
+  >();
+
+  for (const p of expiringProfiles) {
+    if (!p.medBookExpiresAt) continue;
+    expiringByWorker.set(p.user.id, {
+      workerId: p.user.id,
+      workerName: p.user.name?.trim() || p.user.email,
+      expiresAt: p.medBookExpiresAt,
+      agencyIds: p.user.representations.map((r) => r.agencyId),
+    });
+  }
+  for (const d of expiringDocs) {
+    if (!d.expiresAt) continue;
+    const prev = expiringByWorker.get(d.worker.user.id);
+    if (!prev || d.expiresAt < prev.expiresAt) {
+      expiringByWorker.set(d.worker.user.id, {
+        workerId: d.worker.user.id,
+        workerName: d.worker.user.name?.trim() || d.worker.user.email,
+        expiresAt: d.expiresAt,
+        agencyIds: d.worker.user.representations.map((r) => r.agencyId),
+      });
+    }
+  }
+
+  for (const item of Array.from(expiringByWorker.values())) {
+    const days = daysUntil(item.expiresAt, now);
+    const expLabel = fmtDateRu(item.expiresAt);
+
+    // Работнику
+    const workerAlready = await prisma.notification.findFirst({
+      where: {
+        userId: item.workerId,
+        kind: "MEDBOOK_EXPIRING",
+        createdAt: { gte: fourteenDaysAgo },
+      },
+      select: { id: true },
+    });
+    if (!workerAlready) {
+      const res = await notify(item.workerId, {
+        kind: "MEDBOOK_EXPIRING",
+        title: `🩺 Медкнижка истекает через ${days} дн. (${expLabel})`,
+        body: [
+          `Срок действия вашей медкнижки (ЛМК) заканчивается ${expLabel}.`,
+          "Продлите медкнижку заранее и обновите дату/скан в профиле, чтобы не потерять доступ к сменам.",
+        ].join("\n"),
+        url: "/profile",
+        buttonText: "Обновить в профиле",
+      });
+      if (res.saved) medBookAlertsSent += 1;
+    }
+
+    // Активным HR-агентствам этого работника
+    if (item.agencyIds.length > 0) {
+      const agencyMembers = await prisma.membership.findMany({
+        where: { orgId: { in: item.agencyIds } },
+        select: { userId: true },
+      });
+      const uniqueAgencyUsers = Array.from(new Set(agencyMembers.map((m) => m.userId)));
+      for (const uid of uniqueAgencyUsers) {
+        const agAlready = await prisma.notification.findFirst({
+          where: {
+            userId: uid,
+            kind: "MEDBOOK_EXPIRING",
+            createdAt: { gte: fourteenDaysAgo },
+            body: { contains: item.workerName },
+          },
+          select: { id: true },
+        });
+        if (agAlready) continue;
+
+        const res = await notify(uid, {
+          kind: "MEDBOOK_EXPIRING",
+          title: `🩺 Истекает ЛМК у сотрудника: ${item.workerName}`,
+          body: [
+            `У сотрудника ${item.workerName} медкнижка (ЛМК) истекает ${expLabel} (через ${days} дн.).`,
+            "Напомните о продлении и обновите карточку в базе агентства, чтобы смены не сорвались.",
+          ].join("\n"),
+          url: "/agency/workers",
+          buttonText: "Открыть базу сотрудников",
+          skipEmail: true,
+        });
+        if (res.saved) medBookAlertsSent += 1;
+      }
+    }
+  }
+
+  return { morningDigestsSent, medBookAlertsSent };
+}
