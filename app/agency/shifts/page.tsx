@@ -239,7 +239,9 @@ export default async function AgencyShiftsPage({
   const bannerError = searchParams.error
     ? searchParams.msg
       ? decodeURIComponent(searchParams.msg)
-      : "Не удалось выполнить действие — проверьте поля и статус смены."
+      : searchParams.error === "already_hired"
+        ? "Этот сотрудник уже утверждён на данную смену."
+        : "Не удалось выполнить действие — проверьте поля и статус смены."
     : undefined;
 
   return (

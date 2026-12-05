@@ -17,6 +17,14 @@ export async function applyToShift(formData: FormData) {
   // Смена, у которой время начала прошло, сгорела: откликаться некуда.
   if (shift.shiftStart.getTime() <= Date.now()) return;
 
+  if (shift.visibility === "AGENCIES_ONLY") {
+    const hasAgency = await prisma.representation.findFirst({
+      where: { workerId: user.id, status: "ACTIVE" },
+      select: { id: true },
+    });
+    if (!hasAgency) return;
+  }
+
   if (!user.workerProfile) redirect("/onboarding/worker");
   // Фото обязательно: заказчик нанимает человека, а не строку, и по безликим
   // откликам он просто не выбирает.
@@ -30,7 +38,12 @@ export async function applyToShift(formData: FormData) {
   const application =
     existing ??
     (await prisma.application.create({
-      data: { shiftId, workerId: user.id },
+      data: {
+        shiftId,
+        workerId: user.id,
+        initiator: "WORKER",
+        payoutChannel: "JUMP_DIRECT",
+      },
     }));
 
   // Смена с авто-наймом, у которой окно сбора уже прошло, не ждёт человека:

@@ -15,7 +15,14 @@ export const dynamic = "force-dynamic";
 export default async function AgencyWorkersPage({
   searchParams,
 }: {
-  searchParams: { ok?: string; error?: string };
+  searchParams: {
+    ok?: string;
+    error?: string;
+    sent?: string;
+    failed?: string;
+    invalid?: string;
+    skipped?: string;
+  };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
@@ -184,7 +191,15 @@ export default async function AgencyWorkersPage({
       email: w.email,
       city: p?.city ?? null,
       homeAddress: p?.homeAddress ?? null,
+      homeLat: p?.homeLat ?? null,
+      homeLng: p?.homeLng ?? null,
       metro: p?.metro ?? null,
+      birthDate: p?.birthDate ?? null,
+      inn: p?.inn ?? null,
+      passportSeries: p?.passportSeries ?? null,
+      passportNumber: p?.passportNumber ?? null,
+      medBookNumber: p?.medBookNumber ?? null,
+      primaryPositionId: p?.skills?.[0]?.positionId ?? null,
       positions: (p?.skills ?? []).map((s) => s.position.name),
       hasMedBook: Boolean(p?.hasMedBook || p?.medBookNumber),
       hasInn: Boolean(p?.inn),
@@ -235,13 +250,19 @@ export default async function AgencyWorkersPage({
         distanceLabel = formatDistanceKm(distanceKm);
       }
 
+      // 152-ФЗ: до добавления в базу агентства не раскрываем прямой телефон и точный домашний адрес
+      const phoneDigits = (w.phone ?? "").replace(/\D/g, "");
+      const maskedPhone =
+        phoneDigits.length >= 4 ? `+7 *** ***-**-${phoneDigits.slice(-2)}` : null;
+      const publicArea = [p?.city, p?.metro ? `м. ${p.metro}` : null].filter(Boolean).join(", ");
+
       return {
         id: w.id,
         name: displayName,
         initials: initialsOf(displayName),
-        phone: w.phone,
+        phone: maskedPhone,
         city: p?.city ?? null,
-        homeAddress: p?.homeAddress ?? null,
+        homeAddress: publicArea || null,
         metro: p?.metro ?? null,
         positions: (p?.skills ?? []).map((s) => s.position.name),
         hasMedBook: Boolean(p?.hasMedBook || p?.medBookNumber),
@@ -272,12 +293,26 @@ export default async function AgencyWorkersPage({
     }),
   }));
 
-  const bannerOk =
-    searchParams.ok === "added"
+  const sentCount = Number(searchParams.sent ?? 0);
+  const failedCount = Number(searchParams.failed ?? 0);
+  const invalidCount = Number(searchParams.invalid ?? 0);
+  const skippedCount = Number(searchParams.skipped ?? 0);
+  const isInviteBatch =
+    searchParams.sent !== undefined ||
+    searchParams.failed !== undefined ||
+    searchParams.invalid !== undefined;
+
+  const bannerOk = isInviteBatch
+    ? `Приглашения обработаны: отправлено ${sentCount}${failedCount > 0 ? `, ошибок отправки: ${failedCount}` : ""}${invalidCount > 0 ? `, некорректных email: ${invalidCount}` : ""}${skippedCount > 0 ? `, сверх лимита пачки: ${skippedCount}` : ""}.`
+    : searchParams.ok === "added"
       ? "Сотрудник добавлен в базу агентства, адрес и данные Jump/НПД сохранены."
-      : searchParams.ok === "adopted"
-        ? "Самостоятельный сотрудник добавлен в базу вашего агентства — теперь его можно подавать на смены."
-        : undefined;
+      : searchParams.ok === "updated"
+        ? "Карточка сотрудника обновлена."
+        : searchParams.ok === "removed"
+          ? "Сотрудник удалён из базы агентства."
+          : searchParams.ok === "adopted"
+            ? "Самостоятельный сотрудник добавлен в базу вашего агентства — теперь его можно подавать на смены."
+            : undefined;
   const bannerError =
     searchParams.error === "missing_fields"
       ? "Укажите ФИО и корректный номер телефона сотрудника."

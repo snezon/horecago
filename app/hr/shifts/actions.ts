@@ -15,6 +15,7 @@ import { buildHourlyRange, buildDailyRange, type ShiftKind } from "@/lib/domain/
 import { getHotelContext } from "@/lib/domain/permissions";
 import { isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
 import { geocodeAddress } from "@/lib/domain/geo";
+import { createNotification } from "@/lib/domain/notifications";
 
 function parseWhen(formData: FormData): {
   kind: ShiftKind;
@@ -81,9 +82,9 @@ export async function createShift(formData: FormData) {
   const departmentId = String(formData.get("departmentId") ?? "").trim() || null;
   const gradeId = String(formData.get("gradeId") ?? "").trim() || null;
   const visibility =
-    String(formData.get("visibility") ?? "AGENCIES_ONLY") === "PUBLIC"
-      ? "PUBLIC"
-      : "AGENCIES_ONLY";
+    String(formData.get("visibility") ?? "PUBLIC") === "AGENCIES_ONLY"
+      ? "AGENCIES_ONLY"
+      : "PUBLIC";
 
   const when = parseWhen(formData);
   const { shiftStart, shiftEnd } = when;
@@ -187,12 +188,50 @@ export async function publishShiftToAgencies(formData: FormData) {
 
   await prisma.shift.update({
     where: { id: shift.id },
-    data: { status: "OPEN" },
+    data: {
+      status: "OPEN",
+      isUrgent: isUrgentShift(shift.shiftStart, new Date()),
+    },
   });
 
   revalidatePath("/hr");
   revalidatePath(`/hr/shifts/${shift.id}`);
   revalidatePath("/agency/shifts");
+  revalidatePath("/feed");
+}
+
+/**
+ * Отмена / закрытие смены (доступно HR с правом SHIFTS или автору черновика REQUESTED).
+ */
+export async function cancelShift(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
+  const ctx = await getHotelContext(user.id);
+  const id = String(formData.get("id") ?? "");
+  if (!id || !ctx) redirect("/hr");
+
+  const shift = await prisma.shift.findFirst({
+    where: { id, orgId: ctx.org.id },
+  });
+  if (!shift) redirect("/hr");
+
+  const allowed =
+    ctx.can("AGENCIES") || (ctx.can("SHIFTS") && shift.status === "REQUESTED" && shift.hrId === user.id);
+  if (!allowed) redirect(`/hr/shifts/${id}`);
+
+  if (shift.status === "REQUESTED" && shift.hiredCount === 0) {
+    await prisma.shift.delete({ where: { id: shift.id } });
+  } else {
+    await prisma.shift.update({
+      where: { id: shift.id },
+      data: { status: "CLOSED" },
+    });
+  }
+
+  revalidatePath("/hr");
+  revalidatePath("/agency/shifts");
+  revalidatePath("/feed");
+  redirect("/hr");
 }
 
 export async function updateShift(formData: FormData) {
@@ -227,6 +266,22 @@ export async function updateShift(formData: FormData) {
     ? computeDecideAt(v.createdAt, requirements.autoHireWindowMin, shiftStart)
     : null;
 
+  const departmentIdRaw = formData.get("departmentId");
+  const departmentId =
+    departmentIdRaw !== null ? String(departmentIdRaw).trim() || null : v.departmentId;
+  const gradeIdRaw = formData.get("gradeId");
+  const gradeId = gradeIdRaw !== null ? String(gradeIdRaw).trim() || null : v.gradeId;
+
+  let lat = v.lat;
+  let lng = v.lng;
+  if (address && address !== v.address) {
+    const geo = await geocodeAddress(address, requirements.city || v.city);
+    if (geo) {
+      lat = geo.lat;
+      lng = geo.lng;
+    }
+  }
+
   await prisma.shift.update({
     where: { id },
     data: {
@@ -234,9 +289,13 @@ export async function updateShift(formData: FormData) {
       description,
       payment,
       hourlyRate,
+      departmentId,
+      gradeId,
       visibility,
       paymentNote,
       address,
+      lat,
+      lng,
       headcount,
       shiftStart,
       shiftEnd,
@@ -265,11 +324,12 @@ export async function updateShift(formData: FormData) {
 export async function hireApplicant(formData: FormData) {
   const user = await requireUser();
   const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("AGENCIES")) return;
   const appId = String(formData.get("appId"));
   const app = await prisma.application.findUnique({ where: { id: appId } });
-  if (!app) return;
+  if (!app || app.initiator === "HR") return;
 
-  const result = await hireApplication(appId, user.id, ctx?.can("AGENCIES") ? ctx.org.id : undefined);
+  const result = await hireApplication(appId, user.id, ctx.org.id);
   if (result === "NO_SEATS") {
     redirect(`/hr/shifts/${app.shiftId}?error=no_seats`);
   }
@@ -280,14 +340,13 @@ export async function hireApplicant(formData: FormData) {
 export async function rejectApplicant(formData: FormData) {
   const user = await requireUser();
   const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("AGENCIES")) return;
   const appId = String(formData.get("appId"));
   const app = await prisma.application.findUnique({
     where: { id: appId },
     include: { shift: true },
   });
-  const allowed =
-    app &&
-    (app.shift.hrId === user.id || (ctx && ctx.can("AGENCIES") && app.shift.orgId === ctx.org.id));
+  const allowed = app && app.shift.orgId === ctx.org.id;
   if (!allowed || !app) return;
   if (app.status !== "PENDING") return;
   await prisma.application.update({ where: { id: appId }, data: { status: "REJECTED" } });
@@ -297,11 +356,12 @@ export async function rejectApplicant(formData: FormData) {
 export async function releaseApplicant(formData: FormData) {
   const user = await requireUser();
   const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("AGENCIES")) return;
   const appId = String(formData.get("appId"));
   const app = await prisma.application.findUnique({ where: { id: appId } });
   if (!app) return;
 
-  await releaseHire(appId, user.id, ctx?.can("AGENCIES") ? ctx.org.id : undefined);
+  await releaseHire(appId, user.id, ctx.org.id);
   await notifyHireReleased(appId);
   revalidatePath(`/hr/shifts/${app.shiftId}`);
 }
@@ -314,17 +374,17 @@ export async function inviteRecommendedWorker(formData: FormData) {
   const user = await requireUser();
   if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("AGENCIES")) return;
 
   const shiftId = String(formData.get("shiftId") ?? "").trim();
   const workerId = String(formData.get("workerId") ?? "").trim();
   const source = String(formData.get("source") ?? "SELF_REGISTERED");
   if (!shiftId || !workerId) return;
 
-  const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
-  const allowed =
-    shift &&
-    (shift.hrId === user.id || (ctx && shift.orgId === ctx.org.id));
-  if (!allowed || !shift || shift.status !== "OPEN") return;
+  const shift = await prisma.shift.findFirst({
+    where: { id: shiftId, orgId: ctx.org.id, status: "OPEN" },
+  });
+  if (!shift) return;
 
   // Если кандидат привязан к аккредитованному агентству этого отеля — подхватываем agencyId
   let agencyId: string | null = null;
@@ -342,6 +402,12 @@ export async function inviteRecommendedWorker(formData: FormData) {
     });
     agencyId = rep?.agencyId ?? null;
   }
+
+  // Не перезаписываем уже существующую HIRED-заявку
+  const existing = await prisma.application.findUnique({
+    where: { shiftId_workerId: { shiftId: shift.id, workerId } },
+  });
+  if (existing && existing.status === "HIRED") return;
 
   await prisma.application.upsert({
     where: { shiftId_workerId: { shiftId: shift.id, workerId } },
@@ -375,6 +441,14 @@ export async function inviteRecommendedWorker(formData: FormData) {
       },
     });
   }
+
+  await createNotification({
+    userId: workerId,
+    kind: "NEW_APPLICATION",
+    title: `Приглашение на смену от ${ctx.org.name}`,
+    body: `${shift.title} — откройте смену, чтобы принять или отклонить приглашение.`,
+    url: `/shift/${shift.id}`,
+  }).catch(() => {});
 
   revalidatePath(`/hr/shifts/${shift.id}`);
   revalidatePath("/hr/security");

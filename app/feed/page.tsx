@@ -83,7 +83,7 @@ export default async function FeedPage({
   }
 
   return (
-    <div className="space-y-8">
+    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 space-y-8">
       <div>
         <h1 className="text-3xl font-bold text-ink-900 mb-1">Открытые смены</h1>
         <p className="text-ink-500">

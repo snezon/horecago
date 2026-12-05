@@ -38,9 +38,11 @@ function RegisterForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [joinCode, setJoinCode] = useState((params.get("code") ?? "").toUpperCase());
+  const [joinNote, setJoinNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [joinedNotice, setJoinedNotice] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -54,20 +56,26 @@ function RegisterForm() {
         email,
         password,
         role,
-        ...(joinCode.trim() ? { joinCode: joinCode.trim() } : {}),
+        ...(joinCode.trim()
+          ? { joinCode: joinCode.trim(), joinNote: joinNote.trim() || undefined }
+          : {}),
       }),
     });
     setLoading(false);
 
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      setError(ERRORS[j.error] ?? "Не получилось зарегистрироваться");
+      setError(ERRORS[j.error] ?? j.error ?? "Не получилось зарегистрироваться");
       return;
     }
 
     const j = await res.json();
     if (j.sent) {
       setSent(true);
+      return;
+    }
+    if (j.joinMessage && !nextPath) {
+      setJoinedNotice(j.joinMessage);
       return;
     }
     window.location.href =
@@ -77,6 +85,26 @@ function RegisterForm() {
         : role === "AGENCY"
           ? "/onboarding/agency"
           : "/onboarding/worker");
+  }
+
+  if (joinedNotice) {
+    return (
+      <div className="max-w-md mx-auto py-8 sm:py-12 px-4">
+        <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.05)] p-7 sm:p-8 text-center space-y-4">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#ECFCCB] text-[#3F6212]">
+            <CheckCircle2 className="w-6 h-6" />
+          </div>
+          <h1 className="text-xl font-medium text-[#111111]">Заявка отправлена</h1>
+          <p className="text-sm font-light text-black/60 leading-relaxed">{joinedNotice}</p>
+          <Link
+            href="/feed"
+            className="inline-flex items-center justify-center w-full rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A]"
+          >
+            Перейти в личный кабинет
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   if (sent) {
@@ -187,6 +215,14 @@ function RegisterForm() {
                 className="input !pl-10 !text-sm font-mono uppercase tracking-wider"
               />
             </div>
+            {joinCode.trim().length > 0 && (
+              <input
+                value={joinNote}
+                onChange={(e) => setJoinNote(e.target.value)}
+                placeholder="Ваша должность / отдел для руководителя"
+                className="input !text-xs mt-2"
+              />
+            )}
           </div>
 
           {error && (

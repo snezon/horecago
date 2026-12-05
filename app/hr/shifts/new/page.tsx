@@ -141,31 +141,33 @@ export default async function NewShiftPage({
           </div>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-ink-50 border border-ink-200/70 space-y-2">
-          <div className="text-xs font-semibold uppercase tracking-wide text-ink-600">
-            Кому отправить заявку
+        {canDispatch && (
+          <div className="p-3.5 rounded-xl bg-[#F4F4F5] space-y-2">
+            <div className="text-xs font-medium uppercase tracking-wide text-black/55">
+              Кому показать заявку
+            </div>
+            <div className="flex flex-wrap gap-4 text-sm">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="visibility"
+                  value="PUBLIC"
+                  defaultChecked={(source?.visibility ?? "PUBLIC") === "PUBLIC"}
+                />
+                <span>Агентствам + свободным исполнителям рядом</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="visibility"
+                  value="AGENCIES_ONLY"
+                  defaultChecked={source?.visibility === "AGENCIES_ONLY"}
+                />
+                <span>Только HR-агентствам</span>
+              </label>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-4 text-sm">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="visibility"
-                value="AGENCIES_ONLY"
-                defaultChecked={(source?.visibility ?? "AGENCIES_ONLY") === "AGENCIES_ONLY"}
-              />
-              <span>Только аккредитованным агентствам отеля</span>
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="visibility"
-                value="PUBLIC"
-                defaultChecked={source?.visibility === "PUBLIC"}
-              />
-              <span>Агентствам + открытая биржа (самозанятые / Jump)</span>
-            </label>
-          </div>
-        </div>
+        )}
 
         <div>
           <label className="label">Адрес объекта</label>
@@ -182,7 +184,7 @@ export default async function NewShiftPage({
         <ShiftRequirementsFields values={defaults ?? {}} employerCity={ctx.org.city ?? user.hrProfile?.city ?? ""} />
 
         <button className="btn-primary w-full !py-3">
-          {canDispatch ? "Отправить заявку агентствам" : "Отправить запрос HR отеля"}
+          {canDispatch ? "Опубликовать смену" : "Отправить запрос HR отеля"}
         </button>
       </form>
     </div>

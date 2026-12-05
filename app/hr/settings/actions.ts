@@ -12,6 +12,9 @@ import {
   type Permission,
 } from "@/lib/domain/permissions";
 import { createOrgInvite, rotateOrgJoinCode } from "@/lib/domain/workspace";
+import { geocodeAddress } from "@/lib/domain/geo";
+import { cityKeyOf } from "@/lib/domain/city";
+import { createNotification } from "@/lib/domain/notifications";
 
 async function requireTeamAccess() {
   const user = await requireUser();
@@ -226,9 +229,32 @@ export async function updateOrgRequisites(formData: FormData) {
   const address = String(formData.get("address") ?? "").trim() || null;
   const plan = String(formData.get("plan")) === "PREMIUM" ? "PREMIUM" : "FREE";
 
+  let lat: number | undefined;
+  let lng: number | undefined;
+  let city: string | undefined;
+  if (address && address !== ctx.org.address) {
+    const geo = await geocodeAddress(address, ctx.org.city);
+    if (geo) {
+      lat = geo.lat;
+      lng = geo.lng;
+      if (geo.city) city = geo.city;
+    }
+  }
+
   await prisma.org.update({
     where: { id: ctx.org.id },
-    data: { name, legalName, inn, kpp, edoId, address, plan },
+    data: {
+      name,
+      legalName,
+      inn,
+      kpp,
+      edoId,
+      address,
+      plan,
+      ...(lat !== undefined ? { lat } : {}),
+      ...(lng !== undefined ? { lng } : {}),
+      ...(city ? { city, cityKey: cityKeyOf(city) } : {}),
+    },
   });
   revalidatePath("/hr/settings");
   revalidatePath("/hr/analytics");
@@ -304,6 +330,15 @@ export async function approveJoinRequestAction(formData: FormData) {
       },
     }),
   ]);
+
+  await createNotification({
+    userId: req.userId,
+    kind: "JOIN_APPROVED",
+    title: `Доступ в «${ctx.org.name}» подтверждён`,
+    body: `Вас добавили в команду (${preset.label}). Переключите организацию в шапке сайта.`,
+    url: "/hr",
+  }).catch(() => {});
+
   revalidatePath("/hr/settings");
 }
 

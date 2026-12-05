@@ -9,6 +9,8 @@ const INLINE_IMAGE_MIME: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".png": "image/png",
   ".webp": "image/webp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
 };
 
 export async function GET(_req: NextRequest, { params }: { params: { file: string } }) {

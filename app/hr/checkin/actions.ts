@@ -16,9 +16,8 @@ async function loadAuthorizedApp(appId: string) {
     where: { id: appId },
     include: { shift: true },
   });
-  if (!app) return null;
-  const sameOrg = app.shift.orgId === ctx.org.id || app.shift.hrId === user.id;
-  if (!sameOrg) return null;
+  if (!app || app.status !== "HIRED") return null;
+  if (app.shift.orgId !== ctx.org.id) return null;
 
   return { user, ctx, app };
 }
@@ -79,15 +78,18 @@ export async function confirmCheckoutAndRate(formData: FormData) {
   const actualMinutes = Math.round(actualHours * 60);
   const lateMinutes = Math.max(0, Number(formData.get("lateMinutes") ?? app.lateMinutes) || 0);
   const ratingRaw = Number(formData.get("rating") ?? 0);
-  const supervisorRating = ratingRaw >= 1 && ratingRaw <= 5 ? ratingRaw : null;
-  const supervisorNote = String(formData.get("note") ?? "").trim() || null;
+  const supervisorRating =
+    actualMinutes > 0 && ratingRaw >= 1 && ratingRaw <= 5 ? ratingRaw : null;
+  const rawNote = formData.get("note");
+  const supervisorNote =
+    rawNote === null ? app.supervisorNote : String(rawNote).trim() || null;
   const listAction = String(formData.get("listStatus") ?? "");
 
   await prisma.application.update({
     where: { id: appId },
     data: {
-      checkedInAt: app.checkedInAt ?? app.shift.shiftStart,
-      checkedOutAt: now,
+      checkedInAt: actualMinutes > 0 ? (app.checkedInAt ?? app.shift.shiftStart) : app.checkedInAt,
+      checkedOutAt: actualMinutes > 0 ? now : null,
       actualMinutes,
       lateMinutes,
       outcome: actualMinutes > 0 ? "SHOWED" : "NO_SHOW",
@@ -95,11 +97,12 @@ export async function confirmCheckoutAndRate(formData: FormData) {
       supervisorConfirmedAt: now,
       supervisorRating,
       supervisorNote,
-      payoutStatus: app.payoutChannel === "JUMP_DIRECT" ? "READY" : "PENDING",
+      payoutStatus:
+        actualMinutes > 0 && app.payoutChannel === "JUMP_DIRECT" ? "READY" : "PENDING",
     },
   });
 
-  if (supervisorRating) {
+  if (supervisorRating && actualMinutes > 0) {
     await prisma.review.upsert({
       where: {
         shiftId_authorId_subjectId: {

@@ -33,9 +33,10 @@ export async function POST(req: NextRequest) {
   await mkdir(uploadDir, { recursive: true });
   await writeFile(path.join(uploadDir, safeName), Buffer.from(await file.arrayBuffer()));
 
-  await prisma.workerProfile.update({
+  await prisma.workerProfile.upsert({
     where: { userId: user.id },
-    data: { photoUrl: `/uploads/${safeName}` },
+    update: { photoUrl: `/uploads/${safeName}` },
+    create: { userId: user.id, photoUrl: `/uploads/${safeName}` },
   });
 
   return NextResponse.redirect(appUrl("/profile?photo=ok"), 303);

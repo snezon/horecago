@@ -12,7 +12,14 @@ import { commitmentsFor } from "@/lib/domain/commitments";
 import { canSeeWorkerContacts } from "@/lib/domain/contacts-access";
 import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { locationLine } from "@/lib/domain/location";
-import { updateShift, hireApplicant, rejectApplicant, releaseApplicant, publishShiftToAgencies } from "../actions";
+import {
+  updateShift,
+  hireApplicant,
+  rejectApplicant,
+  releaseApplicant,
+  publishShiftToAgencies,
+  cancelShift,
+} from "../actions";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
 import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
@@ -153,15 +160,22 @@ export default async function HRShiftPage({
   });
   const canView =
     shift &&
-    (shift.hrId === user.id || (ctx && shift.orgId === ctx.org.id));
+    ctx &&
+    shift.orgId === ctx.org.id;
   if (!canView || !shift) notFound();
 
+  const canManageAgencies = ctx.can("AGENCIES");
+  const canViewSecurityDocs = ctx.can("SECURITY");
+  const canCancelShift =
+    canManageAgencies ||
+    (ctx.can("SHIFTS") && shift.status === "REQUESTED" && shift.hrId === user.id);
+
   const workerIds = shift.applications.map((a) => a.workerId);
-  const [docs, clearances, checks] = await Promise.all([
-    workerIds.length
+  const [docs, clearances, checks, orgDepartments, orgGrades] = await Promise.all([
+    workerIds.length && canViewSecurityDocs
       ? prisma.document.findMany({ where: { workerId: { in: workerIds } } })
       : Promise.resolve([]),
-    workerIds.length && ctx
+    workerIds.length
       ? prisma.workerOrgClearance.findMany({
           where: { orgId: ctx.org.id, workerId: { in: workerIds } },
         })
@@ -172,6 +186,12 @@ export default async function HRShiftPage({
           orderBy: { createdAt: "desc" },
         })
       : Promise.resolve([]),
+    prisma.department.findMany({ where: { orgId: ctx.org.id }, orderBy: { name: "asc" } }),
+    prisma.positionGrade.findMany({
+      where: { orgId: ctx.org.id },
+      include: { position: true },
+      orderBy: [{ positionId: "asc" }, { baseHourlyRate: "asc" }],
+    }),
   ]);
   const clearanceByWorker = new Map(clearances.map((c) => [c.workerId, c]));
   const checkByWorker = new Map<string, (typeof checks)[number]>();
@@ -197,17 +217,18 @@ export default async function HRShiftPage({
 
   const showContacts = await canSeeWorkerContacts(user.id);
 
-  // Гео-рекомендации подходящих кандидатов рядом: из агентств и зарегистрировавшихся самостоятельно
+  // Гео-рекомендации подходящих кандидатов рядом — только для HR с правом AGENCIES
   const recommendations =
-    shift.status === "OPEN" && shift.hiredCount < shift.headcount
+    canManageAgencies && shift.status === "OPEN" && shift.hiredCount < shift.headcount
       ? await recommendWorkersForShift({
           shiftId: shift.id,
-          orgId: ctx?.org.id ?? shift.orgId ?? undefined,
+          orgId: ctx.org.id,
           limitPerGroup: 10,
         })
       : { agencyCandidates: [], selfRegisteredCandidates: [] };
 
-  const pending = shift.applications.filter((a) => a.status === "PENDING");
+  const pending = shift.applications.filter((a) => a.status === "PENDING" && a.initiator !== "HR");
+  const invitedPending = shift.applications.filter((a) => a.status === "PENDING" && a.initiator === "HR");
   const hired = shift.applications.filter((a) => a.status === "HIRED");
   const rejected = shift.applications.filter((a) => a.status === "REJECTED");
 
@@ -299,16 +320,26 @@ export default async function HRShiftPage({
           </div>
         )}
 
-        {shift.status === "OPEN" && (
-          <div className="mb-4 flex flex-wrap gap-2">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          {shift.status === "OPEN" && canManageAgencies && (
             <Link href={`/workers?shift=${shift.id}`} className="btn-secondary">
               Подобрать людей под эту смену
             </Link>
+          )}
+          {ctx.can("SHIFTS") && (
             <Link href={`/hr/shifts/new?from=${shift.id}`} className="btn-secondary">
               Повторить
             </Link>
-          </div>
-        )}
+          )}
+          {canCancelShift && shift.status !== "CLOSED" && (
+            <form action={cancelShift}>
+              <input type="hidden" name="id" value={shift.id} />
+              <button className="rounded-full border border-[#FBCFE8] bg-[#FFF1F2] text-[#9F1239] px-4 py-2 text-xs font-medium hover:bg-[#FFE4E6] transition-colors">
+                {shift.status === "REQUESTED" ? "Отменить запрос" : "Закрыть смену"}
+              </button>
+            </form>
+          )}
+        </div>
 
         <div className="h-1.5 rounded-full bg-ink-100 overflow-hidden mb-6">
           <div className="h-full bg-accent-500 transition-all" style={{ width: `${progress}%` }} />
@@ -356,9 +387,35 @@ export default async function HRShiftPage({
                 workHoursPerDay: shift.workHoursPerDay,
               }}
             />
-            <div className="grid sm:grid-cols-3 gap-3">
+            <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="label">Оплата ₽</label>
+                <label className="label">Подразделение (ЦФО)</label>
+                <select name="departmentId" defaultValue={shift.departmentId ?? ""} className="input">
+                  <option value="">Без подразделения</option>
+                  {orgDepartments.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label">Грейд</label>
+                <select name="gradeId" defaultValue={shift.gradeId ?? ""} className="input">
+                  <option value="">Без грейда</option>
+                  {orgGrades.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.position.name} · {g.name} ({g.baseHourlyRate} ₽/ч)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-4 gap-3">
+              <div>
+                <label className="label">Ставка ₽/ч</label>
+                <input name="hourlyRate" type="number" min={0} defaultValue={shift.hourlyRate ?? ""} className="input" />
+              </div>
+              <div>
+                <label className="label">Оплата за смену ₽</label>
                 <input name="payment" type="number" min={0} defaultValue={shift.payment} className="input" />
               </div>
               <div>
@@ -366,16 +423,25 @@ export default async function HRShiftPage({
                 <input name="paymentNote" defaultValue={shift.paymentNote ?? ""} className="input" />
               </div>
               <div>
-                <label className="label">Headcount</label>
+                <label className="label">Сколько нужно</label>
                 <input name="headcount" type="number" min={shift.hiredCount} defaultValue={shift.headcount} className="input" />
               </div>
             </div>
+            {canManageAgencies && (
+              <div>
+                <label className="label">Видимость смены</label>
+                <select name="visibility" defaultValue={shift.visibility} className="input">
+                  <option value="PUBLIC">Агентствам + свободным исполнителям рядом</option>
+                  <option value="AGENCIES_ONLY">Только HR-агентствам</option>
+                </select>
+              </div>
+            )}
             <div>
               <label className="label">Адрес</label>
               <input name="address" defaultValue={shift.address} className="input" />
             </div>
             <ShiftPerksFields values={shift} kind={shift.kind} />
-            <ShiftRequirementsFields values={shift} employerCity={user.hrProfile?.city ?? ""} />
+            <ShiftRequirementsFields values={shift} employerCity={ctx.org.city ?? user.hrProfile?.city ?? ""} />
             <button className="btn-secondary">Сохранить</button>
           </form>
         </details>
@@ -385,13 +451,37 @@ export default async function HRShiftPage({
         <p className="text-sm text-ink-500">Показаны первые {APPLICATIONS_LIMIT} откликов — уточните фильтр</p>
       )}
 
-      {shift.status === "OPEN" && shift.hiredCount < shift.headcount && (
+      {canManageAgencies && shift.status === "OPEN" && shift.hiredCount < shift.headcount && (
         <ShiftRecommendations
           shiftId={shift.id}
           shiftAddress={shift.address}
           agencyCandidates={recommendations.agencyCandidates}
           selfRegisteredCandidates={recommendations.selfRegisteredCandidates}
         />
+      )}
+
+      {invitedPending.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-medium text-[#111111]">Приглашённые (ждут ответа сотрудника)</h2>
+            <span className="text-sm text-black/45">{invitedPending.length}</span>
+          </div>
+          <div className="rounded-[20px] bg-white border border-black/[0.08] divide-y divide-black/[0.05]">
+            {invitedPending.map((a) => (
+              <div key={a.id} className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                <div>
+                  <span className="font-medium text-[#111111]">{a.worker.name ?? a.worker.email}</span>
+                  <span className="ml-2 text-xs text-black/45">
+                    {a.agency ? `Агентство: ${a.agency.name}` : "Прямой исполнитель"}
+                  </span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-xs bg-[#FEF3C7] text-[#92400E]">
+                  Ждёт ответа
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       <section>
@@ -505,21 +595,23 @@ export default async function HRShiftPage({
                         <ContactsLocked />
                       )}
                     </div>
-                    <div className="flex gap-2 shrink-0">
-                      <form action={hireApplicant}>
-                        <input type="hidden" name="appId" value={a.id} />
-                        <button className="btn-accent">
-                          <CheckCircle2 className="w-4 h-4" />
-                          Подтвердить
-                        </button>
-                      </form>
-                      <form action={rejectApplicant}>
-                        <input type="hidden" name="appId" value={a.id} />
-                        <button className="btn-secondary" title="Отклонить">
-                          <X className="w-4 h-4" />
-                        </button>
-                      </form>
-                    </div>
+                    {canManageAgencies && (
+                      <div className="flex gap-2 shrink-0">
+                        <form action={hireApplicant}>
+                          <input type="hidden" name="appId" value={a.id} />
+                          <button className="btn-accent">
+                            <CheckCircle2 className="w-4 h-4" />
+                            Подтвердить
+                          </button>
+                        </form>
+                        <form action={rejectApplicant}>
+                          <input type="hidden" name="appId" value={a.id} />
+                          <button className="btn-secondary" title="Отклонить">
+                            <X className="w-4 h-4" />
+                          </button>
+                        </form>
+                      </div>
+                    )}
                   </div>
 
                   {a.worker.workerProfile?.about && (
@@ -595,14 +687,14 @@ export default async function HRShiftPage({
                           {a.outcome === "SHOWED" ? "Вышел" : "Не вышел"}
                         </span>
                       )
-                    ) : (
+                    ) : canManageAgencies ? (
                       <form action={releaseApplicant}>
                         <input type="hidden" name="appId" value={a.id} />
                         <button className="btn-secondary !py-1 !px-2 text-xs" title="Снять найм — место вернётся в смену">
                           Снять
                         </button>
                       </form>
-                    )}
+                    ) : null}
                   </div>
                   <WorkerCommitments
                     commitments={commitments.get(a.workerId) ?? []}

@@ -87,51 +87,93 @@ export function MiniAppBridge({ isAuthenticated }: { isAuthenticated: boolean })
   const authAttemptedRef = useRef(false);
 
   useEffect(() => {
-    const app = detectMiniApp();
-    if (!app) return;
+    if (typeof window === "undefined") return;
 
-    document.documentElement.dataset.miniapp = app.platform;
-    app.ready();
-    app.expand();
-    app.setColors?.();
-
-    // Нативная кнопка «Назад» в Telegram и MAX на вложенных экранах
-    const bb = app.backButton;
-    const handleBack = () => router.back();
-    if (bb) {
-      if (ROOT_PATHS.has(pathname)) {
-        bb.hide();
-      } else {
-        bb.show();
-        bb.onClick(handleBack);
+    // Если пользователь явно нажал «Выйти», не авто-входим обратно в бесконечный цикл.
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("logged_out") === "1") {
+      try {
+        sessionStorage.setItem("miniapp_logged_out", "1");
+      } catch {
+        // ignore storage errors
+      }
+    } else if (isAuthenticated || pathname === "/miniapp") {
+      try {
+        sessionStorage.removeItem("miniapp_logged_out");
+      } catch {
+        // ignore storage errors
       }
     }
 
-    // Бесшовная авто-авторизация, если открыли внутреннюю страницу в WebView без cookie
-    if (!isAuthenticated && pathname !== "/miniapp" && !authAttemptedRef.current) {
-      authAttemptedRef.current = true;
-      fetch("/api/auth/miniapp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          platform: app.platform,
-          initData: app.initData,
-          startParam: app.startParam ?? undefined,
-        }),
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data?.ok) {
-            window.location.href = data.redirectTo || "/feed";
-          }
+    let cancelled = false;
+    let cleanupBack: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const attach = (attempt: number) => {
+      if (cancelled) return;
+      const app = detectMiniApp();
+      if (!app) {
+        if (attempt < 10) {
+          timer = setTimeout(() => attach(attempt + 1), 200);
+        }
+        return;
+      }
+
+      document.documentElement.dataset.miniapp = app.platform;
+      app.ready();
+      app.expand();
+      app.setColors?.();
+
+      // Нативная кнопка «Назад» в Telegram и MAX на вложенных экранах
+      const bb = app.backButton;
+      const handleBack = () => router.back();
+      if (bb) {
+        if (ROOT_PATHS.has(pathname)) {
+          bb.hide();
+        } else {
+          bb.show();
+          bb.onClick(handleBack);
+          cleanupBack = () => {
+            if (bb.offClick) bb.offClick(handleBack);
+          };
+        }
+      }
+
+      let wasLoggedOut = false;
+      try {
+        wasLoggedOut = sessionStorage.getItem("miniapp_logged_out") === "1";
+      } catch {
+        wasLoggedOut = false;
+      }
+
+      // Бесшовная авто-авторизация, если открыли внутреннюю страницу в WebView без cookie
+      if (!isAuthenticated && !wasLoggedOut && pathname !== "/miniapp" && !authAttemptedRef.current) {
+        authAttemptedRef.current = true;
+        fetch("/api/auth/miniapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            platform: app.platform,
+            initData: app.initData,
+            startParam: app.startParam ?? undefined,
+          }),
         })
-        .catch(() => {});
-    }
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.ok) {
+              window.location.href = data.redirectTo || "/feed";
+            }
+          })
+          .catch(() => {});
+      }
+    };
+
+    attach(0);
 
     return () => {
-      if (bb && bb.offClick) {
-        bb.offClick(handleBack);
-      }
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (cleanupBack) cleanupBack();
     };
   }, [pathname, router, isAuthenticated]);
 

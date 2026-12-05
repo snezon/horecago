@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSession } from "@/lib/auth";
 import { registerWithPassword } from "@/lib/domain/registration";
-import { requestJoinByCode } from "@/lib/domain/workspace";
+import { requestJoinByCode, normalizeJoinCode } from "@/lib/domain/workspace";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
+import { prisma } from "@/lib/db";
 
 export async function POST(req: NextRequest) {
   const rl = checkRateLimit({
@@ -22,10 +23,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Email required" }, { status: 400 });
   }
 
+  // Если передан код организации — сначала проверяем, что он реально существует,
+  // чтобы не создавать лишний аккаунт при опечатке.
+  const trimmedCode = typeof joinCode === "string" ? normalizeJoinCode(joinCode) : "";
+  if (trimmedCode) {
+    const orgExists = await prisma.org.findUnique({
+      where: { joinCode: trimmedCode },
+      select: { id: true },
+    });
+    if (!orgExists) {
+      return NextResponse.json(
+        { error: "Организация с таким кодом не найдена. Проверьте код у руководителя." },
+        { status: 400 },
+      );
+    }
+  }
+
   const result = await registerWithPassword(
     email,
     typeof password === "string" ? password : "",
-    String(role ?? "WORKER"),
+    trimmedCode ? "WORKER" : String(role ?? "WORKER"),
   );
 
   if (!result.ok) {
@@ -42,14 +59,14 @@ export async function POST(req: NextRequest) {
   await createSession(result.userId);
 
   let joinMessage: string | undefined;
-  if (typeof joinCode === "string" && joinCode.trim().length >= 4) {
+  if (trimmedCode) {
     const joinRes = await requestJoinByCode({
       userId: result.userId,
-      code: joinCode,
+      code: trimmedCode,
       note: typeof joinNote === "string" ? joinNote : null,
     });
     if (joinRes.ok) joinMessage = joinRes.message;
   }
 
-  return NextResponse.json({ ok: true, role, joinMessage });
+  return NextResponse.json({ ok: true, role: trimmedCode ? "WORKER" : role, joinMessage });
 }

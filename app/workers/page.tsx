@@ -4,6 +4,7 @@ import { MapPin, Wallet } from "lucide-react";
 import { AccessBadges } from "@/app/_components/AccessBadges";
 import { locationLine } from "@/lib/domain/location";
 import { getCurrentUser } from "@/lib/auth";
+import { getHotelContext } from "@/lib/domain/permissions";
 import { prisma } from "@/lib/db";
 import { plural } from "@/lib/domain/seats";
 import { formatRub } from "@/lib/datetime";
@@ -70,6 +71,7 @@ export default async function WorkersPage({
   if (!user) redirect("/login?role=HR");
   if (user.role !== "HR") redirect("/");
 
+  const ctx = await getHotelContext(user.id);
   const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
 
   // Подбор под смену: условия берём из неё самой, чтобы заказчику не
@@ -77,7 +79,13 @@ export default async function WorkersPage({
   // сегодня.
   const shift = searchParams.shift
     ? await prisma.shift.findFirst({
-        where: { id: searchParams.shift, hrId: user.id },
+        where: {
+          id: searchParams.shift,
+          OR: [
+            { hrId: user.id },
+            ...(ctx ? [{ orgId: ctx.org.id }] : []),
+          ],
+        },
         include: { position: true },
       })
     : null;

@@ -60,6 +60,7 @@ export default async function AgencyFinancePage() {
   const monthLabel = now.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
 
   const accruals: AccrualRow[] = applications.map((a) => {
+    const isNoShow = a.outcome === "NO_SHOW";
     const plannedH = plannedHoursOf({
       kind: a.shift.kind,
       shiftStart: a.shift.shiftStart,
@@ -67,15 +68,19 @@ export default async function AgencyFinancePage() {
       workHoursPerDay: a.shift.workHoursPerDay,
     });
     const hasFact = typeof a.actualMinutes === "number" && a.actualMinutes > 0;
-    const hours = Math.round((hasFact ? a.actualMinutes! / 60 : plannedH) * 10) / 10;
+    const hours = isNoShow
+      ? 0
+      : Math.round((hasFact ? a.actualMinutes! / 60 : plannedH) * 10) / 10;
     const hourlyRate =
       a.quotedHourlyRate ??
       a.shift.hourlyRate ??
       Math.round(a.shift.payment / Math.max(1, plannedH));
-    const grossAmount = Math.round(hours * hourlyRate);
+    const grossAmount = isNoShow ? 0 : Math.round(hours * hourlyRate);
 
     let payoutState: AccrualRow["payoutState"];
-    if (a.payoutStatus === "PAID") {
+    if (isNoShow) {
+      payoutState = "PENDING_REVIEW";
+    } else if (a.payoutStatus === "PAID") {
       payoutState = "PAID";
     } else if (
       a.supervisorConfirmedAt ||
@@ -109,8 +114,46 @@ export default async function AgencyFinancePage() {
     };
   });
 
-  const hotels: HotelPayoutSummary[] = links.map((l) => {
-    const hotelRows = accruals.filter((a) => a.hotelId === l.clientOrgId);
+  // Объединяем отели-партнёры по договору и отели с открытого рынка,
+  // по которым у агентства уже есть подтверждённые или назначенные смены.
+  type HotelTerms = {
+    hotelId: string;
+    hotelName: string;
+    contractNumber: string | null;
+    contractDate: string | null;
+    vatRate: number;
+    commissionPct: number;
+    paymentDays: number;
+  };
+  const hotelTermsMap = new Map<string, HotelTerms>();
+  for (const l of links) {
+    hotelTermsMap.set(l.clientOrgId, {
+      hotelId: l.clientOrgId,
+      hotelName: l.clientOrg.name,
+      contractNumber: l.contractNumber,
+      contractDate: l.contractDate,
+      vatRate: l.vatRate,
+      commissionPct: l.commissionPct,
+      paymentDays: l.paymentDays,
+    });
+  }
+  for (const a of applications) {
+    const org = a.shift.org;
+    if (org && !hotelTermsMap.has(org.id)) {
+      hotelTermsMap.set(org.id, {
+        hotelId: org.id,
+        hotelName: org.name,
+        contractNumber: "Открытый рынок",
+        contractDate: null,
+        vatRate: 0,
+        commissionPct: 0,
+        paymentDays: 7,
+      });
+    }
+  }
+
+  const hotels: HotelPayoutSummary[] = Array.from(hotelTermsMap.values()).map((l) => {
+    const hotelRows = accruals.filter((a) => a.hotelId === l.hotelId);
     const confirmed = hotelRows.filter(
       (a) => a.payoutState === "TO_PAY" || a.payoutState === "PAID",
     );
@@ -144,8 +187,8 @@ export default async function AgencyFinancePage() {
             : "UNPAID";
 
     return {
-      hotelId: l.clientOrgId,
-      hotelName: l.clientOrg.name,
+      hotelId: l.hotelId,
+      hotelName: l.hotelName,
       contractNumber: l.contractNumber,
       contractDate: l.contractDate,
       vatRate: l.vatRate,

@@ -7,6 +7,7 @@ import {
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { applyToShift } from "./actions";
+import { acceptInvitation, declineInvitation } from "@/app/applications/actions";
 import { seatsLabelForWorker } from "@/lib/domain/seats";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
@@ -54,7 +55,7 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
   const isClosed = shift.status === "CLOSED";
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
       <Link href="/feed" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
         <ArrowLeft className="w-4 h-4" /> К ленте
       </Link>
@@ -163,7 +164,15 @@ function InfoRow({ icon, label, value, bold }: { icon: React.ReactNode; label: s
   );
 }
 
-function ApplicationStatus({ app, shift, isClosed }: { app: { status: string }; shift: any; isClosed: boolean }) {
+function ApplicationStatus({
+  app,
+  shift,
+  isClosed,
+}: {
+  app: { id: string; status: string; initiator: string; message: string | null };
+  shift: any;
+  isClosed: boolean;
+}) {
   if (app.status === "HIRED") {
     return (
       <div className="card border-emerald-200 bg-emerald-50/50">
@@ -196,6 +205,39 @@ function ApplicationStatus({ app, shift, isClosed }: { app: { status: string }; 
         <p className="text-sm text-ink-600">
           Смена закрыта — все места набраны. <Link href="/feed" className="text-ink-900 font-medium underline">Открыть ленту</Link>
         </p>
+      </div>
+    );
+  }
+  if (app.initiator === "HR" && app.status === "PENDING") {
+    return (
+      <div className="card border-[#C7D2FE] bg-[#EEF2FF]/60 space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#4F46E5] text-white shrink-0">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-semibold text-[#111111]">Вас пригласили на эту смену!</div>
+            <p className="text-sm text-ink-600 mt-1">
+              Работодатель выбрал вас и ждёт подтверждения выхода.
+            </p>
+            {app.message && (
+              <p className="text-sm text-ink-700 bg-white/80 rounded-xl px-3 py-2 mt-2 border border-black/[0.06]">
+                {app.message}
+              </p>
+            )}
+            <ContactBlock hr={shift.hr} />
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2.5 pt-1">
+          <form action={acceptInvitation} className="flex-1 min-w-[160px]">
+            <input type="hidden" name="appId" value={app.id} />
+            <button className="btn-primary w-full !py-2.5">Принять приглашение</button>
+          </form>
+          <form action={declineInvitation}>
+            <input type="hidden" name="appId" value={app.id} />
+            <button className="btn-secondary !py-2.5">Отклонить</button>
+          </form>
+        </div>
       </div>
     );
   }

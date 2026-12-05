@@ -11,6 +11,7 @@ import { syncContractorToJump } from "@/lib/domain/jump-finance";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { buildHourlyRange } from "@/lib/domain/shift-time";
 import { cityKeyOf } from "@/lib/domain/city";
+import { createNotification } from "@/lib/domain/notifications";
 import { normalizePhone, parseCoord } from "@/lib/format";
 
 /**
@@ -47,22 +48,24 @@ export async function submitAgencyCandidate(formData: FormData) {
   const note = String(formData.get("note") ?? "").trim() || null;
 
   const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
-  if (!shift || !shift.orgId || shift.status !== "OPEN") {
+  if (!shift || shift.status !== "OPEN") {
     redirect("/agency/shifts?error=shift_closed");
   }
 
   // Независимое HR-агентство может подавать кандидатов на любую открытую смену
   // рынка (как от аккредитованных партнёров, так и от новых отелей/ресторанов).
-  const existingLink = await prisma.hotelAgencyLink.findUnique({
-    where: {
-      clientOrgId_agencyOrgId: {
-        clientOrgId: shift.orgId,
-        agencyOrgId: agencyId,
+  if (shift.orgId) {
+    const existingLink = await prisma.hotelAgencyLink.findUnique({
+      where: {
+        clientOrgId_agencyOrgId: {
+          clientOrgId: shift.orgId,
+          agencyOrgId: agencyId,
+        },
       },
-    },
-  });
-  if (existingLink && !existingLink.active) {
-    redirect("/agency/shifts?error=not_accredited");
+    });
+    if (existingLink && !existingLink.active) {
+      redirect("/agency/shifts?error=not_accredited");
+    }
   }
 
   let workerId = existingWorkerId;
@@ -98,7 +101,7 @@ export async function submitAgencyCandidate(formData: FormData) {
           workerProfile: {
             create: {
               isLookingForWork: true,
-              hasMedBook: true,
+              hasMedBook: Boolean(medBookNumber),
             },
           },
         },
@@ -206,10 +209,21 @@ export async function submitAgencyCandidate(formData: FormData) {
   }
 
   // Жёсткая проверка Чёрного списка и отказа СБ отеля
-  const eligibility = await checkWorkerEligibility(shift.orgId, workerId);
-  if (!eligibility.allowed) {
-    const msg = encodeURIComponent(eligibility.reason || "Кандидат заблокирован отелем");
-    redirect(`/agency/shifts?error=blocked&msg=${msg}`);
+  if (shift.orgId) {
+    const eligibility = await checkWorkerEligibility(shift.orgId, workerId);
+    if (!eligibility.allowed) {
+      const msg = encodeURIComponent(eligibility.reason || "Кандидат заблокирован отелем");
+      redirect(`/agency/shifts?error=blocked&msg=${msg}`);
+    }
+  }
+
+  // Не перезаписываем уже подтверждённую (HIRED) заявку другого канала или агентства
+  const existingApp = await prisma.application.findUnique({
+    where: { shiftId_workerId: { shiftId: shift.id, workerId } },
+    select: { status: true },
+  });
+  if (existingApp && existingApp.status === "HIRED") {
+    redirect("/agency/shifts?error=already_hired");
   }
 
   // Создаём (или обновляем) заявку на смену
@@ -236,16 +250,18 @@ export async function submitAgencyCandidate(formData: FormData) {
   });
 
   // Создаём запись ожидания СБ, если работник впервые заходит в этот отель
-  await prisma.workerOrgClearance.upsert({
-    where: { orgId_workerId: { orgId: shift.orgId, workerId } },
-    update: {},
-    create: {
-      orgId: shift.orgId,
-      workerId,
-      sbStatus: "PENDING",
-      listStatus: "NONE",
-    },
-  });
+  if (shift.orgId) {
+    await prisma.workerOrgClearance.upsert({
+      where: { orgId_workerId: { orgId: shift.orgId, workerId } },
+      update: {},
+      create: {
+        orgId: shift.orgId,
+        workerId,
+        sbStatus: "PENDING",
+        listStatus: "NONE",
+      },
+    });
+  }
 
   revalidatePath("/agency/shifts");
   revalidatePath("/agency/workers");
@@ -486,6 +502,149 @@ export async function addAgencyWorker(formData: FormData) {
 }
 
 /**
+ * Редактирование карточки сотрудника в базе HR-агентства.
+ */
+export async function updateAgencyWorker(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "AGENCY") redirect("/");
+  const [agencyId] = await agencyIdsOf(user.id);
+  if (!agencyId) redirect("/onboarding/agency");
+
+  const workerId = String(formData.get("workerId") ?? "").trim();
+  if (!workerId) redirect("/agency/workers");
+
+  const rep = await prisma.representation.findUnique({
+    where: { workerId_agencyId: { workerId, agencyId } },
+  });
+  if (!rep || rep.status !== "ACTIVE") {
+    redirect("/agency/workers");
+  }
+
+  const name = String(formData.get("name") ?? "").trim().slice(0, 120);
+  const phone = normalizePhone(String(formData.get("phone") ?? ""));
+  const positionId = Number(formData.get("positionId") ?? 0);
+  const city = String(formData.get("city") ?? "Москва").trim().slice(0, 80) || "Москва";
+  const homeAddress = String(formData.get("homeAddress") ?? "").trim().slice(0, 200) || null;
+  let homeLat = parseCoord(formData.get("homeLat"));
+  let homeLng = parseCoord(formData.get("homeLng"));
+  const metro = String(formData.get("metro") ?? "").trim().slice(0, 120) || null;
+  const birthDate = String(formData.get("birthDate") ?? "").trim().slice(0, 10) || null;
+  const inn = normalizeDigits(String(formData.get("inn") ?? ""), 12) || null;
+  const passportSeries = normalizeDigits(String(formData.get("passportSeries") ?? ""), 4) || null;
+  const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
+  const medBookNumber = String(formData.get("medBookNumber") ?? "").trim().slice(0, 40) || null;
+  const hasMedBook = Boolean(formData.get("hasMedBook")) || Boolean(medBookNumber);
+
+  if (name.length < 2) {
+    redirect("/agency/workers?error=missing_fields");
+  }
+
+  if (homeAddress && (homeLat === null || homeLng === null)) {
+    const geo = await geocodeAddress(homeAddress, city);
+    if (geo) {
+      homeLat = geo.lat;
+      homeLng = geo.lng;
+    }
+  }
+
+  let npdStatus: string | undefined;
+  let jumpContractorId: string | undefined;
+  if (inn && validateRussianInn(inn)) {
+    const jumpRes = await syncContractorToJump({
+      fullName: name,
+      phone,
+      inn,
+      birthDate,
+      passportSeries,
+      passportNumber,
+      homeAddress,
+    });
+    if (jumpRes.npdStatus !== "UNKNOWN") npdStatus = jumpRes.npdStatus;
+    if (jumpRes.contractorId) jumpContractorId = jumpRes.contractorId;
+  }
+
+  await prisma.user.update({
+    where: { id: workerId },
+    data: {
+      name,
+      ...(phone.length >= 7 ? { phone } : {}),
+    },
+  });
+
+  await prisma.workerProfile.upsert({
+    where: { userId: workerId },
+    update: {
+      city,
+      cityKey: cityKeyOf(city),
+      homeAddress,
+      ...(homeLat !== null ? { homeLat } : {}),
+      ...(homeLng !== null ? { homeLng } : {}),
+      metro,
+      birthDate,
+      inn,
+      passportSeries,
+      passportNumber,
+      medBookNumber,
+      hasMedBook,
+      ...(npdStatus ? { npdStatus } : {}),
+      ...(jumpContractorId ? { jumpContractorId } : {}),
+    },
+    create: {
+      userId: workerId,
+      city,
+      cityKey: cityKeyOf(city),
+      homeAddress,
+      homeLat,
+      homeLng,
+      metro,
+      birthDate,
+      inn,
+      passportSeries,
+      passportNumber,
+      medBookNumber,
+      hasMedBook,
+      npdStatus: npdStatus ?? null,
+      jumpContractorId: jumpContractorId ?? null,
+      isLookingForWork: true,
+    },
+  });
+
+  if (positionId > 0) {
+    await prisma.workerSkill.upsert({
+      where: { workerId_positionId: { workerId, positionId } },
+      update: {},
+      create: { workerId, positionId },
+    });
+  }
+
+  revalidatePath("/agency/workers");
+  revalidatePath("/agency/shifts");
+  redirect("/agency/workers?ok=updated");
+}
+
+/**
+ * Удаляет сотрудника из базы агентства (отзывает представление).
+ */
+export async function removeAgencyWorker(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "AGENCY") redirect("/");
+  const [agencyId] = await agencyIdsOf(user.id);
+  if (!agencyId) redirect("/onboarding/agency");
+
+  const workerId = String(formData.get("workerId") ?? "").trim();
+  if (!workerId) redirect("/agency/workers");
+
+  await prisma.representation.updateMany({
+    where: { workerId, agencyId, status: "ACTIVE" },
+    data: { status: "REVOKED", revokedAt: new Date() },
+  });
+
+  revalidatePath("/agency/workers");
+  revalidatePath("/agency/shifts");
+  redirect("/agency/workers?ok=removed");
+}
+
+/**
  * Добавляет самостоятельно зарегистрированного исполнителя в базу агентства в 1 клик.
  */
 export async function adoptSelfRegisteredWorker(formData: FormData) {
@@ -497,10 +656,13 @@ export async function adoptSelfRegisteredWorker(formData: FormData) {
   const workerId = String(formData.get("workerId") ?? "").trim();
   if (!workerId) redirect("/agency/workers");
 
-  const worker = await prisma.user.findFirst({
-    where: { id: workerId, role: "WORKER" },
-    select: { id: true },
-  });
+  const [worker, agencyOrg] = await Promise.all([
+    prisma.user.findFirst({
+      where: { id: workerId, role: "WORKER" },
+      select: { id: true },
+    }),
+    prisma.org.findUnique({ where: { id: agencyId }, select: { name: true } }),
+  ]);
   if (!worker) redirect("/agency/workers");
 
   await prisma.representation.upsert({
@@ -513,6 +675,14 @@ export async function adoptSelfRegisteredWorker(formData: FormData) {
       activatedAt: new Date(),
     },
   });
+
+  await createNotification({
+    userId: worker.id,
+    kind: "AGENCY_ADOPTED",
+    title: `HR-агентство «${agencyOrg?.name || "Агентство"}» добавило вас в базу`,
+    body: "Теперь агентство может предлагать вам смены. Управлять доступом агентств можно в разделе «Профиль».",
+    url: "/profile",
+  }).catch(() => {});
 
   revalidatePath("/agency/workers");
   revalidatePath("/agency/shifts");

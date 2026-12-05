@@ -165,14 +165,22 @@ export function CheckinBoardClient({
 }
 
 function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
-  const [expanded, setExpanded] = useState(Boolean(item.anomalyLabel));
+  const hasAnomaly = Boolean(
+    item.anomalyLabel && item.mode !== "DONE" && item.outcome !== "NO_SHOW",
+  );
+  const [expanded, setExpanded] = useState(hasAnomaly);
   const [rating, setRating] = useState(item.rating ?? 5);
   const [listStatus, setListStatus] = useState(item.listStatus || "NONE");
   const [hoursVal, setHoursVal] = useState(
-    String(item.anomalyLabel ? item.plannedHours : item.actualHours),
+    String(
+      item.outcome === "NO_SHOW"
+        ? 0
+        : hasAnomaly
+          ? item.plannedHours
+          : item.actualHours,
+    ),
   );
-
-  const hasAnomaly = Boolean(item.anomalyLabel && item.mode !== "DONE");
+  const [noteVal, setNoteVal] = useState(item.note ?? "");
 
   return (
     <li className="transition-colors hover:bg-[#FAFAFC]">
@@ -305,7 +313,7 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
                 type="number"
                 step="0.5"
                 min="0"
-                max="24"
+                max="240"
                 value={hoursVal}
                 onChange={(e) => setHoursVal(e.target.value)}
                 className="w-20 px-2.5 py-1.5 rounded-xl border border-black/12 bg-white text-center text-sm font-medium text-[#111]"
@@ -353,6 +361,14 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
                 </button>
               ))}
             </div>
+            <input
+              name="note"
+              type="text"
+              value={noteVal}
+              onChange={(e) => setNoteVal(e.target.value)}
+              placeholder="Комментарий (необязательно)"
+              className="w-52 px-3 py-1.5 rounded-xl border border-black/12 bg-white text-xs text-[#111] placeholder:text-black/35"
+            />
           </div>
 
           <button className="px-6 py-2 rounded-full bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-medium transition-all">

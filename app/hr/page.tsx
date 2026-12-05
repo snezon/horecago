@@ -35,9 +35,7 @@ export default async function HRDashboardPage() {
 
   const [shifts, membersCount, joinCode, checkedInAnyCount] = await Promise.all([
     prisma.shift.findMany({
-      where: {
-        OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
-      },
+      where: { orgId: ctx.org.id },
       orderBy: { shiftStart: "asc" },
       include: {
         position: true,
@@ -162,6 +160,7 @@ export default async function HRDashboardPage() {
   const hasHired = shifts.some((s) => s.hiredCount > 0);
   const agencyInviteUrl = appUrl("/register?role=AGENCY").toString();
 
+  const canTeam = ctx.can("TEAM");
   const guideSteps: GuideStep[] = canDispatch
     ? [
         {
@@ -170,8 +169,7 @@ export default async function HRDashboardPage() {
           description:
             "Адрес нужен для подбора ближайших сотрудников, а ИНН и КПП — для выгрузки табеля 1С и УПД Диадок.",
           done: Boolean(ctx.org.address && ctx.org.inn),
-          href: "/hr/settings",
-          ctaLabel: "Настройки",
+          ...(canTeam ? { href: "/hr/settings", ctaLabel: "Настройки" } : {}),
         },
         {
           id: "invite-team",
@@ -179,8 +177,7 @@ export default async function HRDashboardPage() {
           description:
             "Передайте сотрудникам код организации или инвайт-ссылку. Агентства регистрируются независимо и сразу увидят ваши смены.",
           done: membersCount > 1,
-          href: "/hr/settings",
-          ctaLabel: "Команда и коды",
+          ...(canTeam ? { href: "/hr/settings", ctaLabel: "Команда и коды" } : {}),
         },
         {
           id: "create-shift",

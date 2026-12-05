@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { agencyIdsOf } from "@/lib/domain/access";
 import { lookupWorkerFromDatabases } from "@/lib/domain/worker-lookup";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -49,11 +50,19 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 152-ФЗ: паспортные поля отдаём агентству (оно заводит своего работника)
-  // или сотруднику СБ отеля (право SECURITY).
-  let includeSensitive = user.role === "AGENCY";
-  if (user.role === "HR") {
+  // 152-ФЗ: паспортные поля отдаём только если работник уже в базе этого агентства
+  // или проходит проверку СБ в этом отеле (право SECURITY).
+  let includeSensitive = false;
+  let requestingAgencyId: string | null = null;
+  let requestingOrgId: string | null = null;
+
+  if (user.role === "AGENCY") {
+    const [myAgencyId] = await agencyIdsOf(user.id);
+    requestingAgencyId = myAgencyId ?? null;
+    includeSensitive = Boolean(requestingAgencyId);
+  } else if (user.role === "HR") {
     const ctx = await getHotelContext(user.id);
+    requestingOrgId = ctx?.org.id ?? null;
     includeSensitive = Boolean(ctx?.can("SECURITY"));
   }
 
@@ -61,6 +70,8 @@ export async function POST(req: NextRequest) {
     inn,
     phone,
     includeSensitive,
+    requestingAgencyId,
+    requestingOrgId,
   });
 
   return NextResponse.json(result);

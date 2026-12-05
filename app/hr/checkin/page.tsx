@@ -32,7 +32,7 @@ export default async function CheckinBoardPage({
     where: {
       status: "HIRED",
       shift: {
-        OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
+        orgId: ctx.org.id,
         shiftStart: { gte: startFilter, lte: endFilter },
       },
     },
@@ -52,7 +52,7 @@ export default async function CheckinBoardPage({
     : [];
   const clearanceByWorker = new Map(clearances.map((c) => [c.workerId, c]));
 
-  const arrivalItems: CheckinItemProps[] = [];
+  const arrivalWithTs: Array<{ item: CheckinItemProps; startMs: number }> = [];
   const closeItems: CheckinItemProps[] = [];
   const doneItems: CheckinItemProps[] = [];
 
@@ -69,11 +69,14 @@ export default async function CheckinBoardPage({
       Boolean(a.checkedInAt) &&
       !isDone &&
       now.getTime() > a.shift.shiftEnd.getTime() + 2 * 3_600_000;
-    const anomalies = detectShiftAnomalies({
-      actualMinutes: a.actualMinutes,
-      plannedMinutes: Math.round(planned * 60),
-      remarks: forgotCheckout ? "Завершена принудительно" : null,
-    });
+    const anomalies =
+      a.outcome === "NO_SHOW"
+        ? []
+        : detectShiftAnomalies({
+            actualMinutes: a.actualMinutes,
+            plannedMinutes: Math.round(planned * 60),
+            remarks: forgotCheckout ? "Завершена принудительно" : null,
+          });
 
     if (isDone && a.outcome !== "NO_SHOW") {
       confirmedHours += actualH;
@@ -113,10 +116,27 @@ export default async function CheckinBoardPage({
       mode,
     };
 
-    if (mode === "ARRIVAL") arrivalItems.push(item);
-    else if (mode === "CLOSE") closeItems.push(item);
-    else doneItems.push(item);
+    if (mode === "ARRIVAL") {
+      arrivalWithTs.push({ item, startMs: a.shift.shiftStart.getTime() });
+    } else if (mode === "CLOSE") {
+      closeItems.push(item);
+    } else {
+      doneItems.push(item);
+    }
   }
+
+  const startOfTodayMs = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
+  arrivalWithTs.sort((a, b) => {
+    const aUpcoming = a.startMs >= startOfTodayMs;
+    const bUpcoming = b.startMs >= startOfTodayMs;
+    if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+    return aUpcoming ? a.startMs - b.startMs : b.startMs - a.startMs;
+  });
+  const arrivalItems = arrivalWithTs.map((x) => x.item);
 
   const defaultStep =
     arrivalItems.length > 0 ? "arrival" : closeItems.length > 0 ? "close" : "done";

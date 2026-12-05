@@ -24,6 +24,7 @@ export async function toggleApplicationPaid(formData: FormData) {
       id: applicationId,
       agencyId,
       status: "HIRED",
+      ...(nextStatus === "PAID" ? { outcome: { not: "NO_SHOW" } } : {}),
     },
     data: {
       payoutStatus: nextStatus,
@@ -51,6 +52,8 @@ export async function markHotelPayoutPaid(formData: FormData) {
     where: {
       agencyId,
       status: "HIRED",
+      supervisorConfirmedAt: { not: null },
+      outcome: { not: "NO_SHOW" },
       shift: {
         orgId: hotelId,
         shiftEnd: { lte: now },

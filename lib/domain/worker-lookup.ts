@@ -63,6 +63,8 @@ export async function lookupWorkerFromDatabases(params: {
   inn?: string | null;
   phone?: string | null;
   includeSensitive?: boolean;
+  requestingAgencyId?: string | null;
+  requestingOrgId?: string | null;
 }): Promise<WorkerLookupResult> {
   const inn = normalizeDigits(params.inn, 12);
   const tail10 = phoneTail10(params.phone);
@@ -245,7 +247,17 @@ export async function lookupWorkerFromDatabases(params: {
   });
 
   const p = dbWorker?.workerProfile;
-  const includeSensitive = params.includeSensitive !== false;
+  // 152-ФЗ: чувствительные ПДн (паспорт, дата рождения, точный домашний адрес, № ЛМК)
+  // из базы отдаём только если работник уже связан с запрашивающим агентством или отелем.
+  const isRelatedToRequester = dbWorker
+    ? Boolean(
+        (params.requestingAgencyId &&
+          dbWorker.representations.some((r) => r.agencyId === params.requestingAgencyId)) ||
+          (params.requestingOrgId &&
+            dbWorker.clearances.some((c) => c.orgId === params.requestingOrgId)),
+      )
+    : false;
+  const includeSensitive = Boolean(params.includeSensitive && isRelatedToRequester);
 
   const npdStatus: "ACTIVE" | "INACTIVE" | "UNKNOWN" =
     fnsRes?.status && fnsRes.status !== "UNKNOWN"
@@ -257,21 +269,21 @@ export async function lookupWorkerFromDatabases(params: {
           : "UNKNOWN";
 
   const fields: WorkerLookupFields = {
-    name: jumpRes.fullName ?? dbWorker?.name ?? null,
-    phone: jumpRes.phone ?? dbWorker?.phone ?? (tail10.length === 10 ? `+7${tail10}` : null),
-    birthDate: jumpRes.birthDate ?? p?.birthDate ?? null,
-    inn: jumpRes.inn ?? p?.inn ?? (innValid ? inn : null),
-    passportSeries: includeSensitive ? jumpRes.passportSeries ?? p?.passportSeries ?? null : null,
-    passportNumber: includeSensitive ? jumpRes.passportNumber ?? p?.passportNumber ?? null : null,
-    medBookNumber: p?.medBookNumber ?? null,
+    name: includeSensitive ? (jumpRes.fullName ?? dbWorker?.name ?? null) : (dbWorker?.name ?? jumpRes.fullName ?? null),
+    phone: includeSensitive ? (jumpRes.phone ?? dbWorker?.phone ?? (tail10.length === 10 ? `+7${tail10}` : null)) : (tail10.length === 10 ? `+7${tail10}` : null),
+    birthDate: includeSensitive ? (jumpRes.birthDate ?? p?.birthDate ?? null) : null,
+    inn: includeSensitive ? (jumpRes.inn ?? p?.inn ?? (innValid ? inn : null)) : (innValid ? inn : null),
+    passportSeries: includeSensitive ? (jumpRes.passportSeries ?? p?.passportSeries ?? null) : null,
+    passportNumber: includeSensitive ? (jumpRes.passportNumber ?? p?.passportNumber ?? null) : null,
+    medBookNumber: includeSensitive ? (p?.medBookNumber ?? null) : null,
     hasMedBook: p ? Boolean(p.hasMedBook || p.medBookNumber) : null,
     city: jumpRes.city ?? p?.city ?? innCityHint ?? null,
-    homeAddress: jumpRes.homeAddress ?? p?.homeAddress ?? null,
-    homeLat: p?.homeLat ?? null,
-    homeLng: p?.homeLng ?? null,
+    homeAddress: includeSensitive ? (jumpRes.homeAddress ?? p?.homeAddress ?? null) : null,
+    homeLat: includeSensitive ? (p?.homeLat ?? null) : null,
+    homeLng: includeSensitive ? (p?.homeLng ?? null) : null,
     metro: p?.metro ?? null,
     npdStatus,
-    jumpContractorId: jumpRes.contractorId ?? p?.jumpContractorId ?? null,
+    jumpContractorId: includeSensitive ? (jumpRes.contractorId ?? p?.jumpContractorId ?? null) : null,
     positionId: p?.skills?.[0]?.positionId ?? null,
   };
 

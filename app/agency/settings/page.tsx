@@ -1,0 +1,249 @@
+import { redirect } from "next/navigation";
+import { Building2, CheckCircle2, Trash2, Users } from "lucide-react";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { agencyIdsOf } from "@/lib/domain/access";
+import { ensureOrgJoinCode } from "@/lib/domain/workspace";
+import { PasswordSection } from "@/app/_components/PasswordSection";
+import { AgencyAccessPanel } from "./AgencyAccessPanel";
+import { removeAgencyTeamMember, updateAgencyRequisites } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function AgencySettingsPage({
+  searchParams,
+}: {
+  searchParams: { saved?: string; password?: string };
+}) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login?role=AGENCY");
+  if (user.role !== "AGENCY") redirect("/");
+
+  const [agencyId] = await agencyIdsOf(user.id);
+  if (!agencyId) redirect("/onboarding/agency");
+
+  const [org, joinCode, members, invites, joinRequests] = await Promise.all([
+    prisma.org.findUnique({ where: { id: agencyId } }),
+    ensureOrgJoinCode(agencyId),
+    prisma.membership.findMany({
+      where: { orgId: agencyId },
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.orgInvite.findMany({
+      where: { orgId: agencyId, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.orgJoinRequest.findMany({
+      where: { orgId: agencyId, status: "PENDING" },
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+
+  if (!org) redirect("/onboarding/agency");
+
+  const appUrl = process.env.APP_URL || "https://horecago.tech";
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <p className="text-xs font-light text-black/45 mb-1.5">
+          HR-агентство · {org.name}
+        </p>
+        <h1 className="text-3xl sm:text-[34px] font-medium tracking-[-0.02em] text-[#111111]">
+          Настройки агентства
+        </h1>
+        <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
+          Реквизиты для выставления УПД 5.03 (Диадок), код доступа для коллег-рекрутеров и безопасность аккаунта.
+        </p>
+      </div>
+
+      {searchParams.saved === "1" && (
+        <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Реквизиты агентства сохранены и будут подставляться в УПД.</span>
+        </div>
+      )}
+
+      {/* Реквизиты для УПД и 1С */}
+      <section className="rounded-[24px] bg-white border border-black/[0.08] p-5 sm:p-6 shadow-[0_8px_28px_rgba(0,0,0,0.04)] space-y-4">
+        <div className="flex items-center gap-2">
+          <Building2 className="w-5 h-5 text-[#5250F7]" />
+          <h2 className="text-lg font-medium text-[#111111]">Реквизиты для УПД 5.03 и Диадока</h2>
+        </div>
+
+        <form action={updateAgencyRequisites} className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">
+                Название агентства (видят отели) *
+              </label>
+              <input name="name" defaultValue={org.name} required className="input !text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">
+                Полное юридическое наименование (для УПД)
+              </label>
+              <input
+                name="legalName"
+                defaultValue={org.legalName ?? ""}
+                placeholder="ООО «ПрофСтафф» или ИП Иванов И.И."
+                className="input !text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">ИНН</label>
+              <input
+                name="inn"
+                defaultValue={org.inn ?? ""}
+                placeholder="10 или 12 цифр"
+                className="input !text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">КПП</label>
+              <input
+                name="kpp"
+                defaultValue={org.kpp ?? ""}
+                placeholder="9 цифр (для ООО)"
+                className="input !text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">ID ЭДО (Диадок / СБИС)</label>
+              <input
+                name="edoId"
+                defaultValue={org.edoId ?? ""}
+                placeholder="2BM-..."
+                className="input !text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-[0.4fr_0.6fr] gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">Город</label>
+              <input
+                name="city"
+                defaultValue={org.city ?? "Москва"}
+                placeholder="Москва"
+                className="input !text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-black/65 mb-1.5">Юридический / офисный адрес</label>
+              <input
+                name="address"
+                defaultValue={org.address ?? ""}
+                placeholder="г. Москва, ул. Тверская, д. 1"
+                className="input !text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="pt-1">
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-6 py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+            >
+              Сохранить реквизиты
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Команда, код организации и инвайт-ссылки */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Users className="w-5 h-5 text-[#5250F7]" />
+          <h2 className="text-lg font-medium text-[#111111]">Команда агентства и приглашения</h2>
+        </div>
+
+        <AgencyAccessPanel
+          joinCode={joinCode}
+          appUrl={appUrl}
+          joinRequests={joinRequests.map((r) => ({
+            id: r.id,
+            userId: r.userId,
+            userName: r.user.name || r.user.email,
+            userEmail: r.user.email,
+            note: r.note,
+            createdAtLabel: r.createdAt.toLocaleDateString("ru-RU", {
+              day: "numeric",
+              month: "short",
+            }),
+          }))}
+          invites={invites.map((i) => ({
+            id: i.id,
+            token: i.token,
+            roleLabel: i.role === "OWNER" ? "Руководитель агентства" : "Менеджер / рекрутер",
+            department: i.department,
+            usedCount: i.usedCount,
+            maxUses: i.maxUses,
+            expiresAtLabel: i.expiresAt.toLocaleDateString("ru-RU", {
+              day: "numeric",
+              month: "short",
+            }),
+          }))}
+        />
+
+        {members.length > 0 && (
+          <div className="rounded-[20px] bg-white border border-black/[0.08] overflow-hidden">
+            <div className="bg-[#5250F7] px-5 py-2.5 text-[12px] font-medium text-white flex items-center justify-between">
+              <span>Участники кабинета</span>
+              <span>{members.length}</span>
+            </div>
+            <div className="divide-y divide-black/[0.05]">
+              {members.map((m) => (
+                <div
+                  key={`${m.userId}-${m.orgId}`}
+                  className="px-5 py-3.5 flex items-center justify-between gap-3 text-sm"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-[#111111] truncate">
+                      {m.user.name || m.user.email}
+                      {m.userId === user.id && (
+                        <span className="ml-2 text-[11px] font-normal text-black/45">(вы)</span>
+                      )}
+                    </div>
+                    <div className="text-xs font-light text-black/50 truncate">
+                      {m.user.email}
+                      {m.department ? ` · ${m.department}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
+                      {m.role === "OWNER" ? "Руководитель" : "Менеджер"}
+                    </span>
+                    {m.userId !== user.id && (
+                      <form action={removeAgencyTeamMember}>
+                        <input type="hidden" name="userId" value={m.userId} />
+                        <button
+                          type="submit"
+                          className="p-1.5 rounded-full text-black/40 hover:text-[#BE123C] hover:bg-[#FFF1F2]"
+                          title="Удалить из команды"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Пароль для входа */}
+      <PasswordSection
+        hasPassword={Boolean(user.passwordHash)}
+        status={searchParams.password}
+      />
+    </div>
+  );
+}

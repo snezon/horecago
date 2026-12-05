@@ -9,8 +9,11 @@ export async function createOrg(input: {
   name: string;
   legalName?: string;
   inn?: string;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
   ownerUserId: string;
-  city?: string;
+  city?: string | null;
   verified?: boolean;
 }) {
   const org = await prisma.org.create({
@@ -19,6 +22,9 @@ export async function createOrg(input: {
       name: input.name,
       legalName: input.legalName ?? null,
       inn: input.inn ?? null,
+      address: input.address ?? null,
+      lat: input.lat ?? null,
+      lng: input.lng ?? null,
       city: input.city ?? null,
       cityKey: cityKeyOf(input.city),
       verified: input.verified ?? false,
@@ -43,28 +49,51 @@ export async function addMember(
 }
 
 /**
- * Организация заказчика создаётся при заполнении профиля и переименовывается
- * вместе с ним, чтобы название в реестре не расходилось с анкетой. Заказчиков
- * мы не модерируем (в отличие от агентств, которым верификация закрывает
- * доступ к витрине заявок), поэтому организация сразу верифицирована —
- * так же, как это делает скрипт миграции старых HR-профилей.
+ * Создаёт организацию заказчика при первичном онбординге.
+ * Если пользователь уже состоит в клиентской организации, обновляет её
+ * название/адрес ТОЛЬКО если он OWNER (супервайзер или менеджер не может
+ * случайно переименовать отель из своего личного профиля).
  */
-export async function upsertClientOrgForUser(userId: string, name: string) {
+export async function upsertClientOrgForUser(
+  userId: string,
+  name: string,
+  extra?: {
+    address?: string | null;
+    city?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+  },
+) {
   const membership = await prisma.membership.findFirst({
     where: { userId, org: { type: "CLIENT" } },
+    include: { org: true },
   });
 
   if (!membership) {
     return createOrg({
       type: "CLIENT",
       name,
+      address: extra?.address ?? null,
+      city: extra?.city ?? null,
+      lat: extra?.lat ?? null,
+      lng: extra?.lng ?? null,
       ownerUserId: userId,
       verified: true,
     });
   }
 
+  if (membership.role !== "OWNER") {
+    return membership.org;
+  }
+
   return prisma.org.update({
     where: { id: membership.orgId },
-    data: { name },
+    data: {
+      name,
+      ...(extra?.address ? { address: extra.address } : {}),
+      ...(extra?.city ? { city: extra.city, cityKey: cityKeyOf(extra.city) } : {}),
+      ...(extra?.lat !== undefined && extra.lat !== null ? { lat: extra.lat } : {}),
+      ...(extra?.lng !== undefined && extra.lng !== null ? { lng: extra.lng } : {}),
+    },
   });
 }

@@ -171,10 +171,13 @@ export async function getHotelContext(userId: string): Promise<HotelContext | nu
       where: { id: userId },
       include: { hrProfile: true },
     });
-    if (!user || user.role !== "HR") return null;
+    // Автосоздание клиентской Org — только для legacy HR, у которых уже заполнен hrProfile.
+    // Для нового пользователя (особенно регистрирующегося по инвайту или коду) НЕ создаём
+    // фантомный «Мой отель».
+    if (!user || user.role !== "HR" || !user.hrProfile) return null;
     const org = await upsertClientOrgForUser(
       user.id,
-      user.hrProfile?.hotelName || user.name || "Мой отель",
+      user.hrProfile.hotelName || user.name || "Мой отель",
     );
     membership = await prisma.membership.findUnique({
       where: { userId_orgId: { userId: user.id, orgId: org.id } },

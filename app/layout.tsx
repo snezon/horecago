@@ -82,6 +82,7 @@ export default async function RootLayout({
                       <PillLink href="/agency/shifts">Смены</PillLink>
                       <PillLink href="/agency/workers">Сотрудники</PillLink>
                       <PillLink href="/agency/finance">Финансы</PillLink>
+                      <PillLink href="/agency/settings">Настройки</PillLink>
                     </>
                   )}
 
@@ -149,6 +150,7 @@ export default async function RootLayout({
                     <MobileNavLink href="/agency/shifts">Смены</MobileNavLink>
                     <MobileNavLink href="/agency/workers">Сотрудники</MobileNavLink>
                     <MobileNavLink href="/agency/finance">Финансы</MobileNavLink>
+                    <MobileNavLink href="/agency/settings">Настройки</MobileNavLink>
                   </>
                 )}
                 {user.role === "HR" && hotelCtx && (

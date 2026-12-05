@@ -17,10 +17,11 @@ export async function saveWorkerOnboarding(formData: FormData) {
   const user = await requireUser();
   if (user.role !== "WORKER") redirect("/");
 
+  const fromProfile = formData.get("fromProfile") === "1";
   const consentTicked = Boolean(formData.get("consent"));
   const alreadyConsented = await hasConsent(user.id);
   if (needsConsentCheckbox(alreadyConsented, consentTicked)) {
-    redirect("/onboarding/worker?error=consent");
+    redirect(fromProfile ? "/profile?error=consent" : "/onboarding/worker?error=consent");
   }
 
   const name = String(formData.get("name") ?? "").trim();
@@ -69,6 +70,7 @@ export async function saveWorkerOnboarding(formData: FormData) {
   // Три состояния, а не галочка: «не указано» — честный ответ, пока человек
   // не выбрал, и заказчик видит именно его, а не молчаливое «не гражданин».
   const firstTime = !user.workerProfile;
+  const needsPhoto = !user.workerProfile?.photoUrl;
 
   const citizenshipRaw = String(formData.get("citizenship") ?? "");
   const isRussianCitizen =
@@ -136,7 +138,10 @@ export async function saveWorkerOnboarding(formData: FormData) {
     await recordConsent(user.id);
   }
 
-  // Первый раз ведём в профиль: там и фото, без которого отклик не пройдёт,
-  // и пароль, который снимает зависимость от писем.
-  redirect(firstTime ? "/profile?welcome=1" : "/feed");
+  // Из профиля остаёмся на /profile с подтверждением.
+  // При онбординге (в т.ч. из Mini App) без фото ведём в профиль загрузить фото и задать пароль.
+  if (fromProfile) {
+    redirect("/profile?saved=1");
+  }
+  redirect(firstTime || needsPhoto ? "/profile?welcome=1" : "/feed");
 }

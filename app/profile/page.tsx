@@ -19,7 +19,14 @@ import { WelcomeChecklist } from "@/app/_components/WelcomeChecklist";
 export default async function ProfilePage({
   searchParams,
 }: {
-  searchParams: { password?: string; photo?: string; need?: string; welcome?: string };
+  searchParams: {
+    password?: string;
+    photo?: string;
+    need?: string;
+    welcome?: string;
+    saved?: string;
+    error?: string;
+  };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
@@ -99,11 +106,22 @@ export default async function ProfilePage({
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
       <div>
         <h1 className="text-3xl font-bold mb-1">Мой профиль</h1>
         <p className="text-ink-500 text-sm">Эти данные увидит работодатель в вашем отклике</p>
       </div>
+
+      {searchParams.saved === "1" && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
+          Профиль сохранён.
+        </div>
+      )}
+      {searchParams.error === "consent" && (
+        <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+          Чтобы сохранить профиль, отметьте согласие на обработку персональных данных ниже.
+        </div>
+      )}
 
       {searchParams.welcome === "1" && (
         <WelcomeChecklist
@@ -148,6 +166,7 @@ export default async function ProfilePage({
       <section className="card">
         <h2 className="section-title mb-5">Личные данные</h2>
         <form action={saveWorkerOnboarding} className="space-y-4">
+          <input type="hidden" name="fromProfile" value="1" />
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label className="label">Имя</label>
@@ -239,6 +258,18 @@ export default async function ProfilePage({
               ))}
             </div>
           </div>
+          {!consented && (
+            <label className="flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-sm text-amber-900 cursor-pointer">
+              <input type="checkbox" name="consent" value="1" required className="accent-ink-900 mt-0.5" />
+              <span>
+                Согласен на обработку персональных данных согласно{" "}
+                <a href="/privacy" target="_blank" className="underline font-medium">
+                  Политике конфиденциальности
+                </a>
+                .
+              </span>
+            </label>
+          )}
           <button className="btn-primary !py-2.5">Сохранить</button>
         </form>
       </section>

@@ -44,10 +44,29 @@ export async function GET(req: Request) {
       },
       include: { clientOrg: true },
     });
-    if (!link || !link.active) {
+    if (link && !link.active) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     }
-    const clientOrg = link.clientOrg;
+    let clientOrg = link?.clientOrg ?? null;
+    if (!clientOrg) {
+      // Открытый рынок: разрешаем экспорт УПД, если есть хотя бы одна подтверждённая смена этого отеля
+      const hasConfirmedShift = await prisma.application.findFirst({
+        where: {
+          agencyId: myAgencyId,
+          status: "HIRED",
+          supervisorConfirmedAt: { not: null },
+          shift: { orgId: clientOrgIdParam },
+        },
+        select: { id: true },
+      });
+      if (!hasConfirmedShift) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+      clientOrg = await prisma.org.findUnique({ where: { id: clientOrgIdParam } });
+      if (!clientOrg) {
+        return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      }
+    }
     targetOrgId = clientOrg.id;
     targetAgencyId = myAgencyId;
     buyer = {

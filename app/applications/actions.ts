@@ -16,6 +16,7 @@ export async function acceptInvitation(formData: FormData) {
 
   await hireApplication(appId);
   revalidatePath("/applications");
+  revalidatePath(`/shift/${app.shiftId}`);
 }
 
 export async function declineInvitation(formData: FormData) {
@@ -29,4 +30,5 @@ export async function declineInvitation(formData: FormData) {
 
   await prisma.application.update({ where: { id: appId }, data: { status: "REJECTED" } });
   revalidatePath("/applications");
+  revalidatePath(`/shift/${app.shiftId}`);
 }

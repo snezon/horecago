@@ -9,21 +9,23 @@ export async function savePassword(formData: FormData) {
   const user = await requireUser();
   const current = String(formData.get("current") ?? "");
   const next = String(formData.get("next") ?? "");
+  const basePath = user.role === "AGENCY" ? "/agency/settings" : "/profile";
 
   const result = await setPassword(user.id, next, current || null);
-  if (result !== "OK") redirect(`/profile?password=${result.toLowerCase()}`);
+  if (result !== "OK") redirect(`${basePath}?password=${result.toLowerCase()}`);
 
-  revalidatePath("/profile");
-  redirect("/profile?password=ok");
+  revalidatePath(basePath);
+  redirect(`${basePath}?password=ok`);
 }
 
 export async function dropPassword(formData: FormData) {
   const user = await requireUser();
   const current = String(formData.get("current") ?? "");
+  const basePath = user.role === "AGENCY" ? "/agency/settings" : "/profile";
 
   const result = await removePassword(user.id, current);
-  if (result !== "OK") redirect(`/profile?password=${result.toLowerCase()}`);
+  if (result !== "OK") redirect(`${basePath}?password=${result.toLowerCase()}`);
 
-  revalidatePath("/profile");
-  redirect("/profile?password=removed");
+  revalidatePath(basePath);
+  redirect(`${basePath}?password=removed`);
 }

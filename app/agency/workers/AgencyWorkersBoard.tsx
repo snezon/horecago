@@ -12,8 +12,15 @@ import {
   Star,
   Mail,
   MapPin,
+  Pencil,
+  Trash2,
 } from "lucide-react";
-import { addAgencyWorker, adoptSelfRegisteredWorker } from "../shifts/actions";
+import {
+  addAgencyWorker,
+  adoptSelfRegisteredWorker,
+  removeAgencyWorker,
+  updateAgencyWorker,
+} from "../shifts/actions";
 import { sendWorkerInvites } from "../actions";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
@@ -38,7 +45,15 @@ export interface AgencyWorkerRow {
   email: string;
   city: string | null;
   homeAddress: string | null;
+  homeLat: number | null;
+  homeLng: number | null;
   metro: string | null;
+  birthDate: string | null;
+  inn: string | null;
+  passportSeries: string | null;
+  passportNumber: string | null;
+  medBookNumber: string | null;
+  primaryPositionId: number | null;
   positions: string[];
   hasMedBook: boolean;
   hasInn: boolean;
@@ -130,6 +145,7 @@ export function AgencyWorkersBoard({
   const [sortBy, setSortBy] = useState<SortKey>("rating");
   const [addOpen, setAddOpen] = useState(false);
   const [addMode, setAddMode] = useState<"quick" | "invite">("quick");
+  const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [selectedWorker, setSelectedWorker] = useState<AgencyWorkerRow | null>(null);
 
   // Контролируемые поля модалки добавления сотрудника (для автоподтягивания из Jump/ФНС/БД)
@@ -151,6 +167,7 @@ export function AgencyWorkersBoard({
   const [formJumpId, setFormJumpId] = useState("");
 
   const resetAddForm = () => {
+    setEditingWorkerId(null);
     setFormName("");
     setFormPhone("");
     setFormInn("");
@@ -167,6 +184,28 @@ export function AgencyWorkersBoard({
     setFormHasMedBook(true);
     setFormNpdStatus("");
     setFormJumpId("");
+  };
+
+  const openEditWorker = (w: AgencyWorkerRow) => {
+    setEditingWorkerId(w.id);
+    setAddMode("quick");
+    setFormName(w.name);
+    setFormPhone(w.phone ?? "");
+    setFormInn(w.inn ?? "");
+    setFormBirthDate(w.birthDate ?? "");
+    setFormCity(w.city ?? "Москва");
+    setFormHomeAddress(w.homeAddress ?? "");
+    setFormHomeLat(w.homeLat ?? null);
+    setFormHomeLng(w.homeLng ?? null);
+    setFormMetro(w.metro ?? "");
+    setFormPositionId(w.primaryPositionId ? String(w.primaryPositionId) : "");
+    setFormPassportSeries(w.passportSeries ?? "");
+    setFormPassportNumber(w.passportNumber ?? "");
+    setFormMedBookNumber(w.medBookNumber ?? "");
+    setFormHasMedBook(w.hasMedBook);
+    setFormNpdStatus(w.npdStatus ?? "");
+    setFormJumpId("");
+    setAddOpen(true);
   };
 
   const applyLookup = (res: WorkerLookupResult) => {
@@ -567,7 +606,7 @@ export function AgencyWorkersBoard({
         <>
           {/* Desktop таблица сотрудников с адресом, Jump/НПД и рейтингом */}
           <div className="hidden md:block rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-            <div className="grid grid-cols-[1.9fr_1fr_1.15fr_0.95fr_1.05fr_0.6fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+            <div className="grid grid-cols-[1.8fr_0.95fr_1.1fr_0.9fr_1fr_0.8fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
               <span>Сотрудник и адрес</span>
               <span>Должности</span>
               <span>Документы · Jump</span>
@@ -581,7 +620,7 @@ export function AgencyWorkersBoard({
                 return (
                   <div
                     key={w.id}
-                    className="grid grid-cols-[1.9fr_1fr_1.15fr_0.95fr_1.05fr_0.6fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
+                    className="grid grid-cols-[1.8fr_0.95fr_1.1fr_0.9fr_1fr_0.8fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-semibold flex items-center justify-center shrink-0">
@@ -708,8 +747,30 @@ export function AgencyWorkersBoard({
                       )}
                     </div>
 
-                    <div className="text-right tabular-nums text-sm font-medium text-[#111111]">
-                      {w.shiftsCount}
+                    <div className="flex items-center justify-end gap-1.5">
+                      <span className="tabular-nums text-sm font-medium text-[#111111] mr-1">
+                        {w.shiftsCount}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEditWorker(w)}
+                        className="p-1.5 rounded-full text-black/45 hover:text-[#111111] hover:bg-black/[0.06] transition-colors"
+                        title="Редактировать карточку и документы"
+                        aria-label={`Редактировать ${w.name}`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <form action={removeAgencyWorker}>
+                        <input type="hidden" name="workerId" value={w.id} />
+                        <button
+                          type="submit"
+                          className="p-1.5 rounded-full text-black/35 hover:text-[#BE123C] hover:bg-[#FFF1F2] transition-colors"
+                          title="Удалить из базы агентства"
+                          aria-label={`Удалить ${w.name} из базы`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
                     </div>
                   </div>
                 );
@@ -801,8 +862,28 @@ export function AgencyWorkersBoard({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs font-medium text-[#111111] tabular-nums">
-                      {w.shiftsCount} смен
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-[#111111] tabular-nums">
+                        {w.shiftsCount} смен
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEditWorker(w)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F5] px-2.5 py-1 text-[11px] font-medium text-[#111111]"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Изм.
+                      </button>
+                      <form action={removeAgencyWorker}>
+                        <input type="hidden" name="workerId" value={w.id} />
+                        <button
+                          type="submit"
+                          className="p-1.5 rounded-full text-black/40 hover:text-[#BE123C]"
+                          title="Удалить из базы"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
                     </div>
                   </div>
                 </div>
@@ -901,9 +982,13 @@ export function AgencyWorkersBoard({
             >
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <h2 className="text-xl font-medium text-[#111111]">Добавить сотрудника</h2>
+                  <h2 className="text-xl font-medium text-[#111111]">
+                    {editingWorkerId ? "Редактировать сотрудника" : "Добавить сотрудника"}
+                  </h2>
                   <p className="text-xs font-light text-black/55 mt-1">
-                    Подтяните данные из Jump.Finance / ФНС по ИНН или телефону и укажите адрес проживания.
+                    {editingWorkerId
+                      ? "Обновите контакты, адрес проживания, паспорт, ИНН или медкнижку (можно отсканировать камерой)."
+                      : "Подтяните данные из Jump.Finance / ФНС по ИНН или телефону и укажите адрес проживания."}
                   </p>
                 </div>
                 <button
@@ -916,33 +1001,41 @@ export function AgencyWorkersBoard({
                 </button>
               </div>
 
-              <div className="flex items-center gap-5 border-b border-black/[0.08]">
-                <button
-                  type="button"
-                  onClick={() => setAddMode("quick")}
-                  className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors ${
-                    addMode === "quick"
-                      ? "border-[#111111] text-[#111111] font-medium"
-                      : "border-transparent text-black/45 hover:text-[#111111]"
-                  }`}
-                >
-                  В базу + Jump/ФНС
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAddMode("invite")}
-                  className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors ${
-                    addMode === "invite"
-                      ? "border-[#111111] text-[#111111] font-medium"
-                      : "border-transparent text-black/45 hover:text-[#111111]"
-                  }`}
-                >
-                  Пригласить по email
-                </button>
-              </div>
+              {!editingWorkerId && (
+                <div className="flex items-center gap-5 border-b border-black/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => setAddMode("quick")}
+                    className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors ${
+                      addMode === "quick"
+                        ? "border-[#111111] text-[#111111] font-medium"
+                        : "border-transparent text-black/45 hover:text-[#111111]"
+                    }`}
+                  >
+                    В базу + Jump/ФНС
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAddMode("invite")}
+                    className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors ${
+                      addMode === "invite"
+                        ? "border-[#111111] text-[#111111] font-medium"
+                        : "border-transparent text-black/45 hover:text-[#111111]"
+                    }`}
+                  >
+                    Пригласить по email
+                  </button>
+                </div>
+              )}
 
-              {addMode === "quick" ? (
-                <form action={addAgencyWorker} className="space-y-4">
+              {addMode === "quick" || editingWorkerId ? (
+                <form
+                  action={editingWorkerId ? updateAgencyWorker : addAgencyWorker}
+                  className="space-y-4"
+                >
+                  {editingWorkerId && (
+                    <input type="hidden" name="workerId" value={editingWorkerId} />
+                  )}
                   <input type="hidden" name="npdStatus" value={formNpdStatus} />
                   <input type="hidden" name="jumpContractorId" value={formJumpId} />
                   <input type="hidden" name="metro" value={formMetro} />
@@ -1101,7 +1194,7 @@ export function AgencyWorkersBoard({
                     className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
                   >
                     <UserPlus className="w-4 h-4" />
-                    Сохранить сотрудника
+                    {editingWorkerId ? "Сохранить изменения" : "Сохранить сотрудника"}
                   </button>
                 </form>
               ) : (
