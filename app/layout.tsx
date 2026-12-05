@@ -53,12 +53,12 @@ export default async function RootLayout({
         <MiniAppBridge isAuthenticated={Boolean(user)} />
           <div className="min-h-screen flex flex-col">
             {/* Чистая плавающая шапка-пилюля */}
-          <header className="sticky top-2.5 sm:top-4 z-30 px-3 sm:px-6 lg:px-10 pointer-events-none">
-            <div className="pointer-events-auto max-w-[1160px] mx-auto py-1.5 sm:py-2 px-2.5 sm:px-4 rounded-full bg-white/95 backdrop-blur-md border border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.05)] flex items-center justify-between gap-2 sm:gap-5">
-              <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1 overflow-hidden">
+          <header className="sticky top-2.5 sm:top-4 z-30 px-2.5 sm:px-6 lg:px-10 pointer-events-none">
+            <div className="pointer-events-auto max-w-[1160px] w-full mx-auto py-1.5 sm:py-2 px-3 sm:px-4 rounded-full bg-white/95 backdrop-blur-md border border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.05)] flex items-center justify-between gap-1.5 sm:gap-5 overflow-hidden">
+              <div className="flex items-center gap-1.5 sm:gap-4 min-w-0 flex-1 overflow-hidden">
                 <Link
                   href="/"
-                  className="miniapp-hide-brand pl-1.5 sm:pl-2 text-[14px] sm:text-[15px] font-semibold tracking-tight text-[#111111] shrink-0 hover:opacity-75 transition-opacity"
+                  className="miniapp-hide-brand pl-0.5 sm:pl-2 text-[13px] sm:text-[15px] font-semibold tracking-tight text-[#111111] shrink-0 hover:opacity-75 transition-opacity"
                 >
                   Horeca<span className="text-[#4F46E5]">.tech</span>
                 </Link>

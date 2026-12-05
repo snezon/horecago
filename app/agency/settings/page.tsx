@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Building2, CheckCircle2, Trash2, Users } from "lucide-react";
+import { Building2, CheckCircle2, Crown, Trash2, Users } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
@@ -7,14 +7,18 @@ import { ensureOrgJoinCode } from "@/lib/domain/workspace";
 import { PasswordSection } from "@/app/_components/PasswordSection";
 import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
 import { AgencyAccessPanel } from "./AgencyAccessPanel";
-import { removeAgencyTeamMember, updateAgencyRequisites } from "./actions";
+import {
+  removeAgencyTeamMember,
+  transferAgencyOwnership,
+  updateAgencyRequisites,
+} from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function AgencySettingsPage({
   searchParams,
 }: {
-  searchParams: { saved?: string; password?: string; error?: string };
+  searchParams: { saved?: string; transferred?: string; password?: string; error?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
@@ -47,6 +51,7 @@ export default async function AgencySettingsPage({
 
   if (!org) redirect("/onboarding/agency");
   const isOwner = myMembership?.role === "OWNER";
+  const canManage = isOwner || myMembership?.role === "ADMIN";
   const invites = rawInvites.filter((i) => i.usedCount < i.maxUses);
 
   const appUrl = process.env.APP_URL || "https://horecago.tech";
@@ -71,9 +76,15 @@ export default async function AgencySettingsPage({
           <span>Реквизиты агентства сохранены и будут подставляться в УПД.</span>
         </div>
       )}
+      {searchParams.transferred === "1" && (
+        <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Права владельца переданы. Вы переведены в роль Администратора с полным доступом к команде.</span>
+        </div>
+      )}
       {searchParams.error === "owner_only" && (
         <div className="rounded-[18px] bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
-          Редактировать реквизиты и управлять командой может только руководитель (владелец) агентства.
+          Это действие доступно только владельцу или администратору агентства.
         </div>
       )}
 
@@ -156,7 +167,7 @@ export default async function AgencySettingsPage({
             </div>
           </div>
 
-          {isOwner ? (
+          {canManage ? (
             <div className="pt-1">
               <button
                 type="submit"
@@ -167,7 +178,7 @@ export default async function AgencySettingsPage({
             </div>
           ) : (
             <p className="text-xs text-black/45">
-              Изменять реквизиты и управлять доступом команды может только руководитель агентства.
+              Изменять реквизиты и управлять доступом команды может владелец или администратор агентства.
             </p>
           )}
         </form>
@@ -180,7 +191,7 @@ export default async function AgencySettingsPage({
           <h2 className="text-lg font-medium text-[#111111]">Команда агентства и приглашения</h2>
         </div>
 
-        {isOwner && (
+        {canManage && (
           <AgencyAccessPanel
             joinCode={joinCode}
             appUrl={appUrl}
@@ -198,7 +209,12 @@ export default async function AgencySettingsPage({
             invites={invites.map((i) => ({
               id: i.id,
               token: i.token,
-              roleLabel: i.role === "OWNER" ? "Руководитель агентства" : "Менеджер / рекрутер",
+              roleLabel:
+                i.role === "OWNER"
+                  ? "Владелец"
+                  : i.role === "ADMIN"
+                    ? "Администратор"
+                    : "Менеджер / рекрутер",
               department: i.department,
               usedCount: i.usedCount,
               maxUses: i.maxUses,
@@ -234,12 +250,32 @@ export default async function AgencySettingsPage({
                       {m.department ? ` · ${m.department}` : ""}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
-                      {m.role === "OWNER" ? "Руководитель" : "Менеджер"}
+                      {m.role === "OWNER"
+                        ? "Владелец"
+                        : m.role === "ADMIN"
+                          ? "Администратор"
+                          : "Менеджер"}
                     </span>
                     {isOwner && m.userId !== user.id && m.role !== "OWNER" && (
-                      <form action={removeAgencyTeamMember}>
+                      <form action={transferAgencyOwnership}>
+                        <input type="hidden" name="targetUserId" value={m.userId} />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1 rounded-full border border-black/15 px-3 py-1 text-[11px] font-medium text-[#111111] hover:bg-[#F4F4F5]"
+                          title="Передать права владельца (вы станете Администратором)"
+                        >
+                          <Crown className="w-3 h-3 text-[#4F46E5]" />
+                          Передать владение
+                        </button>
+                      </form>
+                    )}
+                    {canManage &&
+                      m.userId !== user.id &&
+                      m.role !== "OWNER" &&
+                      (m.role !== "ADMIN" || isOwner) && (
+                        <form action={removeAgencyTeamMember}>
                         <input type="hidden" name="userId" value={m.userId} />
                         <button
                           type="submit"

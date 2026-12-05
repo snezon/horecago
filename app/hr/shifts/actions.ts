@@ -81,8 +81,19 @@ export async function createShift(formData: FormData) {
   const address = String(formData.get("address") ?? "").trim();
   const positionId = Number(formData.get("positionId"));
   const headcount = Math.max(1, Number(formData.get("headcount") ?? 1));
-  const departmentId = String(formData.get("departmentId") ?? "").trim() || null;
-  const gradeId = String(formData.get("gradeId") ?? "").trim() || null;
+  let departmentId = String(formData.get("departmentId") ?? "").trim() || null;
+  const departmentName = String(formData.get("departmentName") ?? "").trim().slice(0, 100);
+  if (!departmentId && departmentName) {
+    const dept = await prisma.department.upsert({
+      where: { orgId_name: { orgId: ctx.org.id, name: departmentName } },
+      update: {},
+      create: { orgId: ctx.org.id, name: departmentName },
+    });
+    departmentId = dept.id;
+  }
+
+  let gradeId = String(formData.get("gradeId") ?? "").trim() || null;
+  const gradeName = String(formData.get("gradeName") ?? "").trim().slice(0, 80);
   const visibility =
     String(formData.get("visibility") ?? "PUBLIC") === "AGENCIES_ONLY"
       ? "AGENCIES_ONLY"
@@ -94,6 +105,25 @@ export async function createShift(formData: FormData) {
   const isUrgent = isUrgentShift(shiftStart, publishedAt);
 
   let hourlyRate = Number(formData.get("hourlyRate") ?? 0) || null;
+  if (!gradeId && gradeName && positionId > 0) {
+    const existingGrade = await prisma.positionGrade.findUnique({
+      where: { orgId_positionId_name: { orgId: ctx.org.id, positionId, name: gradeName } },
+    });
+    if (existingGrade) {
+      gradeId = existingGrade.id;
+    } else {
+      const createdGrade = await prisma.positionGrade.create({
+        data: {
+          orgId: ctx.org.id,
+          positionId,
+          name: gradeName,
+          baseHourlyRate: Math.max(100, hourlyRate ?? 500),
+          urgentMultiplier: 1.5,
+        },
+      });
+      gradeId = createdGrade.id;
+    }
+  }
   if (!hourlyRate && gradeId) {
     const grade = await prisma.positionGrade.findUnique({ where: { id: gradeId } });
     if (grade) {

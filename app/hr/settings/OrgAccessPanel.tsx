@@ -7,11 +7,13 @@ import {
   Check,
   RefreshCw,
   Link2,
+  Mail,
   UserCheck,
   X,
   Trash2,
 } from "lucide-react";
 import {
+  addTeamMember,
   regenerateJoinCodeAction,
   createOrgInviteAction,
   revokeOrgInviteAction,
@@ -44,7 +46,10 @@ interface Props {
   joinRequests: JoinRequestItem[];
   invites: OrgInviteItem[];
   rolePresets: { key: string; label: string }[];
+  departments: string[];
 }
+
+type InviteTab = "email" | "link" | "code";
 
 export function OrgAccessPanel({
   joinCode,
@@ -52,7 +57,9 @@ export function OrgAccessPanel({
   joinRequests,
   invites,
   rolePresets,
+  departments,
 }: Props) {
+  const [tab, setTab] = useState<InviteTab>("email");
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
 
@@ -67,98 +74,217 @@ export function OrgAccessPanel({
 
   return (
     <div className="space-y-4">
-      {/* Код организации + быстрая генерация инвайт-ссылки */}
-      <div className="grid md:grid-cols-2 gap-4">
-        <div className="rounded-[20px] bg-[#F4F4F5] p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-sm font-medium text-[#111111]">
-              <KeyRound className="w-4 h-4 text-[#5250F7]" />
-              Код организации
-            </div>
-            <form action={regenerateJoinCodeAction}>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-black/50 hover:text-[#111111] transition-colors"
-                title="Сгенерировать новый код (старый перестанет работать)"
-              >
-                <RefreshCw className="w-3 h-3" />
-                Обновить
-              </button>
-            </form>
-          </div>
+      <datalist id="hotel-departments-datalist">
+        {departments.map((d) => (
+          <option key={d} value={d} />
+        ))}
+      </datalist>
 
-          <p className="text-xs font-light text-black/55 leading-relaxed">
-            Сотрудник вводит этот код при входе или в переключателе организаций в шапке — заявка придёт сюда на подтверждение.
-          </p>
-
-          <div className="flex items-center gap-2">
-            <div className="flex-1 rounded-xl bg-white border border-black/[0.08] px-3.5 py-2.5 text-base font-mono font-semibold tracking-wider text-[#111111]">
-              {joinCode}
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                copyText(joinCode, () => {
-                  setCopiedCode(true);
-                  setTimeout(() => setCopiedCode(false), 1800);
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors shrink-0"
-            >
-              {copiedCode ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-[#A3D133]" />
-                  Скопирован
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  Копировать
-                </>
-              )}
-            </button>
+      {/* Единый блок приглашения сотрудника с ОДНИМ главным действием */}
+      <div className="rounded-[20px] bg-[#F4F4F5] p-4 sm:p-5 space-y-4">
+        <div className="flex items-center justify-between gap-3 flex-wrap border-b border-black/[0.08]">
+          <div className="flex items-center gap-5 overflow-x-auto">
+            {(
+              [
+                { id: "email", label: "Пригласить по email", icon: Mail },
+                { id: "link", label: "Ссылка (Telegram / MAX)", icon: Link2 },
+                { id: "code", label: "Код организации", icon: KeyRound },
+              ] as const
+            ).map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`inline-flex items-center gap-1.5 pb-2.5 text-xs sm:text-sm whitespace-nowrap -mb-px border-b-2 transition-colors ${
+                    active
+                      ? "border-[#111111] text-[#111111] font-medium"
+                      : "border-transparent text-black/45 hover:text-[#111111]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <form
-          action={createOrgInviteAction}
-          className="rounded-[20px] bg-[#F4F4F5] p-4 sm:p-5 space-y-3"
-        >
-          <div className="inline-flex items-center gap-1.5 text-sm font-medium text-[#111111]">
-            <Link2 className="w-4 h-4 text-[#5250F7]" />
-            Инвайт-ссылка (для Telegram / MAX / почты)
+        {tab === "email" && (
+          <form action={addTeamMember} className="space-y-3.5">
+            <p className="text-xs font-light text-black/55">
+              Сотрудник сразу попадёт в команду с выбранными правами и получит письмо со ссылкой для входа в кабинет.
+            </p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-black/70 mb-1">
+                  Email сотрудника *
+                </label>
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  placeholder="name@hotel.ru"
+                  className="input !py-2 !text-sm !bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/70 mb-1">
+                  Имя и фамилия
+                </label>
+                <input
+                  name="name"
+                  placeholder="Снежана Иванова"
+                  className="input !py-2 !text-sm !bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/70 mb-1">
+                  Роль и права доступа
+                </label>
+                <select
+                  name="preset"
+                  defaultValue="HR"
+                  className="input !py-2 !text-sm !bg-white"
+                >
+                  {rolePresets.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/70 mb-1">
+                  Служба / подразделение (опц.)
+                </label>
+                <input
+                  name="department"
+                  list="hotel-departments-datalist"
+                  placeholder="Например: Хаускипинг, Кухня, Банкеты"
+                  className="input !py-2 !text-sm !bg-white"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+              <span className="text-[11px] font-light text-black/45">
+                Права можно точечно изменить галочками в списке команды ниже.
+              </span>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs sm:text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Отправить приглашение
+              </button>
+            </div>
+          </form>
+        )}
+
+        {tab === "link" && (
+          <form action={createOrgInviteAction} className="space-y-3.5">
+            <p className="text-xs font-light text-black/55">
+              Создайте ссылку для отправки в Telegram или MAX — она мгновенно добавит коллегу с выбранной ролью (действует 72 часа).
+            </p>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-black/70 mb-1">
+                  Роль и права доступа
+                </label>
+                <select
+                  name="preset"
+                  defaultValue="SUPERVISOR"
+                  className="input !py-2 !text-sm !bg-white"
+                >
+                  {rolePresets.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/70 mb-1">
+                  Служба / подразделение (опц.)
+                </label>
+                <input
+                  name="department"
+                  list="hotel-departments-datalist"
+                  placeholder="Хаускипинг, Кухня..."
+                  className="input !py-2 !text-sm !bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/70 mb-1">
+                  Количество активаций
+                </label>
+                <select name="maxUses" defaultValue="1" className="input !py-2 !text-sm !bg-white">
+                  <option value="1">На 1 человека</option>
+                  <option value="5">До 5 человек</option>
+                  <option value="20">До 20 человек</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs sm:text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                Создать инвайт-ссылку
+              </button>
+            </div>
+          </form>
+        )}
+
+        {tab === "code" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-light text-black/55">
+                Сотрудник вводит этот код при регистрации или в переключателе организаций — заявка придёт сюда на подтверждение.
+              </p>
+              <form action={regenerateJoinCodeAction} className="shrink-0">
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-black/50 hover:text-[#111111] transition-colors"
+                  title="Сгенерировать новый код (старый перестанет работать)"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Обновить код
+                </button>
+              </form>
+            </div>
+            <div className="flex items-center gap-2 max-w-md">
+              <div className="flex-1 rounded-xl bg-white border border-black/[0.08] px-3.5 py-2.5 text-base font-mono font-semibold tracking-wider text-[#111111]">
+                {joinCode}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  copyText(joinCode, () => {
+                    setCopiedCode(true);
+                    setTimeout(() => setCopiedCode(false), 1800);
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors shrink-0"
+              >
+                {copiedCode ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#A3D133]" />
+                    Скопирован
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    Копировать
+                  </>
+                )}
+              </button>
+            </div>
           </div>
-          <p className="text-xs font-light text-black/55 leading-relaxed">
-            Мгновенно добавляет сотрудника с выбранной ролью и правами — действует 72 часа.
-          </p>
-          <div className="grid sm:grid-cols-2 gap-2">
-            <select name="preset" defaultValue="SUPERVISOR" className="input !py-2 !text-xs !bg-white">
-              {rolePresets.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <input
-              name="department"
-              placeholder="Подразделение (опц.)"
-              className="input !py-2 !text-xs !bg-white"
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <select name="maxUses" defaultValue="1" className="input !py-1.5 !text-xs !bg-white !w-auto">
-              <option value="1">На 1 человека</option>
-              <option value="5">До 5 человек</option>
-              <option value="20">До 20 человек</option>
-            </select>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
-            >
-              Создать ссылку
-            </button>
-          </div>
-        </form>
+        )}
       </div>
 
       {/* Активные инвайт-ссылки */}
@@ -203,7 +329,7 @@ export function OrgAccessPanel({
                         </>
                       ) : (
                         <>
-                          <Copy className="w-3 h-3" /> Ссылка
+                          <Copy className="w-3 h-3" /> Копировать
                         </>
                       )}
                     </button>

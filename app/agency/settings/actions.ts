@@ -9,9 +9,10 @@ import { createOrgInvite, rotateOrgJoinCode } from "@/lib/domain/workspace";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { cityKeyOf } from "@/lib/domain/city";
 import { createNotification } from "@/lib/domain/notifications";
+import { notify } from "@/lib/domain/notify";
 import { normalizeDigits } from "@/lib/domain/verification";
 
-async function requireAgencyOwner() {
+async function requireAgencyAdmin() {
   const user = await requireUser();
   if (user.role !== "AGENCY") redirect("/");
   const [agencyId] = await agencyIdsOf(user.id);
@@ -23,14 +24,14 @@ async function requireAgencyOwner() {
     }),
   ]);
   if (!org) redirect("/onboarding/agency");
-  if (!membership || membership.role !== "OWNER") {
+  if (!membership || (membership.role !== "OWNER" && membership.role !== "ADMIN")) {
     redirect("/agency/settings?error=owner_only");
   }
   return { user, agencyId, org, membership };
 }
 
 export async function updateAgencyRequisites(formData: FormData) {
-  const { agencyId, org } = await requireAgencyOwner();
+  const { agencyId, org } = await requireAgencyAdmin();
 
   const name = String(formData.get("name") ?? "").trim() || org.name;
   const legalName = String(formData.get("legalName") ?? "").trim() || null;
@@ -75,15 +76,15 @@ export async function updateAgencyRequisites(formData: FormData) {
 }
 
 export async function regenerateAgencyJoinCode() {
-  const { agencyId } = await requireAgencyOwner();
+  const { agencyId } = await requireAgencyAdmin();
   await rotateOrgJoinCode(agencyId);
   revalidatePath("/agency/settings");
 }
 
 export async function createAgencyOrgInvite(formData: FormData) {
-  const { user, agencyId } = await requireAgencyOwner();
+  const { user, agencyId } = await requireAgencyAdmin();
   const roleRaw = String(formData.get("role") ?? "MANAGER");
-  const role = roleRaw === "OWNER" ? "OWNER" : "MANAGER";
+  const role = roleRaw === "ADMIN" ? "ADMIN" : "MANAGER";
   const department = String(formData.get("department") ?? "").trim() || null;
   const maxUses = Math.max(1, Math.min(20, Number(formData.get("maxUses") ?? 1)));
 
@@ -101,7 +102,7 @@ export async function createAgencyOrgInvite(formData: FormData) {
 }
 
 export async function revokeAgencyOrgInvite(formData: FormData) {
-  const { agencyId } = await requireAgencyOwner();
+  const { agencyId } = await requireAgencyAdmin();
   const id = String(formData.get("id") ?? "").trim();
   if (!id) return;
   await prisma.orgInvite.deleteMany({ where: { id, orgId: agencyId } });
@@ -109,10 +110,10 @@ export async function revokeAgencyOrgInvite(formData: FormData) {
 }
 
 export async function approveAgencyJoinRequest(formData: FormData) {
-  const { user, agencyId, org } = await requireAgencyOwner();
+  const { user, agencyId, org } = await requireAgencyAdmin();
   const requestId = String(formData.get("requestId") ?? "").trim();
   const roleRaw = String(formData.get("role") ?? "MANAGER");
-  const role = roleRaw === "OWNER" ? "OWNER" : "MANAGER";
+  const role = roleRaw === "ADMIN" ? "ADMIN" : "MANAGER";
   if (!requestId) return;
 
   const req = await prisma.orgJoinRequest.findFirst({
@@ -173,7 +174,7 @@ export async function approveAgencyJoinRequest(formData: FormData) {
 }
 
 export async function rejectAgencyJoinRequest(formData: FormData) {
-  const { user, agencyId } = await requireAgencyOwner();
+  const { user, agencyId } = await requireAgencyAdmin();
   const requestId = String(formData.get("requestId") ?? "").trim();
   if (!requestId) return;
 
@@ -190,7 +191,7 @@ export async function rejectAgencyJoinRequest(formData: FormData) {
 }
 
 export async function removeAgencyTeamMember(formData: FormData) {
-  const { user, agencyId } = await requireAgencyOwner();
+  const { user, agencyId, membership } = await requireAgencyAdmin();
   const targetUserId = String(formData.get("userId") ?? "").trim();
   if (!targetUserId || targetUserId === user.id) return;
 
@@ -198,10 +199,48 @@ export async function removeAgencyTeamMember(formData: FormData) {
     where: { userId_orgId: { userId: targetUserId, orgId: agencyId } },
   });
   if (!targetMembership || targetMembership.role === "OWNER") return;
+  if (targetMembership.role === "ADMIN" && membership.role !== "OWNER") return;
 
   await prisma.membership.deleteMany({
     where: { userId: targetUserId, orgId: agencyId },
   });
 
   revalidatePath("/agency/settings");
+}
+
+export async function transferAgencyOwnership(formData: FormData) {
+  const { user, agencyId, org, membership } = await requireAgencyAdmin();
+  if (membership.role !== "OWNER") {
+    redirect("/agency/settings?error=owner_only");
+  }
+  const targetUserId = String(formData.get("targetUserId") ?? "").trim();
+  if (!targetUserId || targetUserId === user.id) return;
+
+  const targetMembership = await prisma.membership.findUnique({
+    where: { userId_orgId: { userId: targetUserId, orgId: agencyId } },
+  });
+  if (!targetMembership) return;
+
+  await prisma.$transaction([
+    prisma.membership.update({
+      where: { userId_orgId: { userId: targetUserId, orgId: agencyId } },
+      data: { role: "OWNER" },
+    }),
+    prisma.membership.update({
+      where: { userId_orgId: { userId: user.id, orgId: agencyId } },
+      data: { role: "ADMIN" },
+    }),
+  ]);
+
+  const prevName = user.name?.trim() || user.email;
+  await notify(targetUserId, {
+    kind: "JOIN_APPROVED",
+    title: `Вы стали владельцем агентства «${org.name}»`,
+    body: `${prevName} передал вам права владельца «${org.name}» и перешёл в роль Администратора.`,
+    url: "/agency/settings",
+    buttonText: "Открыть настройки",
+  }).catch(() => {});
+
+  revalidatePath("/agency/settings");
+  redirect("/agency/settings?transferred=1");
 }

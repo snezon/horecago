@@ -129,7 +129,7 @@ export function AgencyAccessPanel({
           <div className="grid sm:grid-cols-2 gap-2">
             <select name="role" defaultValue="MANAGER" className="input !py-2 !text-xs !bg-white">
               <option value="MANAGER">Менеджер / рекрутер</option>
-              <option value="OWNER">Руководитель агентства</option>
+              <option value="ADMIN">Администратор (управление командой)</option>
             </select>
             <input
               name="department"
@@ -240,7 +240,7 @@ export function AgencyAccessPanel({
                     <input type="hidden" name="requestId" value={req.id} />
                     <select name="role" defaultValue="MANAGER" className="input !py-1.5 !text-xs !w-auto">
                       <option value="MANAGER">Менеджер</option>
-                      <option value="OWNER">Руководитель</option>
+                      <option value="ADMIN">Администратор</option>
                     </select>
                     <button
                       type="submit"

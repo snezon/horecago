@@ -44,13 +44,15 @@ export default async function NewShiftPage({
   const defaults = source ? repeatDefaults(source) : null;
 
   const canDispatch = ctx.can("AGENCIES");
-  const defaultDepartmentId =
-    source?.departmentId ??
-    departments.find((d) => d.name === ctx.membership.department)?.id ??
+  const defaultDepartmentName =
+    departments.find((d) => d.id === source?.departmentId)?.name ??
+    ctx.membership.department ??
     "";
+  const defaultGradeName =
+    grades.find((g) => g.id === source?.gradeId)?.name ?? "";
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10">
       <Link href="/hr" className="inline-flex items-center gap-1.5 text-sm text-black/50 hover:text-[#111111] mb-6">
         <ArrowLeft className="w-4 h-4" /> К сменам отеля
       </Link>
@@ -79,32 +81,46 @@ export default async function NewShiftPage({
           }}
         />
 
-        {/* VMS поля: ЦФО (для УПД) + Грейд + Видимость */}
+        {/* VMS поля: ЦФО (выбор или свободный ввод) + Грейд (выбор или свободный ввод) */}
+        <datalist id="shift-departments-list">
+          {departments.map((d) => (
+            <option key={d.id} value={d.name} />
+          ))}
+        </datalist>
+        <datalist id="shift-grades-list">
+          {grades.map((g) => (
+            <option key={g.id} value={g.name}>
+              {g.position.name} · {g.baseHourlyRate} ₽/ч
+            </option>
+          ))}
+        </datalist>
+
         <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-ink-100">
           <div>
             <label className="label">Подразделение / ЦФО (для 1С и УПД)</label>
-            <select name="departmentId" className="input" defaultValue={defaultDepartmentId}>
-              <option value="">Не выбрано</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-            {departments.length === 0 && (
-              <p className="text-xs text-ink-400 mt-1">
-                ЦФО настраиваются в разделе <Link href="/hr/settings" className="underline">Настройки</Link>.
-              </p>
-            )}
+            <input
+              name="departmentName"
+              list="shift-departments-list"
+              defaultValue={defaultDepartmentName}
+              placeholder="Выберите или введите (напр. Хаускипинг)"
+              className="input"
+            />
+            <p className="text-[11px] text-ink-400 mt-1">
+              Можно выбрать из списка или вписать новое — оно сохранится автоматически.
+            </p>
           </div>
           <div>
-            <label className="label">Грейд и целевая тарифная сетка</label>
-            <select name="gradeId" className="input" defaultValue={source?.gradeId ?? ""}>
-              <option value="">Без грейда (свободная ставка)</option>
-              {grades.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.position.name} · {g.name} ({g.baseHourlyRate} ₽/ч)
-                </option>
-              ))}
-            </select>
+            <label className="label">Грейд / уровень (необязательно)</label>
+            <input
+              name="gradeName"
+              list="shift-grades-list"
+              defaultValue={defaultGradeName}
+              placeholder="Выберите или введите (напр. Старший / Грейд 2)"
+              className="input"
+            />
+            <p className="text-[11px] text-ink-400 mt-1">
+              Если ввести новый грейд и ставку ₽/ч, он добавится в справочник отеля.
+            </p>
           </div>
         </div>
 

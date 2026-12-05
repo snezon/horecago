@@ -35,7 +35,12 @@ export async function canViewWorkerDocuments(
     select: { orgId: true, role: true, permissions: true },
   });
   const securityOrgIds = memberships
-    .filter((m) => m.role === "OWNER" || parsePermissions(m.permissions).includes("SECURITY"))
+    .filter(
+      (m) =>
+        m.role === "OWNER" ||
+        m.role === "ADMIN" ||
+        parsePermissions(m.permissions).includes("SECURITY"),
+    )
     .map((m) => m.orgId);
 
   if (securityOrgIds.length === 0) return false;

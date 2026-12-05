@@ -15,6 +15,11 @@ import { createOrgInvite, rotateOrgJoinCode } from "@/lib/domain/workspace";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { cityKeyOf } from "@/lib/domain/city";
 import { createNotification } from "@/lib/domain/notifications";
+import { createMagicLink } from "@/lib/auth-token";
+import { sendEmail } from "@/lib/email";
+import { renderBrandedEmail } from "@/lib/email-template";
+import { appUrl } from "@/lib/app-url";
+import { notify } from "@/lib/domain/notify";
 
 async function requireTeamAccess() {
   const user = await requireUser();
@@ -37,23 +42,26 @@ function readPermissionsFromForm(formData: FormData): Permission[] {
 }
 
 export async function addTeamMember(formData: FormData) {
-  const { ctx } = await requireTeamAccess();
+  const { user, ctx } = await requireTeamAccess();
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const name = String(formData.get("name") ?? "").trim() || null;
   const department = String(formData.get("department") ?? "").trim() || null;
   const presetKey = String(formData.get("preset") ?? "SUPERVISOR");
   if (!email || !email.includes("@")) return;
 
-  const preset = ROLE_PRESETS[presetKey];
-  const requestedRole = preset?.role ?? "MANAGER";
-  // Эскалация привилегий: только OWNER может выдавать роль OWNER
+  const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
+  const requestedRole = preset.role;
+  const canGrantAdmin = ctx.membership.role === "OWNER" || ctx.membership.role === "ADMIN";
   const role =
-    requestedRole === "OWNER" && ctx.membership.role !== "OWNER"
-      ? "MANAGER"
-      : requestedRole;
+    requestedRole === "OWNER"
+      ? "ADMIN"
+      : requestedRole === "ADMIN" && !canGrantAdmin
+        ? "MANAGER"
+        : requestedRole;
   const perms = readPermissionsFromForm(formData);
 
   let target = await prisma.user.findUnique({ where: { email } });
+  const isNewUser = !target;
   if (!target) {
     target = await prisma.user.create({
       data: {
@@ -83,7 +91,93 @@ export async function addTeamMember(formData: FormData) {
     },
   });
 
+  // Создаём magic-link (действует 7 дней), чтобы приглашённый мог войти в 1 клик прямо из письма
+  const { token } = await prisma.magicLink
+    .create({
+      data: {
+        email,
+        token: (await import("@/lib/auth-token")).generateToken(),
+        role: "CLIENT",
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      },
+    });
+  const loginUrl = appUrl(`/auth/verify?token=${token}`).toString();
+  const inviterName = user.name?.trim() || user.email;
+
+  const { html, text } = renderBrandedEmail({
+    badge: "Приглашение в команду",
+    heading: `Вас пригласили в команду «${ctx.org.name}»`,
+    paragraphs: [
+      `${inviterName} добавил вас в кабинет отеля «${ctx.org.name}» на платформе Horeca.tech.`,
+      `Ваша роль: ${preset.label}${department ? ` · Подразделение: ${department}` : ""}.`,
+      isNewUser
+        ? "Нажмите кнопку ниже, чтобы сразу войти в кабинет (ссылка действует 7 дней). Пароль можно задать позже в разделе «Профиль»."
+        : "Нажмите кнопку ниже, чтобы открыть кабинет отеля, или переключите организацию в шапке сайта.",
+    ],
+    ctaLabel: `Открыть «${ctx.org.name}»`,
+    ctaUrl: loginUrl,
+    footnote: "Если вы не ожидали это приглашение — просто проигнорируйте письмо.",
+  });
+
+  await sendEmail(
+    email,
+    `Приглашение в команду «${ctx.org.name}» — Horeca.tech`,
+    html,
+    text,
+    "team_invite",
+  ).catch(() => {});
+
+  // Также шлём уведомление в кабинет + Telegram/MAX (если аккаунт уже есть и привязан)
+  await notify(target.id, {
+    kind: "JOIN_APPROVED",
+    title: `Вас добавили в «${ctx.org.name}»`,
+    body: `${inviterName} назначил вам роль «${preset.label}»${department ? ` (${department})` : ""}. Откройте кабинет отеля.`,
+    url: "/hr",
+    buttonText: "Открыть кабинет",
+    skipEmail: true,
+  }).catch(() => {});
+
   revalidatePath("/hr/settings");
+  redirect(`/hr/settings?invited=${encodeURIComponent(email)}`);
+}
+
+export async function transferOwnershipAction(formData: FormData) {
+  const { user, ctx } = await requireTeamAccess();
+  if (ctx.membership.role !== "OWNER") {
+    redirect("/hr/settings?error=owner_only");
+  }
+  const targetUserId = String(formData.get("targetUserId") ?? "").trim();
+  if (!targetUserId || targetUserId === user.id) return;
+
+  const targetMembership = await prisma.membership.findUnique({
+    where: { userId_orgId: { userId: targetUserId, orgId: ctx.org.id } },
+    include: { user: { select: { name: true, email: true } } },
+  });
+  if (!targetMembership) return;
+
+  const allPerms = serializePermissions(PERMISSIONS);
+  await prisma.$transaction([
+    prisma.membership.update({
+      where: { userId_orgId: { userId: targetUserId, orgId: ctx.org.id } },
+      data: { role: "OWNER", permissions: allPerms },
+    }),
+    prisma.membership.update({
+      where: { userId_orgId: { userId: user.id, orgId: ctx.org.id } },
+      data: { role: "ADMIN", permissions: allPerms },
+    }),
+  ]);
+
+  const prevOwnerName = user.name?.trim() || user.email;
+  await notify(targetUserId, {
+    kind: "JOIN_APPROVED",
+    title: `Вы стали владельцем «${ctx.org.name}»`,
+    body: `${prevOwnerName} передал вам права владельца организации «${ctx.org.name}» и перешёл в роль Администратора.`,
+    url: "/hr/settings",
+    buttonText: "Открыть настройки",
+  }).catch(() => {});
+
+  revalidatePath("/hr/settings");
+  redirect("/hr/settings?transferred=1");
 }
 
 export async function updateMemberPermissions(formData: FormData) {
@@ -102,20 +196,23 @@ export async function updateMemberPermissions(formData: FormData) {
     where: { userId_orgId: { userId: targetUserId, orgId: ctx.org.id } },
   });
   if (!existingTarget) return;
-  // Только OWNER может редактировать другого OWNER или повышать до OWNER
-  if (existingTarget.role === "OWNER" && ctx.membership.role !== "OWNER") return;
+  // OWNER не может быть понижен через обычное редактирование (только через передачу владения)
+  if (existingTarget.role === "OWNER") return;
+  const isOwnerOrAdmin = ctx.membership.role === "OWNER" || ctx.membership.role === "ADMIN";
   const nextRole =
-    role === "OWNER" && ctx.membership.role === "OWNER"
-      ? "OWNER"
+    role === "ADMIN" && isOwnerOrAdmin
+      ? "ADMIN"
       : role === "SUPERVISOR"
         ? "SUPERVISOR"
         : "MANAGER";
+  const nextPerms =
+    nextRole === "ADMIN" ? serializePermissions(PERMISSIONS) : serializePermissions(perms);
 
   await prisma.membership.updateMany({
     where: { userId: targetUserId, orgId: ctx.org.id },
     data: {
       role: nextRole,
-      permissions: serializePermissions(perms),
+      permissions: nextPerms,
       department,
     },
   });
@@ -132,7 +229,9 @@ export async function removeTeamMember(formData: FormData) {
     where: { userId_orgId: { userId: targetUserId, orgId: ctx.org.id } },
   });
   if (!existingTarget) return;
-  if (existingTarget.role === "OWNER" && ctx.membership.role !== "OWNER") return;
+  // Владельца (OWNER) нельзя удалить никому; администратора может удалить только OWNER
+  if (existingTarget.role === "OWNER") return;
+  if (existingTarget.role === "ADMIN" && ctx.membership.role !== "OWNER") return;
 
   await prisma.membership.deleteMany({
     where: { userId: targetUserId, orgId: ctx.org.id },

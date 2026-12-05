@@ -258,6 +258,7 @@ export async function requestJoinByCode(params: {
   const approvers = orgMembers.filter(
     (m) =>
       m.role === "OWNER" ||
+      m.role === "ADMIN" ||
       (org.type === "CLIENT" && parsePermissions(m.permissions).includes("TEAM")),
   );
   const reqName = requester?.name?.trim() || requester?.email || "Новый сотрудник";
@@ -295,7 +296,7 @@ export async function requestJoinByCode(params: {
 export async function createOrgInvite(params: {
   orgId: string;
   createdById: string;
-  role: "OWNER" | "MANAGER" | "SUPERVISOR";
+  role: "OWNER" | "ADMIN" | "MANAGER" | "SUPERVISOR";
   permissions: Permission[];
   department?: string | null;
   ttlHours?: number;

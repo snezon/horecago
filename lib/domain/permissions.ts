@@ -62,11 +62,11 @@ export const PERMISSION_META: PermissionMeta[] = [
 
 export const ROLE_PRESETS: Record<
   string,
-  { label: string; role: "OWNER" | "MANAGER" | "SUPERVISOR"; permissions: Permission[] }
+  { label: string; role: "OWNER" | "ADMIN" | "MANAGER" | "SUPERVISOR"; permissions: Permission[] }
 > = {
-  OWNER: {
-    label: "Управляющий (все права)",
-    role: "OWNER",
+  ADMIN: {
+    label: "Администратор (все права, управление командой)",
+    role: "ADMIN",
     permissions: [...PERMISSIONS],
   },
   HR: {
@@ -114,7 +114,7 @@ export function hasPermission(
   perm: Permission,
 ): boolean {
   if (!member) return false;
-  if (member.role === "OWNER") return true;
+  if (member.role === "OWNER" || member.role === "ADMIN") return true;
   return parsePermissions(member.permissions).includes(perm);
 }
 
@@ -187,7 +187,7 @@ export async function getHotelContext(userId: string): Promise<HotelContext | nu
   }
 
   const perms =
-    membership.role === "OWNER"
+    membership.role === "OWNER" || membership.role === "ADMIN"
       ? [...PERMISSIONS]
       : parsePermissions(membership.permissions);
   const permSet = new Set<Permission>(perms);
@@ -214,6 +214,7 @@ export async function getHotelContext(userId: string): Promise<HotelContext | nu
       department: membership.department,
     },
     isPremium: membership.org.plan === "PREMIUM",
-    can: (perm: Permission) => membership!.role === "OWNER" || permSet.has(perm),
+    can: (perm: Permission) =>
+      membership!.role === "OWNER" || membership!.role === "ADMIN" || permSet.has(perm),
   };
 }

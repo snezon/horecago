@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Building2, Users, Layers, Handshake, Sparkles, Trash2 } from "lucide-react";
+import { Building2, Users, Layers, Handshake, Sparkles, Trash2, CheckCircle2, Crown } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
@@ -12,9 +12,9 @@ import { ensureOrgJoinCode } from "@/lib/domain/workspace";
 import { appUrl } from "@/lib/app-url";
 import { OrgAccessPanel } from "./OrgAccessPanel";
 import {
-  addTeamMember,
   updateMemberPermissions,
   removeTeamMember,
+  transferOwnershipAction,
   createDepartment,
   deleteDepartment,
   upsertPositionGrade,
@@ -26,7 +26,11 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default async function HotelSettingsPage() {
+export default async function HotelSettingsPage({
+  searchParams,
+}: {
+  searchParams: { invited?: string; transferred?: string; error?: string };
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
   if (user.role !== "HR") redirect("/");
@@ -73,11 +77,13 @@ export default async function HotelSettingsPage() {
     ]);
 
   const roleLabels: Record<string, string> = {
-    OWNER: "Управляющий",
+    OWNER: "Владелец",
+    ADMIN: "Администратор",
     MANAGER: "Менеджер / HR",
     SUPERVISOR: "Супервайзер",
   };
   const baseUrl = appUrl("/").toString().replace(/\/+$/, "");
+  const amOwner = ctx.membership.role === "OWNER";
 
   return (
     <div className="space-y-8">
@@ -85,11 +91,28 @@ export default async function HotelSettingsPage() {
         <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Управление отелем</div>
         <h1 className="text-3xl font-bold text-ink-900">{ctx.org.name} — Настройки и доступы</h1>
         <p className="text-sm text-ink-500 mt-1">
-          Единый кабинет для всей команды: управляющий просто ставит галочки, какие разделы видит каждый сотрудник.
+          Владелец и администраторы приглашают сотрудников и раздают права. Владелец может в любой момент передать владение руководителю (сам перейдёт в роль Администратора).
         </p>
       </div>
 
-      {/* 1. Команда, код организации, инвайт-ссылки и галочки прав */}
+      {searchParams.invited && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>
+            Приглашение отправлено на <b>{searchParams.invited}</b> — сотрудник добавлен в команду и получил письмо со ссылкой для входа.
+          </span>
+        </div>
+      )}
+      {searchParams.transferred === "1" && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>
+            Права владельца переданы. Вы переведены в роль Администратора и сохраняете полный доступ к управлению командой.
+          </span>
+        </div>
+      )}
+
+      {/* 1. Команда, приглашение (email / ссылка / код) и галочки прав */}
       <section className="card space-y-5">
         <div className="flex items-center gap-2">
           <Users className="w-5 h-5 text-accent-600" />
@@ -99,6 +122,7 @@ export default async function HotelSettingsPage() {
         <OrgAccessPanel
           joinCode={joinCode}
           appUrl={baseUrl}
+          departments={departments.map((d) => d.name)}
           joinRequests={joinRequests.map((r) => ({
             id: r.id,
             userId: r.user.id,
@@ -132,58 +156,63 @@ export default async function HotelSettingsPage() {
           }))}
         />
 
-        <form action={addTeamMember} className="p-4 rounded-xl bg-ink-50 border border-ink-200/70 space-y-4">
-          <div className="text-sm font-semibold text-ink-900">Добавить сотрудника отеля</div>
-          <div className="grid sm:grid-cols-4 gap-3">
-            <input name="email" type="email" required placeholder="email@hotel.ru" className="input" />
-            <input name="name" placeholder="Имя и фамилия" className="input" />
-            <input name="department" placeholder="Отдел (Хаускипинг, F&B, СБ)" className="input" />
-            <select name="preset" className="input" defaultValue="SUPERVISOR">
-              {Object.entries(ROLE_PRESETS).map(([key, p]) => (
-                <option key={key} value={key}>{p.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <p className="text-xs text-ink-500">
-              Пресет автоматически выставит базовые галочки. После добавления их можно точечно изменить ниже.
-            </p>
-            <button className="btn-primary !py-2 !px-4 text-sm">Добавить в команду</button>
-          </div>
-        </form>
-
         <div className="space-y-3">
           {members.map((m) => {
             const isOwner = m.role === "OWNER";
+            const isAdmin = m.role === "ADMIN";
             const perms = new Set(parsePermissions(m.permissions));
             return (
               <div key={m.userId} className="p-4 rounded-xl border border-ink-200/80 space-y-3">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div>
-                    <div className="font-semibold text-ink-900">
-                      {m.user.name || m.user.email}
-                      {isOwner && <span className="badge-success ml-2">Управляющий</span>}
+                    <div className="font-semibold text-ink-900 flex items-center gap-2 flex-wrap">
+                      <span>{m.user.name || m.user.email}</span>
+                      {isOwner && <span className="badge-success">Владелец</span>}
+                      {isAdmin && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
+                          Администратор
+                        </span>
+                      )}
+                      {!isOwner && !isAdmin && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-black/[0.06] text-black/60">
+                          {roleLabels[m.role] ?? m.role}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-xs text-ink-500">
+                    <div className="text-xs text-ink-500 mt-0.5">
                       {m.user.email}{m.department ? ` · ${m.department}` : ""}
                     </div>
                   </div>
-                  {m.userId !== user.id && (
-                    <form action={removeTeamMember}>
-                      <input type="hidden" name="userId" value={m.userId} />
-                      <button className="btn-ghost !py-1 !px-2 text-xs text-red-600" title="Удалить">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </form>
-                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {amOwner && m.userId !== user.id && !isOwner && (
+                      <form action={transferOwnershipAction}>
+                        <input type="hidden" name="targetUserId" value={m.userId} />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1 rounded-full border border-black/15 px-3 py-1 text-[11px] font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+                          title="Передать права владельца этому сотруднику (вы станете Администратором)"
+                        >
+                          <Crown className="w-3 h-3 text-[#4F46E5]" />
+                          Передать владение
+                        </button>
+                      </form>
+                    )}
+                    {m.userId !== user.id && !isOwner && (!isAdmin || amOwner) && (
+                      <form action={removeTeamMember}>
+                        <input type="hidden" name="userId" value={m.userId} />
+                        <button className="btn-ghost !py-1 !px-2 text-xs text-red-600" title="Удалить из команды">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
+                    )}
+                  </div>
                 </div>
 
                 <form action={updateMemberPermissions} className="space-y-3">
                   <input type="hidden" name="userId" value={m.userId} />
-                  <input type="hidden" name="role" value={m.role} />
                   <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
                     {PERMISSION_META.map((pm) => {
-                      const checked = isOwner || perms.has(pm.key);
+                      const checked = isOwner || isAdmin || perms.has(pm.key);
                       return (
                         <label
                           key={pm.key}
@@ -197,7 +226,7 @@ export default async function HotelSettingsPage() {
                             type="checkbox"
                             name={`perm_${pm.key}`}
                             defaultChecked={checked}
-                            disabled={isOwner}
+                            disabled={isOwner || isAdmin}
                             className="mt-0.5 rounded"
                           />
                           <div>
@@ -213,8 +242,19 @@ export default async function HotelSettingsPage() {
                   </div>
                   {!isOwner && (
                     <div className="flex items-center gap-3 flex-wrap">
+                      <select
+                        name="role"
+                        defaultValue={m.role}
+                        className="input !py-1.5 text-xs !w-auto"
+                        aria-label="Роль"
+                      >
+                        <option value="ADMIN">Администратор (все права)</option>
+                        <option value="MANAGER">Менеджер / HR</option>
+                        <option value="SUPERVISOR">Супервайзер</option>
+                      </select>
                       <input
                         name="department"
+                        list="hotel-departments-datalist"
                         defaultValue={m.department ?? ""}
                         placeholder="Подразделение"
                         className="input !py-1.5 text-xs max-w-[220px]"

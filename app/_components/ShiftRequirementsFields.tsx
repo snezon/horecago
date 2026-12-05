@@ -1,9 +1,12 @@
+"use client";
+
+import { useState } from "react";
 import { MetroPicker } from "./MetroPicker";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { AUTO_HIRE_WINDOWS } from "@/lib/domain/auto-hire";
 
 const WINDOW_LABELS: Record<number, string> = {
-  60: "через час после публикации",
+  60: "через 1 час после публикации",
   180: "через 3 часа после публикации",
   720: "через 12 часов после публикации",
 };
@@ -18,9 +21,8 @@ interface Values {
 }
 
 /**
- * Условия смены и авто-найм — один блок формы: галочка «нанимать
- * автоматически» без условий бессмысленна, а условия без неё всё равно
- * нужны заказчику, чтобы видеть, кто из откликнувшихся подходит.
+ * Условия смены и опциональный автоподбор кандидатов.
+ * Смена публикуется сразу; селект «Когда подтвердить» показывается только при включённом автоподборе.
  */
 export function ShiftRequirementsFields({
   values = {},
@@ -30,6 +32,7 @@ export function ShiftRequirementsFields({
   /** Город берётся из профиля заказчика: спрашивать его в каждой смене незачем. */
   employerCity?: string;
 }) {
+  const [autoHireEnabled, setAutoHireEnabled] = useState(Boolean(values.autoHire));
   const city = (values.city ?? "").trim() || employerCity.trim();
   const hasMetro = METRO_CITIES.some(
     (c) => c.toLowerCase() === city.toLowerCase(),
@@ -67,7 +70,7 @@ export function ShiftRequirementsFields({
         <input type="hidden" name="metro" value={values.metro ?? ""} />
       )}
 
-      <label className="flex items-start gap-2.5 text-sm text-ink-700">
+      <label className="flex items-start gap-2.5 text-sm text-ink-700 cursor-pointer">
         <input
           type="checkbox"
           name="requireMedBook"
@@ -78,7 +81,7 @@ export function ShiftRequirementsFields({
         <span>Нужна действующая медкнижка</span>
       </label>
 
-      <label className="flex items-start gap-2.5 text-sm text-ink-700">
+      <label className="flex items-start gap-2.5 text-sm text-ink-700 cursor-pointer">
         <input
           type="checkbox"
           name="requireWorkPermit"
@@ -90,36 +93,39 @@ export function ShiftRequirementsFields({
       </label>
 
       <div className="border-t border-ink-200/70 pt-4 space-y-3">
-        <label className="flex items-start gap-2.5 text-sm text-ink-700">
+        <label className="flex items-start gap-2.5 text-sm text-ink-700 cursor-pointer">
           <input
             type="checkbox"
             name="autoHire"
             value="1"
-            defaultChecked={values.autoHire ?? false}
+            checked={autoHireEnabled}
+            onChange={(e) => setAutoHireEnabled(e.target.checked)}
             className="accent-ink-900 mt-0.5"
           />
-          <span className="font-medium text-ink-900">Нанимать автоматически</span>
+          <span className="font-medium text-ink-900">
+            Автоподбор кандидатов (необязательно)
+          </span>
         </label>
-        <p className="text-xs text-ink-500">
-          Собираем отклики, затем занимаем все места теми, кто отвечает условиям:
-          сначала те, у кого совпало больше, при равенстве — кто откликнулся
-          раньше. Решение принимается не позже чем за 2 часа до начала смены.
-          Найм можно снять вручную.
+        <p className="text-xs text-ink-500 leading-relaxed">
+          Смена публикуется сразу. Включите эту опцию, только если хотите, чтобы система
+          сама подтвердила подходящих кандидатов без вашего ручного выбора (не позже чем за 2 часа до начала смены).
         </p>
-        <div className="sm:max-w-[320px]">
-          <label className="label">Когда решать</label>
-          <select
-            name="autoHireWindowMin"
-            className="input"
-            defaultValue={String(values.autoHireWindowMin ?? 180)}
-          >
-            {AUTO_HIRE_WINDOWS.map((w) => (
-              <option key={w} value={w}>
-                {WINDOW_LABELS[w]}
-              </option>
-            ))}
-          </select>
-        </div>
+        {autoHireEnabled && (
+          <div className="sm:max-w-[320px] pt-1">
+            <label className="label">Когда автоматически подтвердить отклики</label>
+            <select
+              name="autoHireWindowMin"
+              className="input"
+              defaultValue={String(values.autoHireWindowMin ?? 180)}
+            >
+              {AUTO_HIRE_WINDOWS.map((w) => (
+                <option key={w} value={w}>
+                  {WINDOW_LABELS[w]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
     </div>
   );
