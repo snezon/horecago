@@ -24,7 +24,9 @@ import { formatRub } from "@/lib/datetime";
 import { createAgencyShift, submitAgencyCandidate } from "./actions";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
+import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
 import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
+import type { ScannedDocumentFields } from "@/lib/domain/document-ocr";
 import type { RecommendedCandidate } from "@/lib/domain/geo-matching";
 
 export interface AgencyShiftAppItem {
@@ -43,6 +45,7 @@ export interface AgencyShiftItem {
   title: string;
   hotelId: string;
   hotelName: string;
+  isPartner: boolean;
   address: string;
   city: string;
   positionName: string;
@@ -67,6 +70,7 @@ export interface AgencyShiftItem {
 export interface AgencyHotelOption {
   id: string;
   name: string;
+  isPartner?: boolean;
   departments: { id: string; name: string }[];
 }
 
@@ -85,6 +89,7 @@ interface Props {
   agencyName: string;
   shifts: AgencyShiftItem[];
   hotels: AgencyHotelOption[];
+  partnerHotels: AgencyHotelOption[];
   workers: AgencyWorkerOption[];
   positions: PositionOption[];
   nowIso: string;
@@ -209,6 +214,7 @@ export function AgencyShiftsBoard({
   agencyName,
   shifts,
   hotels,
+  partnerHotels,
   workers,
   positions,
   nowIso,
@@ -243,7 +249,7 @@ export function AgencyShiftsBoard({
   const [quickJumpId, setQuickJumpId] = useState("");
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [createHotelId, setCreateHotelId] = useState<string>(hotels[0]?.id ?? "");
+  const [createHotelId, setCreateHotelId] = useState<string>(partnerHotels[0]?.id ?? "");
 
   const openAssignModal = (shift: AgencyShiftItem) => {
     setAssignShift(shift);
@@ -313,6 +319,16 @@ export function AgencyShiftsBoard({
     if (f.jumpContractorId) setQuickJumpId(f.jumpContractorId);
   };
 
+  const applyQuickScan = (f: ScannedDocumentFields) => {
+    if (f.fullName) setQuickName(f.fullName);
+    if (f.birthDate) setQuickBirthDate(f.birthDate);
+    if (f.passportSeries) setQuickPassportSeries(f.passportSeries);
+    if (f.passportNumber) setQuickPassportNumber(f.passportNumber);
+    if (f.medBookNumber) setQuickMedBook(f.medBookNumber);
+    if (f.inn) setQuickInn(f.inn);
+    if (f.homeAddress) setQuickHomeAddress(f.homeAddress);
+  };
+
   useEffect(() => {
     if (!assignShift && !createOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -331,6 +347,8 @@ export function AgencyShiftsBoard({
 
   const filteredByHotel = useMemo(() => {
     if (hotelFilter === "ALL") return shifts;
+    if (hotelFilter === "PARTNERS") return shifts.filter((s) => s.isPartner);
+    if (hotelFilter === "MARKET") return shifts.filter((s) => !s.isPartner);
     return shifts.filter((s) => s.hotelId === hotelFilter);
   }, [shifts, hotelFilter]);
 
@@ -380,7 +398,8 @@ export function AgencyShiftsBoard({
     return `${first.dayNum} ${first.monthShort} – ${last.dayNum} ${last.monthShort}`;
   }, [weekDays]);
 
-  const selectedCreateHotel = hotels.find((h) => h.id === createHotelId) ?? hotels[0];
+  const selectedCreateHotel =
+    partnerHotels.find((h) => h.id === createHotelId) ?? partnerHotels[0];
 
   return (
     <div className="space-y-6">
@@ -394,15 +413,15 @@ export function AgencyShiftsBoard({
             Смены
           </h1>
           <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-            Заявки от аккредитованных отелей, текущие выходы на объект и закрытые смены в табель.
+            Все открытые заявки от отелей, ресторанов и партнёров, текущие выходы на объект и закрытые смены в табель.
           </p>
         </div>
 
-        {hotels.length > 0 && (
+        {partnerHotels.length > 0 && (
           <button
             type="button"
             onClick={() => {
-              setCreateHotelId(hotels[0]?.id ?? "");
+              setCreateHotelId(partnerHotels[0]?.id ?? "");
               setCreateOpen(true);
             }}
             className="inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white px-5 py-2.5 text-sm font-medium hover:bg-[#2C2C2E] transition-colors shrink-0 self-start sm:self-auto"
@@ -500,15 +519,17 @@ export function AgencyShiftsBoard({
         )}
 
         <div className="flex items-center gap-4 pb-2.5 self-start sm:self-auto flex-wrap">
-          {hotels.length > 1 && (
+          {hotels.length > 0 && (
             <>
               <select
                 value={hotelFilter}
                 onChange={(e) => setHotelFilter(e.target.value)}
-                aria-label="Фильтр по отелю"
+                aria-label="Фильтр по заказчику"
                 className="bg-transparent border-0 py-1 pr-6 pl-0 text-xs sm:text-[13px] font-normal text-black/65 hover:text-[#111111] focus:outline-none cursor-pointer"
               >
-                <option value="ALL">Все отели</option>
+                <option value="ALL">Все компании</option>
+                {partnerHotels.length > 0 && <option value="PARTNERS">Наши партнёры</option>}
+                <option value="MARKET">Открытый рынок</option>
                 {hotels.map((h) => (
                   <option key={h.id} value={h.id}>
                     {h.name}
@@ -550,16 +571,7 @@ export function AgencyShiftsBoard({
 
       {/* РЕЖИМ 1: ТАБЛИЦА прямо на белом холсте */}
       {view === "table" ? (
-        hotels.length === 0 ? (
-          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center">
-            <p className="text-base font-medium text-[#111111] mb-1">
-              Агентство ещё не подключено ни к одному отелю
-            </p>
-            <p className="text-sm font-light text-black/50 max-w-md mx-auto">
-              Попросите управляющего или HR отеля добавить вас в разделе «Настройки» — после этого заявки появятся здесь автоматически.
-            </p>
-          </div>
-        ) : tableRows.length === 0 ? (
+        tableRows.length === 0 ? (
           <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center">
             <p className="text-base font-medium text-[#111111] mb-1">
               {tab === "in_progress"
@@ -573,7 +585,7 @@ export function AgencyShiftsBoard({
                 ? "Новые заявки от аккредитованных отелей появятся здесь, либо вы можете создать смену сами."
                 : "Как только смены перейдут в этот статус, они отобразятся в таблице."}
             </p>
-            {tab === "active" && (
+            {tab === "active" && partnerHotels.length > 0 && (
               <button
                 type="button"
                 onClick={() => setCreateOpen(true)}
@@ -613,11 +625,14 @@ export function AgencyShiftsBoard({
                         <div className="font-medium text-[14px] text-[#111111] truncate">
                           {s.title}
                         </div>
-                        <div className="text-[12px] font-light text-black/50 mt-0.5 truncate">
+                        <div className="text-[12px] font-light text-black/50 mt-0.5 truncate flex items-center gap-1.5">
                           <span className="font-normal text-[#4F46E5]">{s.hotelName}</span>
-                          {" · "}
-                          {s.positionName}
-                          {s.departmentName ? ` · ${s.departmentName}` : ""}
+                          {!s.isPartner && (
+                            <span className="px-1.5 py-0.5 rounded bg-black/[0.05] text-black/55 text-[10px] font-medium shrink-0">
+                              Открытая
+                            </span>
+                          )}
+                          <span>· {s.positionName}{s.departmentName ? ` · ${s.departmentName}` : ""}</span>
                         </div>
                         {s.myApplications.length > 0 && (
                           <div className="text-[11px] font-light text-black/55 mt-1 truncate">
@@ -819,7 +834,7 @@ export function AgencyShiftsBoard({
                       Сегодня
                     </span>
                   ) : (
-                    hotels.length > 0 && (
+                    partnerHotels.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setCreateOpen(true)}
@@ -1189,6 +1204,8 @@ export function AgencyShiftsBoard({
                         <input type="hidden" name="jumpContractorId" value={quickJumpId} />
                         <input type="hidden" name="birthDate" value={quickBirthDate} />
 
+                        <DocumentScannerButton onScanned={applyQuickScan} compact />
+
                         <WorkerLookupBar
                           inn={quickInn}
                           phone={quickPhone}
@@ -1365,7 +1382,7 @@ export function AgencyShiftsBoard({
                       onChange={(e) => setCreateHotelId(e.target.value)}
                       className="input !text-sm"
                     >
-                      {hotels.map((h) => (
+                      {partnerHotels.map((h) => (
                         <option key={h.id} value={h.id}>
                           {h.name}
                         </option>

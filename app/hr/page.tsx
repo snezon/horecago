@@ -7,6 +7,9 @@ import { shiftLabel } from "@/lib/datetime";
 import { isBurned } from "@/lib/domain/feed-days";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
+import { ensureOrgJoinCode } from "@/lib/domain/workspace";
+import { appUrl } from "@/lib/app-url";
+import { OnboardingGuide, type GuideStep, type GuideShareAction } from "@/app/_components/OnboardingGuide";
 import { ShiftsBoard, type ShiftBoardItem } from "./ShiftsBoard";
 
 export const dynamic = "force-dynamic";
@@ -30,26 +33,36 @@ export default async function HRDashboardPage() {
     if (ctx.can("TEAM")) redirect("/hr/settings");
   }
 
-  const shifts = await prisma.shift.findMany({
-    where: {
-      OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
-    },
-    orderBy: { shiftStart: "asc" },
-    include: {
-      position: true,
-      department: true,
-      grade: true,
-      hr: { select: { name: true } },
-      applications: {
-        select: {
-          status: true,
-          checkedInAt: true,
-          checkedOutAt: true,
+  const [shifts, membersCount, joinCode, checkedInAnyCount] = await Promise.all([
+    prisma.shift.findMany({
+      where: {
+        OR: [{ orgId: ctx.org.id }, { hrId: user.id }],
+      },
+      orderBy: { shiftStart: "asc" },
+      include: {
+        position: true,
+        department: true,
+        grade: true,
+        hr: { select: { name: true } },
+        applications: {
+          select: {
+            status: true,
+            checkedInAt: true,
+            checkedOutAt: true,
+          },
         },
       },
-    },
-    take: SHIFTS_LIMIT,
-  });
+      take: SHIFTS_LIMIT,
+    }),
+    prisma.membership.count({ where: { orgId: ctx.org.id } }),
+    ensureOrgJoinCode(ctx.org.id),
+    prisma.application.count({
+      where: {
+        shift: { orgId: ctx.org.id },
+        OR: [{ checkedInAt: { not: null } }, { supervisorConfirmedAt: { not: null } }],
+      },
+    }),
+  ]);
 
   const now = new Date();
   const nowMs = now.getTime();
@@ -144,8 +157,112 @@ export default async function HRDashboardPage() {
         ? "HR отеля"
         : "Супервайзер";
 
+  const hasPublishedShifts = shifts.some((s) => s.status === "OPEN" || s.status === "CLOSED");
+  const hasAnyRequests = shifts.length > 0;
+  const hasHired = shifts.some((s) => s.hiredCount > 0);
+  const agencyInviteUrl = appUrl("/register?role=AGENCY").toString();
+
+  const guideSteps: GuideStep[] = canDispatch
+    ? [
+        {
+          id: "org-profile",
+          title: "Заполните адрес и реквизиты объекта",
+          description:
+            "Адрес нужен для подбора ближайших сотрудников, а ИНН и КПП — для выгрузки табеля 1С и УПД Диадок.",
+          done: Boolean(ctx.org.address && ctx.org.inn),
+          href: "/hr/settings",
+          ctaLabel: "Настройки",
+        },
+        {
+          id: "invite-team",
+          title: "Пригласите супервайзеров, СБ и агентства",
+          description:
+            "Передайте сотрудникам код организации или инвайт-ссылку. Агентства регистрируются независимо и сразу увидят ваши смены.",
+          done: membersCount > 1,
+          href: "/hr/settings",
+          ctaLabel: "Команда и коды",
+        },
+        {
+          id: "create-shift",
+          title: "Опубликуйте первую смену",
+          description:
+            "Все независимые HR-агентства и свободные исполнители рядом увидят заявку и начнут подавать кандидатов.",
+          done: hasPublishedShifts,
+          href: "/hr/shifts/new",
+          ctaLabel: "Создать смену",
+        },
+        {
+          id: "checkin-1c",
+          title: "Подтвердите выход и выгрузите табель",
+          description:
+            "Супервайзер отмечает приход/уход в 1 клик, после чего часы автоматически попадают в табель 1С и УПД.",
+          done: checkedInAnyCount > 0,
+          href: canCheckin ? "/hr/checkin" : "/hr/timesheet",
+          ctaLabel: canCheckin ? "К чекину" : "К табелю",
+        },
+      ]
+    : [
+        {
+          id: "sup-request",
+          title: "Создайте запрос на персонал",
+          description:
+            "Укажите подразделение, должность, дату и количество человек — запрос уйдёт HR на проверку ставки.",
+          done: hasAnyRequests,
+          href: "/hr/shifts/new",
+          ctaLabel: "Запросить смену",
+        },
+        {
+          id: "sup-candidates",
+          title: "Дождитесь подтверждения кандидатов",
+          description:
+            "HR отправит смену агентствам и утвердит проверенных СБ кандидатов — состав появится в таблице и расписании.",
+          done: hasHired,
+        },
+        {
+          id: "sup-checkin",
+          title: "Отметьте выход и оцените работу",
+          description:
+            "На чекине нажмите «Пришёл», после смены подтвердите фактические часы и поставьте оценку (1–5).",
+          done: checkedInAnyCount > 0,
+          href: "/hr/checkin",
+          ctaLabel: "Открыть чекин",
+        },
+      ];
+
+  const shareActions: GuideShareAction[] = canDispatch
+    ? [
+        {
+          label: "Код для команды",
+          value: joinCode,
+          hint: "Сотрудники вводят этот код при входе или в переключателе организаций",
+        },
+        {
+          label: "Ссылка для HR-агентств",
+          value: agencyInviteUrl,
+          hint: "Агентства независимы — после регистрации они сразу увидят ваши открытые смены",
+        },
+      ]
+    : [];
+
   return (
     <div className="space-y-6">
+      <OnboardingGuide
+        storageKey={`hr-${ctx.org.id}-${canDispatch ? "hr" : "sup"}`}
+        badge={canDispatch ? "Гид для отеля / ресторана" : "Инструкция супервайзера"}
+        title={
+          canDispatch
+            ? "С чего начать работу в Horeca.tech"
+            : "Как работать со сменами вашего подразделения"
+        }
+        subtitle={
+          canDispatch
+            ? "Четыре шага, чтобы подключить команду, привлечь HR-агентства и автоматизировать табель."
+            : "Простой цикл: запросили персонал → получили состав → отметили выход на чекине."
+        }
+        steps={guideSteps}
+        shareActions={shareActions}
+      />
+
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-light text-black/45 mb-1.5">

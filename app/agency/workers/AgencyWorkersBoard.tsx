@@ -17,7 +17,9 @@ import { addAgencyWorker, adoptSelfRegisteredWorker } from "../shifts/actions";
 import { sendWorkerInvites } from "../actions";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
+import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
 import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
+import type { ScannedDocumentFields } from "@/lib/domain/document-ocr";
 
 export interface WorkerFeedbackItem {
   id: string;
@@ -185,6 +187,19 @@ export function AgencyWorkersBoard({
     if (f.hasMedBook !== null) setFormHasMedBook(f.hasMedBook);
     if (f.npdStatus && f.npdStatus !== "UNKNOWN") setFormNpdStatus(f.npdStatus);
     if (f.jumpContractorId) setFormJumpId(f.jumpContractorId);
+  };
+
+  const applyScannedDoc = (f: ScannedDocumentFields) => {
+    if (f.fullName) setFormName(f.fullName);
+    if (f.birthDate) setFormBirthDate(f.birthDate);
+    if (f.passportSeries) setFormPassportSeries(f.passportSeries);
+    if (f.passportNumber) setFormPassportNumber(f.passportNumber);
+    if (f.medBookNumber) {
+      setFormMedBookNumber(f.medBookNumber);
+      setFormHasMedBook(true);
+    }
+    if (f.inn) setFormInn(f.inn);
+    if (f.homeAddress) setFormHomeAddress(f.homeAddress);
   };
 
   useEffect(() => {
@@ -931,6 +946,9 @@ export function AgencyWorkersBoard({
                   <input type="hidden" name="npdStatus" value={formNpdStatus} />
                   <input type="hidden" name="jumpContractorId" value={formJumpId} />
                   <input type="hidden" name="metro" value={formMetro} />
+
+                  {/* Скан паспорта / медкнижки камерой телефона */}
+                  <DocumentScannerButton onScanned={applyScannedDoc} />
 
                   {/* Панель автоподтягивания из Jump.Finance, ФНС НПД и базы */}
                   <WorkerLookupBar

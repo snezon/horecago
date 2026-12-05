@@ -51,7 +51,9 @@ export async function submitAgencyCandidate(formData: FormData) {
     redirect("/agency/shifts?error=shift_closed");
   }
 
-  const link = await prisma.hotelAgencyLink.findUnique({
+  // Независимое HR-агентство может подавать кандидатов на любую открытую смену
+  // рынка (как от аккредитованных партнёров, так и от новых отелей/ресторанов).
+  const existingLink = await prisma.hotelAgencyLink.findUnique({
     where: {
       clientOrgId_agencyOrgId: {
         clientOrgId: shift.orgId,
@@ -59,7 +61,7 @@ export async function submitAgencyCandidate(formData: FormData) {
       },
     },
   });
-  if (!link || !link.active) {
+  if (existingLink && !existingLink.active) {
     redirect("/agency/shifts?error=not_accredited");
   }
 

@@ -33,25 +33,14 @@ export async function GET(
 
   if (user.role === "AGENCY") {
     const [agencyId] = await agencyIdsOf(user.id);
-    if (!agencyId || !shift.orgId) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    const link = await prisma.hotelAgencyLink.findUnique({
-      where: {
-        clientOrgId_agencyOrgId: {
-          clientOrgId: shift.orgId,
-          agencyOrgId: agencyId,
-        },
-      },
-    });
-    if (!link || !link.active) {
+    if (!agencyId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const recs = await recommendWorkersForShift({
       shiftId: shift.id,
       agencyId,
-      orgId: shift.orgId,
+      orgId: shift.orgId ?? undefined,
       limitPerGroup: 20,
     });
     return NextResponse.json({

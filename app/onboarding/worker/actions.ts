@@ -37,6 +37,10 @@ export async function saveWorkerOnboarding(formData: FormData) {
     }
   }
   const inn = normalizeDigits(String(formData.get("inn") ?? ""), 12) || null;
+  const birthDate = String(formData.get("birthDate") ?? "").trim().slice(0, 10) || null;
+  const passportSeries = normalizeDigits(String(formData.get("passportSeries") ?? ""), 4) || null;
+  const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
+  const medBookNumber = String(formData.get("medBookNumber") ?? "").trim().slice(0, 40) || null;
   let npdStatus: string | undefined;
   let jumpContractorId: string | undefined;
   if (inn && validateRussianInn(inn)) {
@@ -44,6 +48,9 @@ export async function saveWorkerOnboarding(formData: FormData) {
       fullName: name || user.email,
       phone,
       inn,
+      birthDate,
+      passportSeries,
+      passportNumber,
       homeAddress,
     });
     if (jumpRes.npdStatus !== "UNKNOWN") npdStatus = jumpRes.npdStatus;
@@ -81,12 +88,16 @@ export async function saveWorkerOnboarding(formData: FormData) {
       ...(homeLat !== null ? { homeLat } : {}),
       ...(homeLng !== null ? { homeLng } : {}),
       ...(inn ? { inn } : {}),
+      ...(birthDate ? { birthDate } : {}),
+      ...(passportSeries ? { passportSeries } : {}),
+      ...(passportNumber ? { passportNumber } : {}),
+      ...(medBookNumber ? { medBookNumber } : {}),
       ...(npdStatus ? { npdStatus } : {}),
       ...(jumpContractorId ? { jumpContractorId } : {}),
       metro,
       about,
       minPayment,
-      hasMedBook,
+      hasMedBook: hasMedBook || Boolean(medBookNumber),
       medBookExpiresAt,
       isRussianCitizen,
       hasWorkPermit,
@@ -98,12 +109,16 @@ export async function saveWorkerOnboarding(formData: FormData) {
       homeLat,
       homeLng,
       inn,
+      birthDate,
+      passportSeries,
+      passportNumber,
+      medBookNumber,
       npdStatus: npdStatus ?? null,
       jumpContractorId: jumpContractorId ?? null,
       metro,
       about,
       minPayment,
-      hasMedBook,
+      hasMedBook: hasMedBook || Boolean(medBookNumber),
       medBookExpiresAt,
       isRussianCitizen,
       hasWorkPermit,

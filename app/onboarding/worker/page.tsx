@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { toDateInput } from "@/lib/datetime";
 import { LocationFields } from "@/app/_components/LocationFields";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
+import { WorkerPassportFields } from "@/app/_components/WorkerPassportFields";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { saveWorkerOnboarding } from "./actions";
 
@@ -64,17 +65,13 @@ export default async function WorkerOnboardingPage({
             Отели и агентства рядом с вами смогут предлагать ближайшие смены в первую очередь.
           </p>
         </div>
-        <div>
-          <label className="label">ИНН (для статуса самозанятого и выплат через Jump)</label>
-          <input
-            name="inn"
-            inputMode="numeric"
-            maxLength={12}
-            className="input"
-            defaultValue={user.workerProfile?.inn ?? ""}
-            placeholder="12 цифр (необязательно)"
-          />
-        </div>
+        <WorkerPassportFields
+          defaultInn={user.workerProfile?.inn}
+          defaultBirthDate={user.workerProfile?.birthDate}
+          defaultPassportSeries={user.workerProfile?.passportSeries}
+          defaultPassportNumber={user.workerProfile?.passportNumber}
+          defaultMedBookNumber={user.workerProfile?.medBookNumber}
+        />
         <div>
           <label className="label">О себе</label>
           <textarea name="about" className="input min-h-[90px]" defaultValue={user.workerProfile?.about ?? ""} placeholder="Опыт, языки, что важно..." />

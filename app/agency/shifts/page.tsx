@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { shiftLabel } from "@/lib/datetime";
 import { plannedHoursOf } from "@/lib/domain/vms";
+import { OnboardingGuide, type GuideStep } from "@/app/_components/OnboardingGuide";
 import { AgencyShiftsBoard, type AgencyShiftItem } from "./AgencyShiftsBoard";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export default async function AgencyShiftsPage({
   const [agencyId] = await agencyIdsOf(user.id);
   if (!agencyId) redirect("/onboarding/agency");
 
-  const [agencyOrg, links, reps, positions] = await Promise.all([
+  const [agencyOrg, links, reps, positions, shifts, confirmedFinanceCount] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
     prisma.hotelAgencyLink.findMany({
       where: { agencyOrgId: agencyId, active: true },
@@ -35,38 +36,68 @@ export default async function AgencyShiftsPage({
     }),
     prisma.representation.findMany({
       where: { agencyId, status: "ACTIVE" },
-      include: { worker: true },
+      include: {
+        worker: {
+          include: {
+            workerProfile: {
+              select: { homeAddress: true, hasMedBook: true, medBookNumber: true, inn: true },
+            },
+          },
+        },
+      },
       orderBy: { createdAt: "desc" },
       take: 250,
     }),
     prisma.position.findMany({ orderBy: { id: "asc" } }),
+    // Независимое HR-агентство видит ВСЕ опубликованные смены от всех отелей,
+    // ресторанов и компаний на платформе (а не только от привязанных по договору).
+    prisma.shift.findMany({
+      where: {
+        status: { in: ["OPEN", "CLOSED"] },
+      },
+      include: {
+        org: true,
+        position: true,
+        department: true,
+        grade: true,
+        applications: {
+          where: { agencyId },
+          include: { worker: true },
+        },
+      },
+      orderBy: { shiftStart: "asc" },
+      take: 200,
+    }),
+    prisma.application.count({
+      where: { agencyId, status: "HIRED", supervisorConfirmedAt: { not: null } },
+    }),
   ]);
 
-  const clientOrgIds = links.map((l) => l.clientOrgId);
   const linkByClient = new Map(links.map((l) => [l.clientOrgId, l]));
 
-  // Берём все опубликованные смены аккредитованных отелей (кроме черновиков REQUESTED)
-  // для 3 вкладок: Активные, В процессе, Завершённые
-  const shifts = clientOrgIds.length
-    ? await prisma.shift.findMany({
-        where: {
-          orgId: { in: clientOrgIds },
-          status: { in: ["OPEN", "CLOSED"] },
-        },
-        include: {
-          org: true,
-          position: true,
-          department: true,
-          grade: true,
-          applications: {
-            where: { agencyId },
-            include: { worker: true },
-          },
-        },
-        orderBy: { shiftStart: "asc" },
-        take: 150,
-      })
-    : [];
+  // Собираем список всех компаний-заказчиков, у которых есть смены + партнёры по договору
+  const companyMap = new Map<
+    string,
+    { id: string; name: string; isPartner: boolean; departments: { id: string; name: string }[] }
+  >();
+  for (const l of links) {
+    companyMap.set(l.clientOrgId, {
+      id: l.clientOrgId,
+      name: l.clientOrg.name,
+      isPartner: true,
+      departments: l.clientOrg.departments.map((d) => ({ id: d.id, name: d.name })),
+    });
+  }
+  for (const s of shifts) {
+    if (s.orgId && s.org && !companyMap.has(s.orgId)) {
+      companyMap.set(s.orgId, {
+        id: s.orgId,
+        name: s.org.name,
+        isPartner: false,
+        departments: [],
+      });
+    }
+  }
 
   const now = new Date();
   const nowMs = now.getTime();
@@ -101,7 +132,8 @@ export default async function AgencyShiftsPage({
       id: s.id,
       title: s.title,
       hotelId: s.orgId || "",
-      hotelName: s.org?.name || "Отель",
+      hotelName: s.org?.name || "Компания",
+      isPartner: Boolean(link),
       address: s.address,
       city: s.city ?? s.org?.city ?? "Москва",
       positionName: s.position.name,
@@ -136,7 +168,6 @@ export default async function AgencyShiftsPage({
     };
   });
 
-  // Сортировка: срочные и ближайшие в Активных, свежие в Завершённых
   const ordered: AgencyShiftItem[] = [
     ...items
       .filter((i) => i.bucket === "active")
@@ -153,9 +184,54 @@ export default async function AgencyShiftsPage({
       ),
   ];
 
+  const hasWorkers = reps.length > 0;
+  const hasWorkersWithDocsAndAddress = reps.some(
+    (r) =>
+      Boolean(r.worker.workerProfile?.homeAddress) &&
+      (Boolean(r.worker.workerProfile?.inn) || Boolean(r.worker.workerProfile?.medBookNumber)),
+  );
+  const hasSubmittedAny = items.some((i) => i.myApplications.length > 0);
+
+  const guideSteps: GuideStep[] = [
+    {
+      id: "workers",
+      title: "Добавьте сотрудников в базу",
+      description:
+        "Занесите персонал по ИНН через Jump/ФНС или отсканируйте паспорт и медкнижку камерой телефона.",
+      done: hasWorkers,
+      href: "/agency/workers",
+      ctaLabel: "В базу сотрудников",
+    },
+    {
+      id: "address-docs",
+      title: "Укажите адреса проживания и ЛМК",
+      description:
+        "Система сама будет предлагать ближайших сотрудников рядом с объектом заказчика.",
+      done: hasWorkersWithDocsAndAddress,
+      href: "/agency/workers",
+      ctaLabel: "Заполнить карточки",
+    },
+    {
+      id: "submit",
+      title: "Подайте кандидата на любую смену",
+      description:
+        "Вы видите все открытые смены отелей и ресторанов на платформе — нажмите «Подать» напротив подходящей заявки.",
+      done: hasSubmittedAny,
+    },
+    {
+      id: "finance",
+      title: "Выгрузите УПД для Диадока и выплаты",
+      description:
+        "После подтверждения часов супервайзером скачайте УПД XML 5.03 и отметьте оплату по заказчику.",
+      done: confirmedFinanceCount > 0,
+      href: "/agency/finance",
+      ctaLabel: "К финансам",
+    },
+  ];
+
   const bannerOk =
     searchParams.ok === "submitted"
-      ? "Кандидат отправлен в отель и поставлен в очередь СБ."
+      ? "Кандидат отправлен заказчику и поставлен в очередь СБ."
       : searchParams.ok === "shift_created"
         ? "Новая смена создана — теперь вы можете назначить на неё сотрудников."
         : undefined;
@@ -167,23 +243,34 @@ export default async function AgencyShiftsPage({
     : undefined;
 
   return (
-    <AgencyShiftsBoard
-      agencyName={agencyOrg?.name || "Агентство"}
-      shifts={ordered}
-      hotels={links.map((l) => ({
-        id: l.clientOrgId,
-        name: l.clientOrg.name,
-        departments: l.clientOrg.departments.map((d) => ({ id: d.id, name: d.name })),
-      }))}
-      workers={reps.map((r) => ({
-        id: r.workerId,
-        name: r.worker.name || r.worker.email,
-        phone: r.worker.phone,
-      }))}
-      positions={positions.map((p) => ({ id: p.id, name: p.name }))}
-      nowIso={now.toISOString()}
-      bannerOk={bannerOk}
-      bannerError={bannerError}
-    />
+    <div className="space-y-6">
+      <OnboardingGuide
+        storageKey={`agency-${agencyId}`}
+        badge="Гид для HR-агентства"
+        title="Как быстро закрывать смены и получать выплаты"
+        subtitle="Агентство работает независимо и видит все открытые заявки от отелей и ресторанов на платформе."
+        steps={guideSteps}
+      />
+
+      <AgencyShiftsBoard
+        agencyName={agencyOrg?.name || "Агентство"}
+        shifts={ordered}
+        hotels={Array.from(companyMap.values())}
+        partnerHotels={links.map((l) => ({
+          id: l.clientOrgId,
+          name: l.clientOrg.name,
+          departments: l.clientOrg.departments.map((d) => ({ id: d.id, name: d.name })),
+        }))}
+        workers={reps.map((r) => ({
+          id: r.workerId,
+          name: r.worker.name || r.worker.email,
+          phone: r.worker.phone,
+        }))}
+        positions={positions.map((p) => ({ id: p.id, name: p.name }))}
+        nowIso={now.toISOString()}
+        bannerOk={bannerOk}
+        bannerError={bannerError}
+      />
+    </div>
   );
 }
