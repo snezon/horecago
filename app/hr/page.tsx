@@ -44,6 +44,7 @@ export default async function HRDashboardPage() {
         applications: {
           select: {
             status: true,
+            initiator: true,
             checkedInAt: true,
             checkedOutAt: true,
           },
@@ -70,7 +71,12 @@ export default async function HRDashboardPage() {
   const boardItems: ShiftBoardItem[] = shifts.map((s) => {
     const startMs = s.shiftStart.getTime();
     const endMs = s.shiftEnd.getTime();
-    const pendingCount = s.applications.filter((a) => a.status === "PENDING").length;
+    const pendingCount = s.applications.filter(
+      (a) => a.status === "PENDING" && a.initiator !== "HR",
+    ).length;
+    const invitedCount = s.applications.filter(
+      (a) => a.status === "PENDING" && a.initiator === "HR",
+    ).length;
     const checkedInCount = s.applications.filter(
       (a) => a.status === "HIRED" && a.checkedInAt && !a.checkedOutAt,
     ).length;
@@ -112,6 +118,7 @@ export default async function HRDashboardPage() {
       headcount: s.headcount,
       hiredCount: s.hiredCount,
       pendingCount,
+      invitedCount,
       checkedInCount,
       bucket,
       isBurned: isBurned(s, now),

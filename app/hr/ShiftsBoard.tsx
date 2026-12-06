@@ -35,6 +35,7 @@ export interface ShiftBoardItem {
   headcount: number;
   hiredCount: number;
   pendingCount: number;
+  invitedCount: number;
   checkedInCount: number;
   bucket: "open" | "in_progress" | "archive";
   isBurned: boolean;
@@ -135,9 +136,16 @@ function statusPill(s: ShiftBoardItem): {
   }
   if (s.pendingCount > 0) {
     return {
-      label: `Кандидаты: ${s.pendingCount}`,
+      label: `Отклики: ${s.pendingCount}`,
       className: "bg-[#FEF3C7] text-[#92400E]",
       barColor: "bg-[#F59E0B]",
+    };
+  }
+  if (s.invitedCount > 0) {
+    return {
+      label: `Ждём ответ: ${s.invitedCount}`,
+      className: "bg-[#EEF2FF] text-[#4338CA]",
+      barColor: "bg-[#5250F7]",
     };
   }
   if (s.isUrgent) {
@@ -246,6 +254,17 @@ function RowAction({
         className={`inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2C2C2E] transition-colors ${widthCls}`}
       >
         Разобрать ({s.pendingCount})
+      </Link>
+    );
+  }
+
+  if (s.invitedCount > 0 && canDispatch) {
+    return (
+      <Link
+        href={`/hr/shifts/${s.id}`}
+        className={`inline-flex items-center gap-1.5 rounded-full bg-white border border-black/15 text-[#111111] px-4 py-2 text-xs font-medium hover:bg-[#F4F4F5] transition-colors ${widthCls}`}
+      >
+        Ждём ответ ({s.invitedCount})
       </Link>
     );
   }
@@ -789,7 +808,9 @@ export function ShiftsBoard({
                                   ? "Чекин"
                                   : s.pendingCount > 0
                                     ? `+${s.pendingCount}`
-                                    : s.hiredCount >= s.headcount
+                                    : s.invitedCount > 0
+                                      ? `Ждём ${s.invitedCount}`
+                                      : s.hiredCount >= s.headcount
                                       ? "Ок"
                                       : s.isUrgent
                                         ? "Срочно"
