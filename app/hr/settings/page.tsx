@@ -328,6 +328,20 @@ export default async function HotelSettingsPage({
           </div>
         )}
 
+        {searchParams.saved === "permissions" && (
+          <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>Права и роль сотрудника сохранены.</span>
+          </div>
+        )}
+
+        {searchParams.saved === "department" && (
+          <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>Справочник обновлён.</span>
+          </div>
+        )}
+
         {searchParams.transferred === "1" && (
           <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />

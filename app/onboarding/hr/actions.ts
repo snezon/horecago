@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { requireUser, getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { upsertClientOrgForUser } from "@/lib/domain/orgs";
@@ -58,8 +59,10 @@ export async function saveHrOnboarding(formData: FormData) {
 
   // Если пароль уже задан (регистрация через /register) — сразу ведём в кабинет /hr.
   // Если пароля нет (вход по magic-link) — предлагаем задать пароль в /profile?welcome=1.
+  revalidatePath("/profile");
+  revalidatePath("/hr");
   if (firstTime) {
     redirect(user.passwordHash ? "/hr" : "/profile?welcome=1");
   }
-  redirect("/profile");
+  redirect("/profile?saved=1");
 }

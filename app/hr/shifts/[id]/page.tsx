@@ -21,8 +21,9 @@ import {
   cancelShift,
 } from "../actions";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
-import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
+import { ShiftScheduleAndPay } from "@/app/_components/ShiftScheduleAndPay";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
+import { SubmitButton } from "@/app/_components/SubmitButton";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { ReviewForm } from "@/app/_components/ReviewForm";
 import { submitOutcome } from "@/app/reviews/actions";
@@ -124,12 +125,14 @@ function autoHireWhen(decideAt: Date | null): string {
   return `решение ${decideAt.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`;
 }
 
+export const dynamic = "force-dynamic";
+
 export default async function HRShiftPage({
   params,
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { error?: string; file?: string; fileError?: string };
+  searchParams: { error?: string; file?: string; fileError?: string; saved?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -248,6 +251,12 @@ export default async function HRShiftPage({
         <ArrowLeft className="w-4 h-4" /> К дашборду
       </Link>
 
+      {searchParams.saved === "1" && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Изменения смены сохранены.</span>
+        </div>
+      )}
       {searchParams.error === "no_seats" && (
         <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
           Мест не осталось: кого-то уже наняли на последнее место раньше вас.
@@ -378,20 +387,72 @@ export default async function HRShiftPage({
         </div>
 
         {(canManageAgencies || (ctx.can("SHIFTS") && shift.status === "REQUESTED" && shift.hrId === user.id)) && (
-          <details className="text-sm">
-          <summary className="cursor-pointer text-ink-600 hover:text-ink-900 select-none">Редактировать смену</summary>
+          <details
+            key={`edit-${shift.title}-${shift.payment}-${shift.hourlyRate ?? ""}-${shift.shiftStart.getTime()}-${shift.shiftEnd.getTime()}-${shift.headcount}-${searchParams.saved ?? ""}`}
+            className="text-sm"
+          >
+          <summary className="cursor-pointer font-medium text-[#111111] hover:text-[#4F46E5] select-none">
+            Редактировать смену
+          </summary>
+          <datalist id="edit-shift-departments">
+            {orgDepartments.map((d) => (
+              <option key={d.id} value={d.name} />
+            ))}
+          </datalist>
+          <datalist id="edit-shift-grades">
+            {orgGrades.map((g) => (
+              <option key={g.id} value={g.name}>
+                {g.position.name} · {g.baseHourlyRate} ₽/ч
+              </option>
+            ))}
+          </datalist>
           <form action={updateShift} className="space-y-4 mt-4 pt-4 border-t border-ink-200/70">
             <input type="hidden" name="id" value={shift.id} />
-            <div>
-              <label className="label">Заголовок</label>
-              <input name="title" defaultValue={shift.title} className="input" />
+            <div className="grid sm:grid-cols-[1fr,140px] gap-3">
+              <div>
+                <label className="label">Заголовок *</label>
+                <input name="title" required defaultValue={shift.title} className="input" />
+              </div>
+              <div>
+                <label className="label">Сколько нужно</label>
+                <input
+                  name="headcount"
+                  type="number"
+                  min={Math.max(1, shift.hiredCount)}
+                  defaultValue={shift.headcount}
+                  className="input"
+                  required
+                />
+              </div>
             </div>
             <div>
-              <label className="label">Описание</label>
-              <textarea name="description" defaultValue={shift.description} className="input min-h-[100px]" />
+              <label className="label">Описание *</label>
+              <textarea name="description" required defaultValue={shift.description} className="input min-h-[100px]" />
             </div>
-            <ShiftWhenFields
-              values={{
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label">Подразделение / ЦФО</label>
+                <input
+                  name="departmentName"
+                  list="edit-shift-departments"
+                  defaultValue={shift.department?.name ?? ""}
+                  placeholder="Выберите или введите подразделение"
+                  className="input"
+                />
+              </div>
+              <div>
+                <label className="label">Грейд</label>
+                <input
+                  name="gradeName"
+                  list="edit-shift-grades"
+                  defaultValue={shift.grade?.name ?? ""}
+                  placeholder="Выберите или введите грейд"
+                  className="input"
+                />
+              </div>
+            </div>
+            <ShiftScheduleAndPay
+              whenValues={{
                 kind: shift.kind,
                 date: toDateInput(shift.shiftStart),
                 startTime: toTimeInput(shift.shiftStart),
@@ -401,47 +462,10 @@ export default async function HRShiftPage({
                 checkInTime: toTimeInput(shift.shiftStart),
                 workHoursPerDay: shift.workHoursPerDay,
               }}
+              defaultHourlyRate={shift.hourlyRate}
+              defaultPayment={shift.payment}
+              defaultPaymentNote={shift.paymentNote}
             />
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label className="label">Подразделение (ЦФО)</label>
-                <select name="departmentId" defaultValue={shift.departmentId ?? ""} className="input">
-                  <option value="">Без подразделения</option>
-                  {orgDepartments.map((d) => (
-                    <option key={d.id} value={d.id}>{d.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="label">Грейд</label>
-                <select name="gradeId" defaultValue={shift.gradeId ?? ""} className="input">
-                  <option value="">Без грейда</option>
-                  {orgGrades.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.position.name} · {g.name} ({g.baseHourlyRate} ₽/ч)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="grid sm:grid-cols-4 gap-3">
-              <div>
-                <label className="label">Ставка ₽/ч</label>
-                <input name="hourlyRate" type="number" min={0} defaultValue={shift.hourlyRate ?? ""} className="input" />
-              </div>
-              <div>
-                <label className="label">Оплата за смену ₽</label>
-                <input name="payment" type="number" min={0} defaultValue={shift.payment} className="input" />
-              </div>
-              <div>
-                <label className="label">Доп.</label>
-                <input name="paymentNote" defaultValue={shift.paymentNote ?? ""} className="input" />
-              </div>
-              <div>
-                <label className="label">Сколько нужно</label>
-                <input name="headcount" type="number" min={shift.hiredCount} defaultValue={shift.headcount} className="input" />
-              </div>
-            </div>
             {canManageAgencies && (
               <div>
                 <label className="label">Видимость смены</label>
@@ -452,12 +476,12 @@ export default async function HRShiftPage({
               </div>
             )}
             <div>
-              <label className="label">Адрес</label>
-              <input name="address" defaultValue={shift.address} className="input" />
+              <label className="label">Адрес *</label>
+              <input name="address" required defaultValue={shift.address} className="input" />
             </div>
             <ShiftPerksFields values={shift} kind={shift.kind} />
             <ShiftRequirementsFields values={shift} employerCity={ctx.org.city ?? user.hrProfile?.city ?? ""} />
-            <button className="btn-secondary">Сохранить</button>
+            <SubmitButton className="btn-primary !py-2.5 !px-6">Сохранить изменения</SubmitButton>
           </form>
         </details>
         )}

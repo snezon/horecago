@@ -220,6 +220,7 @@ export async function updateMemberPermissions(formData: FormData) {
   });
 
   revalidatePath("/hr/settings");
+  redirect("/hr/settings?tab=team&saved=permissions#setup-guide");
 }
 
 export async function removeTeamMember(formData: FormData) {
@@ -239,6 +240,7 @@ export async function removeTeamMember(formData: FormData) {
     where: { userId: targetUserId, orgId: ctx.org.id },
   });
   revalidatePath("/hr/settings");
+  redirect("/hr/settings?tab=team");
 }
 
 export async function createDepartment(formData: FormData) {
@@ -253,7 +255,7 @@ export async function createDepartment(formData: FormData) {
     create: { orgId: ctx.org.id, name, code },
   });
   revalidatePath("/hr/settings");
-  redirect("/hr/settings?tab=catalogs");
+  redirect("/hr/settings?tab=catalogs&saved=department");
 }
 
 export async function deleteDepartment(formData: FormData) {
@@ -262,7 +264,7 @@ export async function deleteDepartment(formData: FormData) {
   if (!id) return;
   await prisma.department.deleteMany({ where: { id, orgId: ctx.org.id } });
   revalidatePath("/hr/settings");
-  redirect("/hr/settings?tab=catalogs");
+  redirect("/hr/settings?tab=catalogs&saved=department");
 }
 
 export async function createPositionAction(formData: FormData) {
@@ -309,7 +311,7 @@ export async function upsertPositionGrade(formData: FormData) {
     },
   });
   revalidatePath("/hr/settings");
-  redirect("/hr/settings?tab=catalogs");
+  redirect("/hr/settings?tab=catalogs&saved=department");
 }
 
 export async function deletePositionGrade(formData: FormData) {
@@ -318,7 +320,7 @@ export async function deletePositionGrade(formData: FormData) {
   if (!id) return;
   await prisma.positionGrade.deleteMany({ where: { id, orgId: ctx.org.id } });
   revalidatePath("/hr/settings");
-  redirect("/hr/settings?tab=catalogs");
+  redirect("/hr/settings?tab=catalogs&saved=department");
 }
 
 export async function linkAgencyToHotel(formData: FormData) {

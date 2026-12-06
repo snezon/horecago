@@ -28,11 +28,16 @@ function parseWhen(formData: FormData): {
   const kind: ShiftKind = formData.get("kind") === "DAILY" ? "DAILY" : "HOURLY";
 
   if (kind === "DAILY") {
-    const { shiftStart, shiftEnd } = buildDailyRange(
-      String(formData.get("startDate") ?? ""),
-      String(formData.get("endDate") ?? ""),
-      String(formData.get("checkInTime") ?? "09:00"),
-    );
+    const startDateStr = String(formData.get("startDate") ?? "").trim();
+    const endDateStr = String(formData.get("endDate") ?? "").trim() || startDateStr;
+    const checkInTime = String(formData.get("checkInTime") ?? "09:00").trim() || "09:00";
+    let { shiftStart, shiftEnd } = buildDailyRange(startDateStr, endDateStr, checkInTime);
+    if (
+      !Number.isNaN(shiftStart.getTime()) &&
+      (Number.isNaN(shiftEnd.getTime()) || shiftEnd.getTime() <= shiftStart.getTime())
+    ) {
+      shiftEnd = new Date(shiftStart.getTime() + 86_400_000);
+    }
     const raw = Number(formData.get("workHoursPerDay"));
     const workHoursPerDay =
       Number.isInteger(raw) && raw >= 1 && raw <= 24 ? raw : null;
@@ -41,8 +46,8 @@ function parseWhen(formData: FormData): {
 
   const { shiftStart, shiftEnd } = buildHourlyRange(
     String(formData.get("date") ?? ""),
-    String(formData.get("startTime") ?? ""),
-    String(formData.get("endTime") ?? ""),
+    String(formData.get("startTime") ?? "09:00"),
+    String(formData.get("endTime") ?? "17:00"),
   );
   return { kind, shiftStart, shiftEnd, workHoursPerDay: null };
 }
@@ -339,14 +344,13 @@ export async function updateShift(formData: FormData) {
       (ctx.can("SHIFTS") && v.status === "REQUESTED" && v.hrId === user.id));
   if (!canEdit || !v) redirect("/hr");
 
-  const title = String(formData.get("title") ?? "").trim();
-  const description = String(formData.get("description") ?? "").trim();
-  const payment = Math.max(0, Number(formData.get("payment") ?? v.payment));
+  const title = String(formData.get("title") ?? "").trim() || v.title;
+  const description = String(formData.get("description") ?? "").trim() || v.description;
   const hourlyRateRaw = String(formData.get("hourlyRate") ?? "").trim();
   const hourlyRate = hourlyRateRaw === "" ? null : Number(hourlyRateRaw) || v.hourlyRate;
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;
-  const address = String(formData.get("address") ?? "").trim();
-  const headcount = Math.max(v.hiredCount, Number(formData.get("headcount") ?? 1));
+  const address = String(formData.get("address") ?? "").trim() || v.address;
+  const headcount = Math.max(Math.max(1, v.hiredCount), Number(formData.get("headcount") ?? v.headcount));
   const visibility = ctx.can("AGENCIES")
     ? formData.get("visibility") === "PUBLIC"
       ? "PUBLIC"
@@ -356,18 +360,85 @@ export async function updateShift(formData: FormData) {
     : v.visibility;
 
   const when = parseWhen(formData);
-  const { shiftStart, shiftEnd } = when;
+  const shiftStart = Number.isNaN(when.shiftStart.getTime()) ? v.shiftStart : when.shiftStart;
+  const shiftEnd =
+    Number.isNaN(when.shiftEnd.getTime()) || when.shiftEnd.getTime() <= shiftStart.getTime()
+      ? v.shiftEnd
+      : when.shiftEnd;
+
+  const hours = plannedHoursOf({
+    kind: when.kind,
+    shiftStart,
+    shiftEnd,
+    workHoursPerDay: when.workHoursPerDay,
+  });
+  const paymentRaw = String(formData.get("payment") ?? "").trim();
+  const parsedPayment = paymentRaw === "" ? 0 : Math.max(0, Number(paymentRaw) || 0);
+  const payment =
+    parsedPayment > 0
+      ? parsedPayment
+      : hourlyRate && hours > 0
+        ? Math.round(hourlyRate * hours)
+        : v.payment;
+
   const requirements = await parseRequirements(formData);
 
   const autoHireDecideAt = requirements.autoHire
     ? computeDecideAt(v.createdAt, requirements.autoHireWindowMin, shiftStart)
     : null;
 
-  const departmentIdRaw = formData.get("departmentId");
-  const departmentId =
-    departmentIdRaw !== null ? String(departmentIdRaw).trim() || null : v.departmentId;
-  const gradeIdRaw = formData.get("gradeId");
-  const gradeId = gradeIdRaw !== null ? String(gradeIdRaw).trim() || null : v.gradeId;
+  let departmentId: string | null = v.departmentId;
+  const departmentNameRaw = formData.get("departmentName");
+  if (departmentNameRaw !== null) {
+    const deptName = String(departmentNameRaw).trim().slice(0, 100);
+    if (!deptName) {
+      departmentId = null;
+    } else {
+      const dept = await prisma.department.upsert({
+        where: { orgId_name: { orgId: ctx.org.id, name: deptName } },
+        update: {},
+        create: { orgId: ctx.org.id, name: deptName },
+      });
+      departmentId = dept.id;
+    }
+  } else {
+    const departmentIdRaw = formData.get("departmentId");
+    if (departmentIdRaw !== null) {
+      departmentId = String(departmentIdRaw).trim() || null;
+    }
+  }
+
+  let gradeId: string | null = v.gradeId;
+  const gradeNameRaw = formData.get("gradeName");
+  if (gradeNameRaw !== null) {
+    const gradeName = String(gradeNameRaw).trim().slice(0, 80);
+    if (!gradeName) {
+      gradeId = null;
+    } else {
+      const existingGrade = await prisma.positionGrade.findUnique({
+        where: { orgId_positionId_name: { orgId: ctx.org.id, positionId: v.positionId, name: gradeName } },
+      });
+      if (existingGrade) {
+        gradeId = existingGrade.id;
+      } else {
+        const createdGrade = await prisma.positionGrade.create({
+          data: {
+            orgId: ctx.org.id,
+            positionId: v.positionId,
+            name: gradeName,
+            baseHourlyRate: Math.max(100, hourlyRate ?? 500),
+            urgentMultiplier: 1.5,
+          },
+        });
+        gradeId = createdGrade.id;
+      }
+    }
+  } else {
+    const gradeIdRaw = formData.get("gradeId");
+    if (gradeIdRaw !== null) {
+      gradeId = String(gradeIdRaw).trim() || null;
+    }
+  }
 
   let lat = v.lat;
   let lng = v.lng;
@@ -419,6 +490,10 @@ export async function updateShift(formData: FormData) {
   await notifyHiredAboutChanges(id, changes);
 
   revalidatePath(`/hr/shifts/${id}`);
+  revalidatePath("/hr");
+  revalidatePath("/feed");
+  revalidatePath("/agency/shifts");
+  redirect(`/hr/shifts/${id}?saved=1`);
 }
 
 export async function hireApplicant(formData: FormData) {

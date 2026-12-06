@@ -1303,7 +1303,7 @@ export function AgencyShiftsBoard({
                           name="quotedHourlyRate"
                           type="number"
                           min={100}
-                          step={10}
+                          step={1}
                           required
                           defaultValue={assignShift.hourlyRate ?? 550}
                           className="input !text-sm font-medium"
@@ -1486,7 +1486,7 @@ export function AgencyShiftsBoard({
                       name="hourlyRate"
                       type="number"
                       min={100}
-                      step={10}
+                      step={1}
                       required
                       defaultValue={600}
                       className="input !text-sm"

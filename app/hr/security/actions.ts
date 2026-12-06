@@ -71,6 +71,7 @@ export async function saveAndVerifyCandidate(formData: FormData) {
 
   revalidatePath("/hr/security");
   revalidatePath("/hr");
+  redirect("/hr/security?saved=1");
 }
 
 export async function setSecurityStatus(formData: FormData) {
@@ -116,6 +117,7 @@ export async function setSecurityStatus(formData: FormData) {
   revalidatePath("/hr/security");
   revalidatePath("/hr/checkin");
   revalidatePath("/hr");
+  redirect("/hr/security?saved=1");
 }
 
 export async function setWorkerListStatus(formData: FormData) {

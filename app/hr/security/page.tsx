@@ -17,7 +17,7 @@ const DOC_LABELS: Record<string, string> = {
 export default async function SecurityQueuePage({
   searchParams,
 }: {
-  searchParams: { tab?: string };
+  searchParams: { tab?: string; saved?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -148,6 +148,12 @@ export default async function SecurityQueuePage({
           Проверка паспортов и медкнижек, допуск на объект, Топ-лист и Чёрный список сотрудников.
         </p>
       </div>
+
+      {searchParams.saved === "1" && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
+          Изменения сохранены.
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {tabs.map((t) => (

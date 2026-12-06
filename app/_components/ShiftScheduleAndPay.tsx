@@ -65,7 +65,7 @@ export function ShiftScheduleAndPay({
             name="hourlyRate"
             type="number"
             min={0}
-            step={10}
+            step={1}
             className="input"
             placeholder="550"
             value={hourlyRate}
@@ -83,7 +83,7 @@ export function ShiftScheduleAndPay({
             name="payment"
             type="number"
             min={0}
-            step={100}
+            step={1}
             className="input"
             placeholder="Авто из ₽/ч"
             value={displayedPayment}

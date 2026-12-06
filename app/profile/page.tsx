@@ -304,7 +304,7 @@ export default async function ProfilePage({
           </div>
           <div>
             <label className="label">Желаемая ставка за смену, ₽</label>
-            <input name="minPayment" type="number" min={0} step={100} className="input" defaultValue={user.workerProfile?.minPayment ?? ""} placeholder="4000" />
+            <input name="minPayment" type="number" min={0} step={1} className="input" defaultValue={user.workerProfile?.minPayment ?? ""} placeholder="4000" />
             <p className="text-xs text-ink-500 mt-1">
               Необязательно. Это ориентир для работодателя, когда он сам ищет
               людей. Откликаться на смены с меньшей оплатой он вам не мешает.

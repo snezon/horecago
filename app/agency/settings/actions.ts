@@ -107,6 +107,7 @@ export async function revokeAgencyOrgInvite(formData: FormData) {
   if (!id) return;
   await prisma.orgInvite.deleteMany({ where: { id, orgId: agencyId } });
   revalidatePath("/agency/settings");
+  redirect("/agency/settings?saved=1");
 }
 
 export async function approveAgencyJoinRequest(formData: FormData) {
@@ -171,6 +172,7 @@ export async function approveAgencyJoinRequest(formData: FormData) {
   }).catch(() => {});
 
   revalidatePath("/agency/settings");
+  redirect("/agency/settings?saved=1");
 }
 
 export async function rejectAgencyJoinRequest(formData: FormData) {
@@ -188,6 +190,7 @@ export async function rejectAgencyJoinRequest(formData: FormData) {
   });
 
   revalidatePath("/agency/settings");
+  redirect("/agency/settings?saved=1");
 }
 
 export async function removeAgencyTeamMember(formData: FormData) {
@@ -206,6 +209,7 @@ export async function removeAgencyTeamMember(formData: FormData) {
   });
 
   revalidatePath("/agency/settings");
+  redirect("/agency/settings?saved=1");
 }
 
 export async function transferAgencyOwnership(formData: FormData) {
