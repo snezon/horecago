@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckCircle2,
@@ -102,6 +102,7 @@ interface Props {
   invites: AgencyInviteRow[];
   positions: { id: number; name: string }[];
   initialTab?: "all" | "invited";
+  renderedAt?: number;
   bannerOk?: string;
   bannerError?: string;
 }
@@ -111,13 +112,13 @@ type SortKey = "rating" | "shifts" | "name";
 
 function sbPill(state: AgencyWorkerRow["sbState"]) {
   if (state === "APPROVED") {
-    return { label: "Допущен СБ", cls: "bg-[#A3D133] text-[#1A2E05]" };
+    return { label: "Допущен", cls: "bg-[#A3D133] text-[#1A2E05]" };
   }
   if (state === "BLOCKED") {
     return { label: "Отказ / ЧС", cls: "bg-[#FBCFE8] text-[#9D174D]" };
   }
   if (state === "PENDING") {
-    return { label: "На проверке СБ", cls: "bg-[#FEF3C7] text-[#92400E]" };
+    return { label: "На проверке", cls: "bg-[#FEF3C7] text-[#92400E]" };
   }
   return { label: "Новый", cls: "bg-black/[0.06] text-black/60" };
 }
@@ -135,6 +136,7 @@ export function AgencyWorkersBoard({
   invites,
   positions,
   initialTab,
+  renderedAt,
   bannerOk,
   bannerError,
 }: Props) {
@@ -146,6 +148,7 @@ export function AgencyWorkersBoard({
   const [addMode, setAddMode] = useState<"quick" | "invite">("quick");
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [selectedWorker, setSelectedWorker] = useState<AgencyWorkerRow | null>(null);
+  const submittingRef = useRef(false);
 
   // Контролируемые поля модалки добавления сотрудника (для автоподтягивания из Jump/ФНС/БД)
   const [formName, setFormName] = useState("");
@@ -278,6 +281,17 @@ export function AgencyWorkersBoard({
     setJustScanned(filled);
     setTimeout(() => setJustScanned({}), 4000);
   };
+
+  useEffect(() => {
+    if (submittingRef.current) {
+      submittingRef.current = false;
+      setAddOpen(false);
+      setEditingWorkerId(null);
+    }
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [renderedAt, initialTab]);
 
   useEffect(() => {
     if (!addOpen && !selectedWorker) return;
@@ -562,7 +576,7 @@ export function AgencyWorkersBoard({
               <span>Сотрудник и адрес</span>
               <span>Должности</span>
               <span>Документы · Jump</span>
-              <span>Допуск СБ</span>
+              <span>Допуск</span>
               <span>Рейтинг и отзывы</span>
               <span className="text-right">Смены</span>
             </div>
@@ -574,13 +588,18 @@ export function AgencyWorkersBoard({
                     key={w.id}
                     className="grid grid-cols-[1.8fr_0.95fr_1.1fr_0.9fr_1fr_0.8fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditWorker(w)}
+                      className="flex items-center gap-3 min-w-0 text-left group"
+                      title="Открыть и редактировать карточку сотрудника"
+                    >
                       <div className="w-9 h-9 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-semibold flex items-center justify-center shrink-0">
                         {w.initials}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-medium text-sm text-[#111111] truncate">
+                          <span className="font-medium text-sm text-[#111111] group-hover:text-[#4F46E5] transition-colors truncate">
                             {w.name}
                           </span>
                           {w.isTop && (
@@ -599,7 +618,7 @@ export function AgencyWorkersBoard({
                           </div>
                         )}
                       </div>
-                    </div>
+                    </button>
 
                     <div className="text-xs text-black/70 truncate">
                       {w.positions.length > 0 ? w.positions.join(", ") : "Не указаны"}
@@ -740,7 +759,11 @@ export function AgencyWorkersBoard({
                   className="rounded-[20px] bg-white border border-black/[0.08] p-4 shadow-[0_4px_14px_rgba(0,0,0,0.03)] space-y-3"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditWorker(w)}
+                      className="flex items-center gap-2.5 min-w-0 text-left"
+                    >
                       <div className="w-9 h-9 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-semibold flex items-center justify-center shrink-0">
                         {w.initials}
                       </div>
@@ -759,7 +782,7 @@ export function AgencyWorkersBoard({
                           {w.phone || w.email}
                         </div>
                       </div>
-                    </div>
+                    </button>
                     {w.avgRating !== null ? (
                       <button
                         type="button"
@@ -913,6 +936,20 @@ export function AgencyWorkersBoard({
                   ))}
                 </div>
               )}
+              <div className="pt-2 border-t border-black/[0.06] flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const w = selectedWorker;
+                    setSelectedWorker(null);
+                    openEditWorker(w);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Редактировать карточку
+                </button>
+              </div>
             </div>
           </div>,
           document.body,
@@ -983,6 +1020,9 @@ export function AgencyWorkersBoard({
               {addMode === "quick" || editingWorkerId ? (
                 <form
                   action={editingWorkerId ? updateAgencyWorker : addAgencyWorker}
+                  onSubmit={() => {
+                    submittingRef.current = true;
+                  }}
                   className="space-y-4"
                 >
                   {editingWorkerId && (
@@ -1192,7 +1232,13 @@ export function AgencyWorkersBoard({
                   </SubmitButton>
                 </form>
               ) : (
-                <form action={sendWorkerInvites} className="space-y-4">
+                <form
+                  action={sendWorkerInvites}
+                  onSubmit={() => {
+                    submittingRef.current = true;
+                  }}
+                  className="space-y-4"
+                >
                   <div className="rounded-2xl bg-[#EEF2FF]/70 border border-[#4F46E5]/15 px-3.5 py-3 text-xs text-[#111111] leading-relaxed">
                     Отправьте приглашение — сотрудник самостоятельно заполнит ФИО, телефон, должности, паспорт, медкнижку и подтвердит согласие на работу с вашим агентством (152-ФЗ).
                   </div>
@@ -1208,13 +1254,10 @@ export function AgencyWorkersBoard({
                       className="input !text-sm resize-none"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
-                  >
+                  <SubmitButton className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-55">
                     <Mail className="w-4 h-4" />
                     Отправить приглашения
-                  </button>
+                  </SubmitButton>
                 </form>
               )}
             </div>

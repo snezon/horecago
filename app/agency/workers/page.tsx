@@ -261,6 +261,7 @@ export default async function AgencyWorkersPage({
       invites={inviteRows}
       positions={positions.map((p) => ({ id: p.id, name: p.name }))}
       initialTab={searchParams.tab === "invited" ? "invited" : undefined}
+      renderedAt={Date.now()}
       bannerOk={bannerOk}
       bannerError={bannerError}
     />
