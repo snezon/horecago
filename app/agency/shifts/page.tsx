@@ -21,6 +21,9 @@ export default async function AgencyShiftsPage({
   const [agencyId] = await agencyIdsOf(user.id);
   if (!agencyId) redirect("/onboarding/agency");
 
+  const now = new Date();
+  const nowMs = now.getTime();
+
   const [agencyOrg, links, reps, positions, shifts, confirmedFinanceCount] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
     prisma.hotelAgencyLink.findMany({
@@ -49,12 +52,20 @@ export default async function AgencyShiftsPage({
       take: 250,
     }),
     prisma.position.findMany({ orderBy: { id: "asc" } }),
-    // Независимое HR-агентство видит ВСЕ актуальные опубликованные смены от всех отелей,
-    // ресторанов и компаний на платформе (ограничиваем окном от -14 дней, чтобы архив не вытеснял новые смены).
+    // Агентство видит:
+    // 1) Все открытые актуальные и идущие сейчас (горящие) смены отелей — чтобы подать кандидатов.
+    // 2) Завершённые / закрытые смены — ТОЛЬКО те, в которых это агентство реально участвовало.
     prisma.shift.findMany({
       where: {
-        status: { in: ["OPEN", "CLOSED"] },
-        shiftEnd: { gte: new Date(Date.now() - 14 * 86_400_000) },
+        OR: [
+          {
+            status: "OPEN",
+            shiftEnd: { gt: now },
+          },
+          {
+            applications: { some: { agencyId } },
+          },
+        ],
       },
       include: {
         org: true,
@@ -100,9 +111,6 @@ export default async function AgencyShiftsPage({
     }
   }
 
-  const now = new Date();
-  const nowMs = now.getTime();
-
   const items: AgencyShiftItem[] = shifts.map((s) => {
     const startMs = s.shiftStart.getTime();
     const endMs = s.shiftEnd.getTime();
@@ -112,7 +120,7 @@ export default async function AgencyShiftsPage({
     );
 
     let bucket: "active" | "in_progress" | "completed";
-    if (endMs <= nowMs) {
+    if (endMs <= nowMs || s.status === "CLOSED") {
       bucket = "completed";
     } else if (startMs <= nowMs || anyCheckedIn) {
       bucket = "in_progress";
