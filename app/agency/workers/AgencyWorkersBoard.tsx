@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   addAgencyWorker,
+  remindPendingWorker,
   removeAgencyWorker,
   updateAgencyWorker,
 } from "../shifts/actions";
@@ -148,6 +149,7 @@ export function AgencyWorkersBoard({
   const [addMode, setAddMode] = useState<"quick" | "invite">("quick");
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [selectedWorker, setSelectedWorker] = useState<AgencyWorkerRow | null>(null);
+  const [selectedPending, setSelectedPending] = useState<PendingRepresentationRow | null>(null);
   const submittingRef = useRef(false);
 
   // Контролируемые поля модалки добавления сотрудника (для автоподтягивания из Jump/ФНС/БД)
@@ -287,6 +289,7 @@ export function AgencyWorkersBoard({
       submittingRef.current = false;
       setAddOpen(false);
       setEditingWorkerId(null);
+      setSelectedPending(null);
     }
     if (initialTab) {
       setTab(initialTab);
@@ -294,16 +297,17 @@ export function AgencyWorkersBoard({
   }, [renderedAt, initialTab]);
 
   useEffect(() => {
-    if (!addOpen && !selectedWorker) return;
+    if (!addOpen && !selectedWorker && !selectedPending) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setAddOpen(false);
         setSelectedWorker(null);
+        setSelectedPending(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [addOpen, selectedWorker]);
+  }, [addOpen, selectedWorker, selectedPending]);
 
   const counts = useMemo(() => {
     let top = 0;
@@ -490,14 +494,17 @@ export function AgencyWorkersBoard({
                   {pendingRequests.map((req) => (
                     <div
                       key={req.id}
-                      className="grid grid-cols-1 md:grid-cols-[1.6fr_1fr_1fr_auto] gap-3 items-center px-5 py-3.5 text-sm"
+                      onClick={() => setSelectedPending(req)}
+                      className="grid grid-cols-1 md:grid-cols-[1.6fr_1fr_1fr_auto] gap-3 items-center px-5 py-3.5 text-sm hover:bg-[#FAFAFB] transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-8 h-8 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-semibold flex items-center justify-center shrink-0">
                           {req.initials}
                         </div>
                         <div className="min-w-0">
-                          <div className="font-medium text-[#111111] truncate">{req.name}</div>
+                          <div className="font-medium text-[#111111] hover:text-[#4F46E5] transition-colors truncate">
+                            {req.name}
+                          </div>
                           {req.maskedPhone && (
                             <div className="text-xs font-light text-black/50">{req.maskedPhone}</div>
                           )}
@@ -506,11 +513,33 @@ export function AgencyWorkersBoard({
                       <span className="text-xs font-light text-black/50">{req.createdAtLabel}</span>
                       <div>
                         <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FEF3C7] text-[#92400E]">
-                          Ждёт подтверждения (152-ФЗ)
+                          Ждёт согласия сотрудника
                         </span>
                       </div>
-                      <div className="text-right">
-                        <form action={removeAgencyWorker}>
+                      <div
+                        className="flex items-center justify-end gap-3"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <form
+                          action={remindPendingWorker}
+                          onSubmit={() => {
+                            submittingRef.current = true;
+                          }}
+                        >
+                          <input type="hidden" name="workerId" value={req.workerId} />
+                          <button
+                            type="submit"
+                            className="text-xs font-medium text-[#4F46E5] hover:text-[#3730A3] transition-colors"
+                          >
+                            Напомнить
+                          </button>
+                        </form>
+                        <form
+                          action={removeAgencyWorker}
+                          onSubmit={() => {
+                            submittingRef.current = true;
+                          }}
+                        >
                           <input type="hidden" name="workerId" value={req.workerId} />
                           <button
                             type="submit"
@@ -586,7 +615,8 @@ export function AgencyWorkersBoard({
                 return (
                   <div
                     key={w.id}
-                    className="grid grid-cols-[1.8fr_0.95fr_1.1fr_0.9fr_1fr_0.8fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
+                    onClick={() => openEditWorker(w)}
+                    className="grid grid-cols-[1.8fr_0.95fr_1.1fr_0.9fr_1fr_0.8fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors cursor-pointer"
                   >
                     <button
                       type="button"
@@ -673,7 +703,7 @@ export function AgencyWorkersBoard({
                     </div>
 
                     {/* Выделенная колонка рейтинга */}
-                    <div>
+                    <div onClick={(e) => e.stopPropagation()}>
                       {w.avgRating !== null ? (
                         <button
                           type="button"
@@ -718,7 +748,10 @@ export function AgencyWorkersBoard({
                       )}
                     </div>
 
-                    <div className="flex items-center justify-end gap-1.5">
+                    <div
+                      className="flex items-center justify-end gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <span className="tabular-nums text-sm font-medium text-[#111111] mr-1">
                         {w.shiftsCount}
                       </span>
@@ -756,7 +789,8 @@ export function AgencyWorkersBoard({
               return (
                 <div
                   key={w.id}
-                  className="rounded-[20px] bg-white border border-black/[0.08] p-4 shadow-[0_4px_14px_rgba(0,0,0,0.03)] space-y-3"
+                  onClick={() => openEditWorker(w)}
+                  className="rounded-[20px] bg-white border border-black/[0.08] p-4 shadow-[0_4px_14px_rgba(0,0,0,0.03)] space-y-3 cursor-pointer"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <button
@@ -786,7 +820,10 @@ export function AgencyWorkersBoard({
                     {w.avgRating !== null ? (
                       <button
                         type="button"
-                        onClick={() => setSelectedWorker(w)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedWorker(w);
+                        }}
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${ratingBadgeStyle(w.avgRating)}`}
                       >
                         <Star className="w-3 h-3 fill-current" />
@@ -837,7 +874,10 @@ export function AgencyWorkersBoard({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div
+                      className="flex items-center gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <span className="text-xs font-medium text-[#111111] tabular-nums">
                         {w.shiftsCount} смен
                       </span>
@@ -867,6 +907,92 @@ export function AgencyWorkersBoard({
           </div>
         </>
       )}
+
+      {/* Модалка информации по запросу, ожидающему согласия сотрудника (152-ФЗ) */}
+      {selectedPending &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
+            onClick={() => setSelectedPending(null)}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="w-full max-w-md rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#EEF2FF] text-[#4338CA] text-sm font-semibold flex items-center justify-center shrink-0">
+                    {selectedPending.initials}
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-medium text-[#111111] truncate">
+                      {selectedPending.name}
+                    </h2>
+                    {selectedPending.maskedPhone && (
+                      <p className="text-xs font-light text-black/55">
+                        {selectedPending.maskedPhone}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPending(null)}
+                  className="p-1.5 rounded-full text-black/45 hover:text-[#111111] hover:bg-black/[0.05]"
+                  aria-label="Закрыть"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[#FEF3C7]/60 border border-[#F59E0B]/20 px-4 py-3 text-xs text-[#78350F] leading-relaxed space-y-1.5">
+                <div className="font-medium">Ждёт согласия сотрудника (152-ФЗ)</div>
+                <p>
+                  Этот человек уже зарегистрирован в Horeca.tech. По закону о персональных данных
+                  его карточка, паспорт и редактирование откроются в «Базе агентства», как только он
+                  подтвердит запрос в своём личном кабинете (раздел «Профиль»).
+                </p>
+              </div>
+
+              <div className="text-xs font-light text-black/50">
+                Запрос отправлен: <span className="text-[#111111]">{selectedPending.createdAtLabel}</span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-black/[0.06]">
+                <form
+                  action={removeAgencyWorker}
+                  onSubmit={() => {
+                    submittingRef.current = true;
+                  }}
+                >
+                  <input type="hidden" name="workerId" value={selectedPending.workerId} />
+                  <button
+                    type="submit"
+                    className="rounded-full border border-black/[0.12] px-4 py-2 text-xs font-medium text-black/65 hover:text-[#BE123C] hover:border-[#BE123C]/30 transition-colors"
+                  >
+                    Отменить запрос
+                  </button>
+                </form>
+                <form
+                  action={remindPendingWorker}
+                  onSubmit={() => {
+                    submittingRef.current = true;
+                  }}
+                >
+                  <input type="hidden" name="workerId" value={selectedPending.workerId} />
+                  <SubmitButton className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-55">
+                    <Mail className="w-3.5 h-3.5" />
+                    Напомнить сотруднику
+                  </SubmitButton>
+                </form>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* Модалка отзывов и оценок сотрудника от отелей */}
       {selectedWorker &&

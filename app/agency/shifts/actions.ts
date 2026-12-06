@@ -825,3 +825,38 @@ export async function adoptSelfRegisteredWorker(formData: FormData) {
   revalidatePath("/agency/shifts");
   redirect("/agency/workers?ok=invited_worker");
 }
+
+/**
+ * Повторно отправляет сотруднику уведомление и письмо с просьбой подтвердить
+ * добавление в базу HR-агентства (152-ФЗ).
+ */
+export async function remindPendingWorker(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "AGENCY") redirect("/");
+  const [agencyId] = await agencyIdsOf(user.id);
+  if (!agencyId) redirect("/onboarding/agency");
+
+  const workerId = String(formData.get("workerId") ?? "").trim();
+  if (!workerId) redirect("/agency/workers?tab=invited");
+
+  const [rep, agencyOrg] = await Promise.all([
+    prisma.representation.findUnique({
+      where: { workerId_agencyId: { workerId, agencyId } },
+      select: { status: true },
+    }),
+    prisma.org.findUnique({ where: { id: agencyId }, select: { name: true } }),
+  ]);
+
+  if (rep?.status === "PENDING") {
+    await notify(workerId, {
+      kind: "AGENCY_INVITE",
+      title: `Напоминание от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
+      body: "Агентство ждёт вашего подтверждения на добавление в свою базу персонала. Откройте раздел «Профиль» и подтвердите или отклоните запрос.",
+      url: "/profile",
+      buttonText: "Открыть профиль",
+    }).catch(() => {});
+  }
+
+  revalidatePath("/agency/workers");
+  redirect("/agency/workers?ok=reminded&tab=invited");
+}
