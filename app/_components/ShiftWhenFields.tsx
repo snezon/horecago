@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { buildHourlyRange } from "@/lib/domain/shift-time";
 
 const MONTHS = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
@@ -16,16 +16,66 @@ interface Values {
   workHoursPerDay?: number | null;
 }
 
+function calcHourlyDuration(startTime: string, endTime: string): number {
+  const [sh, sm] = startTime.split(":").map(Number);
+  const [eh, em] = endTime.split(":").map(Number);
+  if (
+    !Number.isFinite(sh) ||
+    !Number.isFinite(sm) ||
+    !Number.isFinite(eh) ||
+    !Number.isFinite(em)
+  ) {
+    return 0;
+  }
+  let diffMin = eh * 60 + em - (sh * 60 + sm);
+  if (diffMin <= 0) diffMin += 24 * 60;
+  return Math.round((diffMin / 60) * 100) / 100;
+}
+
+function calcDailyDuration(
+  startDate: string,
+  endDate: string,
+  workHoursPerDayStr: string,
+): number {
+  const perDay = Number(workHoursPerDayStr) > 0 ? Number(workHoursPerDayStr) : 12;
+  if (!startDate || !endDate) return perDay;
+  const s = new Date(`${startDate}T00:00:00`);
+  const e = new Date(`${endDate}T00:00:00`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return perDay;
+  const days = Math.max(1, Math.round((e.getTime() - s.getTime()) / 86_400_000));
+  return Math.round(days * perDay * 100) / 100;
+}
+
 /**
  * Даты и время разведены по разным полям. Слитый datetime-local позволял
  * завести смену на 36 часов и не заметить этого: карточка печатала только
  * часы, без даты окончания.
  */
-export function ShiftWhenFields({ values = {} }: { values?: Values }) {
+export function ShiftWhenFields({
+  values = {},
+  onHoursChange,
+}: {
+  values?: Values;
+  onHoursChange?: (hours: number) => void;
+}) {
   const [kind, setKind] = useState(values.kind === "DAILY" ? "DAILY" : "HOURLY");
   const [date, setDate] = useState(values.date ?? "");
   const [startTime, setStartTime] = useState(values.startTime ?? "09:00");
   const [endTime, setEndTime] = useState(values.endTime ?? "17:00");
+  const [startDate, setStartDate] = useState(values.startDate ?? "");
+  const [endDate, setEndDate] = useState(values.endDate ?? "");
+  const [workHoursPerDay, setWorkHoursPerDay] = useState(
+    values.workHoursPerDay ? String(values.workHoursPerDay) : "",
+  );
+
+  const computedHours =
+    kind === "DAILY"
+      ? calcDailyDuration(startDate, endDate, workHoursPerDay)
+      : calcHourlyDuration(startTime, endTime);
+
+  useEffect(() => {
+    onHoursChange?.(computedHours);
+  }, [computedHours, onHoursChange]);
 
   const overnight =
     date && startTime && endTime
@@ -34,7 +84,14 @@ export function ShiftWhenFields({ values = {} }: { values?: Values }) {
 
   return (
     <div className="rounded-xl border border-ink-200 p-4 space-y-4">
-      <div className="text-sm font-semibold text-ink-900">Когда</div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-sm font-semibold text-ink-900">Когда</div>
+        {computedHours > 0 && (
+          <span className="text-xs font-medium text-black/55 tabular-nums">
+            Длительность: {computedHours} ч
+          </span>
+        )}
+      </div>
       <input type="hidden" name="kind" value={kind} />
 
       <div className="flex flex-wrap gap-2">
@@ -116,17 +173,37 @@ export function ShiftWhenFields({ values = {} }: { values?: Values }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="label">Заезд</label>
-              <input name="startDate" type="date" className="input" required defaultValue={values.startDate ?? ""} />
+              <input
+                name="startDate"
+                type="date"
+                className="input"
+                required
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
             </div>
             <div>
               <label className="label">Выезд</label>
-              <input name="endDate" type="date" className="input" required defaultValue={values.endDate ?? ""} />
+              <input
+                name="endDate"
+                type="date"
+                className="input"
+                required
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+              />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="label">Время заезда</label>
-              <input name="checkInTime" type="time" className="input" required defaultValue={values.checkInTime ?? "14:00"} />
+              <input
+                name="checkInTime"
+                type="time"
+                className="input"
+                required
+                defaultValue={values.checkInTime ?? "14:00"}
+              />
             </div>
             <div>
               <label className="label">Рабочих часов в сутки</label>
@@ -137,7 +214,8 @@ export function ShiftWhenFields({ values = {} }: { values?: Values }) {
                 max={24}
                 className="input"
                 placeholder="12"
-                defaultValue={values.workHoursPerDay ?? ""}
+                value={workHoursPerDay}
+                onChange={(e) => setWorkHoursPerDay(e.target.value)}
               />
             </div>
           </div>

@@ -79,7 +79,26 @@ export async function createShift(formData: FormData) {
   const description = String(formData.get("description") ?? "").trim();
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim();
-  const positionId = Number(formData.get("positionId"));
+  let positionId = Number(formData.get("positionId") ?? 0);
+  const positionName = String(formData.get("positionName") ?? "").trim().slice(0, 80);
+  if (positionName) {
+    const allPositions = await prisma.position.findMany();
+    const matched = allPositions.find(
+      (p) => p.name.trim().toLowerCase() === positionName.toLowerCase(),
+    );
+    if (matched) {
+      positionId = matched.id;
+    } else {
+      const createdPos = await prisma.position.create({
+        data: { name: positionName },
+      });
+      positionId = createdPos.id;
+    }
+  }
+  if (!positionId) {
+    const fallbackPos = await prisma.position.findFirst({ orderBy: { id: "asc" } });
+    if (fallbackPos) positionId = fallbackPos.id;
+  }
   const headcount = Math.max(1, Number(formData.get("headcount") ?? 1));
   let departmentId = String(formData.get("departmentId") ?? "").trim() || null;
   const departmentName = String(formData.get("departmentName") ?? "").trim().slice(0, 100);

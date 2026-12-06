@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createShift } from "../actions";
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
-import { ShiftWhenFields } from "@/app/_components/ShiftWhenFields";
+import { ShiftScheduleAndPay } from "@/app/_components/ShiftScheduleAndPay";
 import { ShiftBasicsFields } from "@/app/_components/ShiftBasicsFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 import { repeatDefaults } from "@/lib/domain/repeat-shift";
@@ -124,38 +124,12 @@ export default async function NewShiftPage({
           </div>
         </div>
 
-        <ShiftWhenFields values={{ kind: defaults?.kind, workHoursPerDay: defaults?.workHoursPerDay }} />
-
-        <div className="grid sm:grid-cols-3 gap-4">
-          <div>
-            <label className="label">Целевая ставка, ₽/час</label>
-            <input
-              name="hourlyRate"
-              type="number"
-              min={0}
-              step={10}
-              className="input"
-              placeholder="550"
-              defaultValue={source?.hourlyRate ?? ""}
-            />
-          </div>
-          <div>
-            <label className="label">Итого за смену, ₽</label>
-            <input
-              name="payment"
-              type="number"
-              min={0}
-              step={100}
-              className="input"
-              placeholder="Авто из ₽/ч"
-              defaultValue={defaults?.payment ?? ""}
-            />
-          </div>
-          <div>
-            <label className="label">Доп. (опц.)</label>
-            <input name="paymentNote" className="input" placeholder="форма, обед" defaultValue={defaults?.paymentNote ?? ""} />
-          </div>
-        </div>
+        <ShiftScheduleAndPay
+          whenValues={{ kind: defaults?.kind, workHoursPerDay: defaults?.workHoursPerDay }}
+          defaultHourlyRate={source?.hourlyRate ?? null}
+          defaultPayment={defaults?.payment ?? null}
+          defaultPaymentNote={defaults?.paymentNote ?? null}
+        />
 
         {canDispatch && (
           <div className="p-3.5 rounded-xl bg-[#F4F4F5] space-y-2">
