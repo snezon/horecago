@@ -22,6 +22,7 @@ import { getHotelContext } from "@/lib/domain/permissions";
 import { PasswordSection } from "@/app/_components/PasswordSection";
 import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
 import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
+import { PhoneInput } from "@/app/_components/PhoneInput";
 import { WelcomeChecklist } from "@/app/_components/WelcomeChecklist";
 
 export default async function ProfilePage({
@@ -83,8 +84,8 @@ export default async function ProfilePage({
                 <input name="name" className="input" defaultValue={user.name ?? ""} required />
               </div>
               <div>
-                <label className="label">Телефон</label>
-                <input name="phone" className="input" defaultValue={user.phone ?? ""} required placeholder="+7..." />
+                <label className="label">Телефон (необязательно)</label>
+                <PhoneInput name="phone" defaultValue={user.phone} required={false} />
               </div>
             </div>
             <div>
@@ -116,8 +117,8 @@ export default async function ProfilePage({
                 <input name="name" className="input" defaultValue={user.name ?? ""} required />
               </div>
               <div>
-                <label className="label">Телефон</label>
-                <input name="phone" className="input" defaultValue={user.phone ?? ""} placeholder="+7..." />
+                <label className="label">Телефон (необязательно)</label>
+                <PhoneInput name="phone" defaultValue={user.phone} required={false} />
               </div>
             </div>
             <button className="btn-primary">Сохранить</button>
@@ -231,7 +232,7 @@ export default async function ProfilePage({
             </div>
             <div>
               <label className="label">Телефон</label>
-              <input name="phone" className="input" defaultValue={user.phone ?? ""} required />
+              <PhoneInput name="phone" defaultValue={user.phone} required />
             </div>
           </div>
           <LocationFields

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
+import { PhoneInput } from "@/app/_components/PhoneInput";
 import { saveHrOnboarding } from "./actions";
 
 export default async function HROnboardingPage() {
@@ -32,14 +33,8 @@ export default async function HROnboardingPage() {
             <input name="name" className="input" defaultValue={user.name ?? ""} required />
           </div>
           <div>
-            <label className="label">Телефон *</label>
-            <input
-              name="phone"
-              className="input"
-              defaultValue={user.phone ?? ""}
-              required
-              placeholder="+7 999 000-00-00"
-            />
+            <label className="label">Телефон (необязательно)</label>
+            <PhoneInput name="phone" defaultValue={user.phone} required={false} />
           </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-4">

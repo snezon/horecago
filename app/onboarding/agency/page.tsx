@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { saveAgencyOnboarding } from "./actions";
 import { CitySelect } from "@/app/_components/CitySelect";
+import { PhoneInput } from "@/app/_components/PhoneInput";
 
 export default async function AgencyOnboardingPage({
   searchParams,
@@ -41,8 +42,8 @@ export default async function AgencyOnboardingPage({
             <input name="contactName" className="input" defaultValue={user.name ?? ""} required />
           </div>
           <div>
-            <label className="label">Телефон</label>
-            <input name="phone" className="input" defaultValue={user.phone ?? ""} required placeholder="+7..." />
+            <label className="label">Телефон (необязательно)</label>
+            <PhoneInput name="phone" defaultValue={user.phone} required={false} />
           </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-4">

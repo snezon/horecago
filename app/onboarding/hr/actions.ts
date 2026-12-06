@@ -15,7 +15,7 @@ export async function saveHrOnboarding(formData: FormData) {
   const firstTime = !user.hrProfile;
 
   const name = String(formData.get("name") ?? "").trim();
-  const phone = String(formData.get("phone") ?? "").trim();
+  const phone = String(formData.get("phone") ?? "").trim() || null;
   const hotelName = String(formData.get("hotelName") ?? "").trim();
   const address = String(formData.get("address") ?? "").trim();
   let city = String(formData.get("city") ?? "").trim().slice(0, 80) || null;

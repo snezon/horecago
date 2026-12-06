@@ -140,7 +140,7 @@ export async function addTeamMember(formData: FormData) {
   }).catch(() => {});
 
   revalidatePath("/hr/settings");
-  redirect(`/hr/settings?invited=${encodeURIComponent(email)}`);
+  redirect(`/hr/settings?invited=${encodeURIComponent(email)}#setup-guide`);
 }
 
 export async function transferOwnershipAction(formData: FormData) {
@@ -347,18 +347,21 @@ export async function toggleAgencyLink(formData: FormData) {
 
 export async function updateOrgRequisites(formData: FormData) {
   const { ctx } = await requireTeamAccess();
-  const name = String(formData.get("name") ?? "").trim() || ctx.org.name;
-  const legalName = String(formData.get("legalName") ?? "").trim() || null;
-  const inn = String(formData.get("inn") ?? "").trim() || null;
-  const kpp = String(formData.get("kpp") ?? "").trim() || null;
+  const name = String(formData.get("name") ?? "").trim();
+  const legalName = String(formData.get("legalName") ?? "").trim();
+  const inn = String(formData.get("inn") ?? "").replace(/\D/g, "").trim();
+  const kpp = String(formData.get("kpp") ?? "").replace(/\D/g, "").trim() || null;
   const edoId = String(formData.get("edoId") ?? "").trim() || null;
-  const address = String(formData.get("address") ?? "").trim() || null;
-  const plan =
-    ctx.membership.role === "OWNER"
-      ? String(formData.get("plan")) === "PREMIUM"
-        ? "PREMIUM"
-        : "FREE"
-      : ctx.org.plan;
+  const address = String(formData.get("address") ?? "").trim();
+
+  if (
+    name.length < 2 ||
+    legalName.length < 2 ||
+    (inn.length !== 10 && inn.length !== 12) ||
+    address.length < 5
+  ) {
+    redirect("/hr/settings?error=requisites#requisites");
+  }
 
   let lat: number | undefined;
   let lng: number | undefined;
@@ -381,7 +384,6 @@ export async function updateOrgRequisites(formData: FormData) {
       kpp,
       edoId,
       address,
-      plan,
       ...(lat !== undefined ? { lat } : {}),
       ...(lng !== undefined ? { lng } : {}),
       ...(city ? { city, cityKey: cityKeyOf(city) } : {}),
@@ -389,6 +391,8 @@ export async function updateOrgRequisites(formData: FormData) {
   });
   revalidatePath("/hr/settings");
   revalidatePath("/hr/analytics");
+  revalidatePath("/hr");
+  redirect("/hr/settings?saved=requisites#setup-guide");
 }
 
 export async function regenerateJoinCodeAction() {

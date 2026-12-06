@@ -54,6 +54,20 @@ html[data-miniapp] main {
   .input {
     @apply w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-black/35 transition-colors focus:outline-none focus:border-[#4F46E5];
   }
+  select,
+  select.input {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    padding-right: 2.25rem !important;
+    max-width: 100%;
+    min-width: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2352525B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem 1rem;
+    text-overflow: ellipsis;
+  }
   .label {
     @apply block text-sm font-medium text-black/75 mb-1.5;
   }

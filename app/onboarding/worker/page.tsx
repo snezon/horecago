@@ -5,6 +5,7 @@ import { toDateInput } from "@/lib/datetime";
 import { LocationFields } from "@/app/_components/LocationFields";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerPassportFields } from "@/app/_components/WorkerPassportFields";
+import { PhoneInput } from "@/app/_components/PhoneInput";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { saveWorkerOnboarding } from "./actions";
 
@@ -45,7 +46,7 @@ export default async function WorkerOnboardingPage({
           </div>
           <div>
             <label className="label">Телефон</label>
-            <input name="phone" className="input" defaultValue={user.phone ?? ""} required placeholder="+7..." />
+            <PhoneInput name="phone" defaultValue={user.phone} required />
           </div>
         </div>
         <LocationFields
