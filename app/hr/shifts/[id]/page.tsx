@@ -570,12 +570,23 @@ export default async function HRShiftPage({
                             )}
                             {clearance?.sbStatus === "APPROVED" && (
                               <span className="badge-success inline-flex items-center gap-1">
-                                <ShieldCheck className="w-3 h-3" /> СБ ок
+                                <ShieldCheck className="w-3 h-3" /> Допущен СБ
+                              </span>
+                            )}
+                            {clearance?.sbStatus === "REVISION" && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900"
+                                title={clearance.sbReason || "Отклонён на доработку"}
+                              >
+                                <ShieldAlert className="w-3 h-3" /> Доработка СБ
                               </span>
                             )}
                             {clearance?.sbStatus === "REJECTED" && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800">
-                                <ShieldAlert className="w-3 h-3" /> Отказ СБ
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800"
+                                title={clearance.sbReason || "Не допущен СБ (финальный блок)"}
+                              >
+                                <ShieldAlert className="w-3 h-3" /> Не допущен СБ
                               </span>
                             )}
                             {clearance?.listStatus === "TOP" && (

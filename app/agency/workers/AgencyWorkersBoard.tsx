@@ -69,9 +69,15 @@ export interface AgencyWorkerRow {
   hasPassport: boolean;
   npdStatus: string | null;
   hasJump: boolean;
-  sbState: "APPROVED" | "PENDING" | "BLOCKED" | "NONE";
+  sbState: "APPROVED" | "REVISION" | "PENDING" | "BLOCKED" | "NONE";
   isTop: boolean;
   sbHotelsLabel: string | null;
+  clearances: {
+    orgName: string;
+    sbStatus: string;
+    sbReason: string | null;
+    listStatus: string;
+  }[];
   shiftsCount: number;
   avgRating: number | null;
   ratingsCount: number;
@@ -108,20 +114,23 @@ interface Props {
   bannerError?: string;
 }
 
-type TabKey = "all" | "top" | "approved" | "invited";
+type TabKey = "all" | "top" | "invited";
 type SortKey = "rating" | "shifts" | "name";
 
 function sbPill(state: AgencyWorkerRow["sbState"]) {
   if (state === "APPROVED") {
-    return { label: "Допущен", cls: "bg-[#A3D133] text-[#1A2E05]" };
+    return { label: "Допущен СБ", cls: "bg-[#A3D133] text-[#1A2E05]" };
+  }
+  if (state === "REVISION") {
+    return { label: "Доработка СБ", cls: "bg-[#FEF3C7] text-[#92400E]" };
   }
   if (state === "BLOCKED") {
-    return { label: "Отказ / ЧС", cls: "bg-[#FBCFE8] text-[#9D174D]" };
+    return { label: "Не допущен", cls: "bg-[#FBCFE8] text-[#9D174D]" };
   }
   if (state === "PENDING") {
-    return { label: "На проверке", cls: "bg-[#FEF3C7] text-[#92400E]" };
+    return { label: "На проверке СБ", cls: "bg-[#FEF3C7] text-[#92400E]" };
   }
-  return { label: "Новый", cls: "bg-black/[0.06] text-black/60" };
+  return { label: "Не проверялся", cls: "bg-black/[0.06] text-black/60" };
 }
 
 function ratingBadgeStyle(rating: number): string {
@@ -311,24 +320,25 @@ export function AgencyWorkersBoard({
 
   const counts = useMemo(() => {
     let top = 0;
-    let approved = 0;
     for (const w of workers) {
       if (w.isTop || (w.avgRating !== null && w.avgRating >= 4.5)) top++;
-      if (w.sbState === "APPROVED") approved++;
     }
     return {
       all: workers.length,
       top,
-      approved,
       invited: pendingRequests.length + invites.length,
     };
   }, [workers, pendingRequests, invites]);
+
+  const editingWorker = useMemo(
+    () => (editingWorkerId ? workers.find((w) => w.id === editingWorkerId) ?? null : null),
+    [editingWorkerId, workers],
+  );
 
   const filteredWorkers = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = workers.filter((w) => {
       if (tab === "top" && !w.isTop && (w.avgRating === null || w.avgRating < 4.5)) return false;
-      if (tab === "approved" && w.sbState !== "APPROVED") return false;
       if (posFilter !== "ALL" && !w.positions.includes(posFilter)) return false;
       if (q) {
         const hay = `${w.name} ${w.phone ?? ""} ${w.homeAddress ?? ""} ${w.positions.join(" ")}`.toLowerCase();
@@ -404,7 +414,6 @@ export function AgencyWorkersBoard({
               { key: "all", label: "База агентства", count: counts.all },
               { key: "invited", label: "Приглашения и запросы", count: counts.invited },
               { key: "top", label: "Топ-рейтинг", count: counts.top },
-              { key: "approved", label: "Допущены", count: counts.approved },
             ] as const
           ).map((item) => {
             const active = tab === item.key;
@@ -1171,6 +1180,58 @@ export function AgencyWorkersBoard({
                     name="passportNumber"
                     value={formPassportFull.replace(/\D/g, "").slice(4, 10)}
                   />
+
+                  {editingWorker && (
+                    <div className="rounded-2xl bg-[#FAFAFB] border border-black/[0.07] p-3.5 space-y-2">
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-black/45">
+                        Допуск СБ по отелям
+                      </div>
+                      {editingWorker.clearances.length === 0 ? (
+                        <div className="text-xs font-light text-black/55">
+                          Ещё не проходил проверку СБ. Статус появится автоматически после подачи на смену в отель.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {editingWorker.clearances.map((c, idx) => {
+                            const state: AgencyWorkerRow["sbState"] =
+                              c.sbStatus === "REJECTED" || c.listStatus === "BLACKLIST"
+                                ? "BLOCKED"
+                                : c.sbStatus === "REVISION"
+                                  ? "REVISION"
+                                  : c.sbStatus === "APPROVED"
+                                    ? "APPROVED"
+                                    : "PENDING";
+                            const pill = sbPill(state);
+                            return (
+                              <div
+                                key={`${c.orgName}-${idx}`}
+                                className="rounded-xl bg-white border border-black/[0.06] px-3 py-2 space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-medium text-[#111111] truncate">
+                                    {c.orgName}
+                                  </span>
+                                  <span
+                                    className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap ${pill.cls}`}
+                                  >
+                                    {pill.label}
+                                  </span>
+                                </div>
+                                {c.sbReason && (c.sbStatus === "REVISION" || c.sbStatus === "REJECTED") && (
+                                  <div className="text-[11px] text-black/65">
+                                    <span className="font-medium">Причина:</span> {c.sbReason}
+                                    {c.sbStatus === "REVISION" && (
+                                      <span className="text-black/45"> — исправьте и подайте повторно</span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* 1. Скан паспорта / медкнижки */}
                   <DocumentScannerButton onScanned={applyScannedDoc} />

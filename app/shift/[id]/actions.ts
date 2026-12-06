@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { autoHireOnApplication } from "@/lib/domain/auto-hire";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
+import { checkWorkerEligibility } from "@/lib/domain/vms";
 
 export async function applyToShift(formData: FormData) {
   const user = await requireUser();
@@ -30,6 +31,12 @@ export async function applyToShift(formData: FormData) {
   // Фото обязательно: заказчик нанимает человека, а не строку, и по безликим
   // откликам он просто не выбирает.
   if (!user.workerProfile.photoUrl) redirect("/profile?need=photo");
+
+  // Финальный блок СБ (REJECTED) или Чёрный список отеля запрещают отклик
+  if (shift.orgId) {
+    const elig = await checkWorkerEligibility(shift.orgId, user.id);
+    if (!elig.allowed) return;
+  }
 
   // Повторное нажатие не должно порождать второе письмо заказчику, поэтому
   // отличаем новый отклик от уже существующего, а не полагаемся на upsert.
@@ -64,11 +71,20 @@ export async function applyToShift(formData: FormData) {
   if (!existing) {
     await notifyNewApplication(application.id);
     if (shift.orgId) {
-      await prisma.workerOrgClearance.upsert({
+      const existingClearance = await prisma.workerOrgClearance.findUnique({
         where: { orgId_workerId: { orgId: shift.orgId, workerId: user.id } },
-        update: {},
-        create: { orgId: shift.orgId, workerId: user.id, sbStatus: "PENDING", listStatus: "NONE" },
+        select: { sbStatus: true },
       });
+      if (!existingClearance) {
+        await prisma.workerOrgClearance.create({
+          data: { orgId: shift.orgId, workerId: user.id, sbStatus: "PENDING", listStatus: "NONE" },
+        });
+      } else if (existingClearance.sbStatus === "REVISION") {
+        await prisma.workerOrgClearance.update({
+          where: { orgId_workerId: { orgId: shift.orgId, workerId: user.id } },
+          data: { sbStatus: "PENDING", sbReason: null },
+        });
+      }
       await notifySecurityPending({
         orgId: shift.orgId,
         workerId: user.id,

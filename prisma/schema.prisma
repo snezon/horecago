@@ -164,7 +164,8 @@ model WorkerOrgClearance {
   id             String    @id @default(cuid())
   orgId          String
   workerId       String
-  sbStatus       String    @default("PENDING") // "PENDING" | "APPROVED" | "REJECTED"
+  sbStatus       String    @default("PENDING") // "PENDING" | "APPROVED" | "REVISION" | "REJECTED"
+  sbReason       String?   // Причина отклонения на доработку (REVISION) или финального недопуска (REJECTED)
   sbReviewedAt   DateTime?
   sbReviewedById String?
   sbExpiresAt    DateTime?

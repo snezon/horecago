@@ -77,20 +77,24 @@ export function billableHoursOf(
 }
 
 /**
- * Проверка допуска работника в отель перед подачей кандидатуры агентством:
- * блокирует Чёрный список и отклонённых СБ независимо от того, какое агентство
- * пытается провести человека.
+ * Проверка допуска работника в отель перед подачей кандидатуры:
+ * блокирует Чёрный список и финальный недопуск СБ (REJECTED) независимо от агентства.
+ * Статус REVISION («Отклонён на доработку») повторную подачу РАЗРЕШАЕТ.
  */
 export async function checkWorkerEligibility(
   clientOrgId: string,
   workerId: string,
-): Promise<{ allowed: boolean; reason?: string; clearance?: { sbStatus: string; listStatus: string } }> {
+): Promise<{
+  allowed: boolean;
+  reason?: string;
+  clearance?: { sbStatus: string; sbReason?: string | null; listStatus: string };
+}> {
   const clearance = await prisma.workerOrgClearance.findUnique({
     where: { orgId_workerId: { orgId: clientOrgId, workerId } },
   });
 
   if (!clearance) {
-    return { allowed: true, clearance: { sbStatus: "PENDING", listStatus: "NONE" } };
+    return { allowed: true, clearance: { sbStatus: "PENDING", sbReason: null, listStatus: "NONE" } };
   }
 
   if (clearance.listStatus === "BLACKLIST") {
@@ -104,7 +108,9 @@ export async function checkWorkerEligibility(
   if (clearance.sbStatus === "REJECTED") {
     return {
       allowed: false,
-      reason: "Служба безопасности отеля отклонила допуск этого работника.",
+      reason: clearance.sbReason
+        ? `СБ отеля: не допущен (финальный блок). Причина: ${clearance.sbReason}`
+        : "Служба безопасности отеля не допустила этого работника на объект (финальный блок).",
       clearance,
     };
   }

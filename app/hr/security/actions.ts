@@ -82,16 +82,21 @@ export async function setSecurityStatus(formData: FormData) {
 
   const workerId = String(formData.get("workerId") ?? "");
   const status = String(formData.get("sbStatus") ?? "PENDING");
-  if (!workerId || !["APPROVED", "REJECTED", "PENDING"].includes(status)) return;
+  const rawReason = String(formData.get("sbReason") ?? "").trim().slice(0, 300);
+  const returnTab = String(formData.get("returnTab") ?? "PENDING");
+  if (!workerId || !["APPROVED", "REVISION", "REJECTED", "PENDING"].includes(status)) return;
   if (!(await workerRelatedToOrg(workerId, ctx.org.id))) return;
 
   const now = new Date();
   const expires = status === "APPROVED" ? new Date(now.getTime() + 365 * 86_400_000) : null;
+  const sbReason =
+    status === "REVISION" || status === "REJECTED" ? rawReason || null : null;
 
   await prisma.workerOrgClearance.upsert({
     where: { orgId_workerId: { orgId: ctx.org.id, workerId } },
     update: {
       sbStatus: status,
+      sbReason,
       sbReviewedAt: now,
       sbReviewedById: user.id,
       sbExpiresAt: expires,
@@ -100,24 +105,29 @@ export async function setSecurityStatus(formData: FormData) {
       orgId: ctx.org.id,
       workerId,
       sbStatus: status,
+      sbReason,
       sbReviewedAt: now,
       sbReviewedById: user.id,
       sbExpiresAt: expires,
     },
   });
 
-  if (status === "REJECTED") {
+  if (status === "REVISION" || status === "REJECTED") {
     await notifySecurityRejectedToAgency({
       orgId: ctx.org.id,
       orgName: ctx.org.name,
       workerId,
+      decision: status,
+      reason: sbReason,
     }).catch(() => {});
   }
 
   revalidatePath("/hr/security");
   revalidatePath("/hr/checkin");
   revalidatePath("/hr");
-  redirect("/hr/security?saved=1");
+  revalidatePath("/agency/workers");
+  revalidatePath("/agency/shifts");
+  redirect(`/hr/security?tab=${encodeURIComponent(returnTab)}&saved=1`);
 }
 
 export async function setWorkerListStatus(formData: FormData) {
@@ -131,6 +141,7 @@ export async function setWorkerListStatus(formData: FormData) {
   const workerId = String(formData.get("workerId") ?? "");
   const listStatus = String(formData.get("listStatus") ?? "NONE");
   const gradeNote = String(formData.get("gradeNote") ?? "").trim() || undefined;
+  const returnTab = String(formData.get("returnTab") ?? "PENDING");
   if (!workerId || !["NONE", "TOP", "BLACKLIST"].includes(listStatus)) return;
   if (!(await workerRelatedToOrg(workerId, ctx.org.id))) return;
 
@@ -143,4 +154,6 @@ export async function setWorkerListStatus(formData: FormData) {
   revalidatePath("/hr/security");
   revalidatePath("/hr/checkin");
   revalidatePath("/hr/analytics");
+  revalidatePath("/agency/workers");
+  redirect(`/hr/security?tab=${encodeURIComponent(returnTab)}&saved=1`);
 }

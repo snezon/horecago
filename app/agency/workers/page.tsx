@@ -111,15 +111,18 @@ export default async function AgencyWorkersPage({
     const blocked = clearances.some((c) => c.sbStatus === "REJECTED" || c.listStatus === "BLACKLIST");
     const isTop = clearances.some((c) => c.listStatus === "TOP");
     const approved = clearances.filter((c) => c.sbStatus === "APPROVED");
+    const revision = clearances.some((c) => c.sbStatus === "REVISION");
     const pending = clearances.some((c) => c.sbStatus === "PENDING");
 
     const sbState: AgencyWorkerRow["sbState"] = blocked
       ? "BLOCKED"
-      : approved.length > 0
-        ? "APPROVED"
-        : pending
-          ? "PENDING"
-          : "NONE";
+      : revision
+        ? "REVISION"
+        : approved.length > 0
+          ? "APPROVED"
+          : pending
+            ? "PENDING"
+            : "NONE";
 
     const feedback: AgencyWorkerRow["feedback"] = [];
     const scores: number[] = [];
@@ -191,6 +194,12 @@ export default async function AgencyWorkersPage({
       isTop,
       sbHotelsLabel:
         approved.length > 0 ? approved.map((c) => c.org.name).slice(0, 2).join(", ") : null,
+      clearances: clearances.map((c) => ({
+        orgName: c.org.name,
+        sbStatus: c.sbStatus,
+        sbReason: c.sbReason ?? null,
+        listStatus: c.listStatus,
+      })),
       shiftsCount: w.applications.length,
       avgRating,
       ratingsCount: scores.length,

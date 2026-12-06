@@ -318,18 +318,28 @@ export async function submitAgencyCandidate(formData: FormData) {
     },
   });
 
-  // Создаём запись ожидания СБ, если работник впервые заходит в этот отель
+  // Создаём запись ожидания СБ при первом заходе; если ранее был возврат на доработку (REVISION) —
+  // возвращаем кандидата в очередь PENDING на повторную проверку СБ.
   if (shift.orgId) {
-    await prisma.workerOrgClearance.upsert({
+    const existingClearance = await prisma.workerOrgClearance.findUnique({
       where: { orgId_workerId: { orgId: shift.orgId, workerId } },
-      update: {},
-      create: {
-        orgId: shift.orgId,
-        workerId,
-        sbStatus: "PENDING",
-        listStatus: "NONE",
-      },
+      select: { sbStatus: true },
     });
+    if (!existingClearance) {
+      await prisma.workerOrgClearance.create({
+        data: {
+          orgId: shift.orgId,
+          workerId,
+          sbStatus: "PENDING",
+          listStatus: "NONE",
+        },
+      });
+    } else if (existingClearance.sbStatus === "REVISION") {
+      await prisma.workerOrgClearance.update({
+        where: { orgId_workerId: { orgId: shift.orgId, workerId } },
+        data: { sbStatus: "PENDING", sbReason: null },
+      });
+    }
   }
 
   await notifyNewApplication(submittedApp.id).catch(() => {});

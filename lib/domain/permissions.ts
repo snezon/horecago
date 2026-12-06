@@ -71,15 +71,15 @@ export const ROLE_PRESETS: Record<
   HR: {
     label: "HR отеля",
     role: "MANAGER",
-    permissions: ["SHIFTS", "AGENCIES", "TIMESHEET", "ANALYTICS"],
+    permissions: ["SHIFTS", "AGENCIES", "SECURITY", "TIMESHEET", "ANALYTICS"],
   },
   SUPERVISOR: {
     label: "Супервайзер смены",
     role: "SUPERVISOR",
-    permissions: ["SHIFTS", "CHECKIN"],
+    permissions: ["SHIFTS", "CHECKIN", "SECURITY"],
   },
   SECURITY: {
-    label: "Проверка допусков (СБ)",
+    label: "Служба безопасности (СБ)",
     role: "MANAGER",
     permissions: ["SECURITY"],
   },

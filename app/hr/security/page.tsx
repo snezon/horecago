@@ -1,10 +1,23 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ShieldCheck, ShieldAlert, FileText, Star, Ban, Clock, ScanSearch } from "lucide-react";
+import {
+  ShieldCheck,
+  ShieldAlert,
+  FileText,
+  Star,
+  Ban,
+  Clock,
+  ScanSearch,
+  Download,
+  UserPlus,
+  RotateCcw,
+} from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import type { VerificationReportDetails } from "@/lib/domain/verification";
-import { setSecurityStatus, setWorkerListStatus, saveAndVerifyCandidate } from "./actions";
+import { saveAndVerifyCandidate } from "./actions";
+import { SecurityDecisionControls } from "./SecurityDecisionControls";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +79,7 @@ export default async function SecurityQueuePage({
     {
       worker: (typeof clearances)[number]["worker"];
       sbStatus: string;
+      sbReason: string | null;
       sbExpiresAt: Date | null;
       listStatus: string;
       gradeNote: string | null;
@@ -77,6 +91,7 @@ export default async function SecurityQueuePage({
     byWorker.set(c.workerId, {
       worker: c.worker,
       sbStatus: c.sbStatus,
+      sbReason: c.sbReason,
       sbExpiresAt: c.sbExpiresAt,
       listStatus: c.listStatus,
       gradeNote: c.gradeNote,
@@ -90,6 +105,7 @@ export default async function SecurityQueuePage({
       byWorker.set(app.workerId, {
         worker: app.worker,
         sbStatus: "PENDING",
+        sbReason: null,
         sbExpiresAt: null,
         listStatus: "NONE",
         gradeNote: null,
@@ -117,50 +133,78 @@ export default async function SecurityQueuePage({
   const counts = {
     PENDING: allRows.filter((r) => r.sbStatus === "PENDING").length,
     APPROVED: allRows.filter((r) => r.sbStatus === "APPROVED").length,
-    REJECTED: allRows.filter((r) => r.sbStatus === "REJECTED").length,
-    BLACKLIST: allRows.filter((r) => r.listStatus === "BLACKLIST").length,
+    REVISION: allRows.filter((r) => r.sbStatus === "REVISION").length,
+    REJECTED: allRows.filter((r) => r.sbStatus === "REJECTED" || r.listStatus === "BLACKLIST").length,
     TOP: allRows.filter((r) => r.listStatus === "TOP").length,
   };
 
   const filtered = allRows.filter((r) => {
     if (tab === "PENDING") return r.sbStatus === "PENDING";
     if (tab === "APPROVED") return r.sbStatus === "APPROVED";
-    if (tab === "REJECTED") return r.sbStatus === "REJECTED";
-    if (tab === "BLACKLIST") return r.listStatus === "BLACKLIST";
+    if (tab === "REVISION") return r.sbStatus === "REVISION";
+    if (tab === "REJECTED") return r.sbStatus === "REJECTED" || r.listStatus === "BLACKLIST";
     if (tab === "TOP") return r.listStatus === "TOP";
     return true;
   });
 
   const tabs = [
     { key: "PENDING", label: `На проверке (${counts.PENDING})` },
-    { key: "APPROVED", label: `Допущены (${counts.APPROVED})` },
-    { key: "REJECTED", label: `Отклонены (${counts.REJECTED})` },
+    { key: "APPROVED", label: `Допущены СБ (${counts.APPROVED})` },
+    { key: "REVISION", label: `На доработке (${counts.REVISION})` },
+    { key: "REJECTED", label: `Не допущены (${counts.REJECTED})` },
     { key: "TOP", label: `Топ-лист (${counts.TOP})` },
-    { key: "BLACKLIST", label: `Чёрный список (${counts.BLACKLIST})` },
   ];
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Допуски и документы</div>
-        <h1 className="text-3xl font-bold text-ink-900">Допуски сотрудников, Топ и Чёрный списки</h1>
-        <p className="text-sm text-ink-500 mt-1">
-          Проверка паспортов и медкнижек, допуск на объект, Топ-лист и Чёрный список сотрудников.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <div className="text-xs font-light text-black/45 mb-1">Допуски СБ и документы</div>
+          <h1 className="text-3xl font-medium tracking-[-0.02em] text-[#111111]">
+            Проверка СБ и допуски на объект
+          </h1>
+          <p className="text-sm font-light text-black/55 mt-1 max-w-2xl">
+            Ручной путь: выгрузите список на проверку в Excel, отправьте в СБ и отметьте статусы.
+            Или выдайте отдельный аккаунт СБ — все новые отклики будут падать им автоматически.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <a
+            href={`/api/hr/export-sb?tab=${encodeURIComponent(tab)}`}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Выгрузить для СБ (Excel)
+          </a>
+          {ctx.can("TEAM") && (
+            <Link
+              href="/hr/settings?tab=team"
+              className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.12] bg-white px-4 py-2 text-xs font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Выдать аккаунт СБ
+            </Link>
+          )}
+        </div>
       </div>
 
       {searchParams.saved === "1" && (
         <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
-          Изменения сохранены.
+          Решение СБ сохранено.
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex items-center gap-6 overflow-x-auto border-b border-black/[0.08]">
         {tabs.map((t) => (
           <a
             key={t.key}
             href={`/hr/security?tab=${t.key}`}
-            className={tab === t.key ? "chip-active" : "chip-default"}
+            className={`pb-3 text-sm whitespace-nowrap -mb-px border-b-2 transition-colors ${
+              tab === t.key
+                ? "border-[#111111] text-[#111111] font-medium"
+                : "border-transparent text-black/45 hover:text-[#111111]"
+            }`}
           >
             {t.label}
           </a>
@@ -204,12 +248,17 @@ export default async function SecurityQueuePage({
                       )}
                       {row.sbStatus === "PENDING" && (
                         <span className="badge-warning inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" /> Ждёт проверку СБ
+                          <Clock className="w-3 h-3" /> На проверке СБ
+                        </span>
+                      )}
+                      {row.sbStatus === "REVISION" && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FEF3C7] text-[#92400E]">
+                          <RotateCcw className="w-3 h-3" /> Отклонён (доработка)
                         </span>
                       )}
                       {row.sbStatus === "REJECTED" && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">
-                          <ShieldAlert className="w-3 h-3" /> Отклонён СБ
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FFF1F2] text-[#BE123C]">
+                          <ShieldAlert className="w-3 h-3" /> Не допущен (блок)
                         </span>
                       )}
                       {row.listStatus === "TOP" && (
@@ -248,34 +297,26 @@ export default async function SecurityQueuePage({
                       {skills.length > 0 && <span>· {skills.join(", ")}</span>}
                     </div>
                   </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <form action={setSecurityStatus}>
-                      <input type="hidden" name="workerId" value={row.worker.id} />
-                      <input type="hidden" name="sbStatus" value="APPROVED" />
-                      <button className="btn-accent !py-1.5 !px-3 text-xs">Допустить</button>
-                    </form>
-                    <form action={setSecurityStatus}>
-                      <input type="hidden" name="workerId" value={row.worker.id} />
-                      <input type="hidden" name="sbStatus" value="REJECTED" />
-                      <button className="btn-secondary !py-1.5 !px-3 text-xs text-red-700">Отклонить СБ</button>
-                    </form>
-                    <form action={setWorkerListStatus}>
-                      <input type="hidden" name="workerId" value={row.worker.id} />
-                      <input type="hidden" name="listStatus" value={row.listStatus === "TOP" ? "NONE" : "TOP"} />
-                      <button className="btn-ghost !py-1.5 !px-2.5 text-xs">
-                        {row.listStatus === "TOP" ? "Убрать из Топа" : "В Топ"}
-                      </button>
-                    </form>
-                    <form action={setWorkerListStatus}>
-                      <input type="hidden" name="workerId" value={row.worker.id} />
-                      <input type="hidden" name="listStatus" value={row.listStatus === "BLACKLIST" ? "NONE" : "BLACKLIST"} />
-                      <button className="btn-ghost !py-1.5 !px-2.5 text-xs text-red-700">
-                        {row.listStatus === "BLACKLIST" ? "Разблокировать" : "В Чёрный список"}
-                      </button>
-                    </form>
-                  </div>
                 </div>
+
+                {row.sbReason && (row.sbStatus === "REVISION" || row.sbStatus === "REJECTED") && (
+                  <div
+                    className={`rounded-xl px-3.5 py-2 text-xs ${
+                      row.sbStatus === "REVISION"
+                        ? "bg-[#FEF3C7]/60 text-[#78350F]"
+                        : "bg-[#FFF1F2] text-[#9F1239]"
+                    }`}
+                  >
+                    <span className="font-medium">Причина СБ:</span> {row.sbReason}
+                  </div>
+                )}
+
+                <SecurityDecisionControls
+                  workerId={row.worker.id}
+                  sbStatus={row.sbStatus}
+                  listStatus={row.listStatus}
+                  currentTab={tab}
+                />
 
                 {/* Данные для автопроверки (Паспорт · ИНН / Jump Т-Банк · Медкнижка) */}
                 <form

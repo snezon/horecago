@@ -82,13 +82,16 @@ export async function notifySecurityPending(params: {
 }
 
 /**
- * При отказе СБ отеля уведомляет HR-агентство (если кандидат подан от агентства),
- * чтобы оно оперативно подобрало замену. Самому кандидату уведомление НЕ отправляется.
+ * При отказе или возврате на доработку СБ отеля уведомляет HR-агентство (если кандидат от агентства),
+ * чтобы оно либо устранило замечания и подало повторно (REVISION), либо подобрало замену (REJECTED).
+ * Самому кандидату уведомление о финальном недопуске НЕ отправляется.
  */
 export async function notifySecurityRejectedToAgency(params: {
   orgId: string;
   orgName: string;
   workerId: string;
+  decision?: "REVISION" | "REJECTED";
+  reason?: string | null;
 }): Promise<number> {
   const [worker, orgApps, activeReps] = await Promise.all([
     prisma.user.findUnique({
@@ -125,19 +128,30 @@ export async function notifySecurityRejectedToAgency(params: {
   });
   const uniqueUsers = Array.from(new Set(members.map((m) => m.userId)));
   const workerName = worker.name?.trim() || worker.email;
+  const isRevision = params.decision === "REVISION";
+  const reasonLine = params.reason?.trim() ? `Причина: ${params.reason.trim()}` : null;
 
   let sent = 0;
   await Promise.all(
     uniqueUsers.map(async (uid) => {
       const res = await notify(uid, {
-        kind: "SECURITY_REJECTED",
-        title: `⛔ Отказ СБ: ${workerName}`,
-        body: [
-          `Служба безопасности отеля «${params.orgName}» не согласовала кандидата ${workerName}.`,
-          "Вы можете оперативно предложить замену на открытые смены отеля.",
-        ].join("\n"),
-        url: "/agency/shifts",
-        buttonText: "Подобрать замену",
+        kind: isRevision ? "SECURITY_REVISION" : "SECURITY_REJECTED",
+        title: isRevision
+          ? `⚠️ СБ вернула на доработку: ${workerName}`
+          : `⛔ СБ: не допущен — ${workerName}`,
+        body: isRevision
+          ? [
+              `Служба безопасности отеля «${params.orgName}» отклонила кандидата ${workerName} с возможностью повторной подачи.`,
+              ...(reasonLine ? [reasonLine] : []),
+              "Исправьте данные в карточке сотрудника и подайте кандидатуру повторно.",
+            ].join("\n")
+          : [
+              `Служба безопасности отеля «${params.orgName}» не допустила кандидата ${workerName} (финальный блок на объект).`,
+              ...(reasonLine ? [reasonLine] : []),
+              "Вы можете оперативно предложить замену на открытые смены отеля.",
+            ].join("\n"),
+        url: isRevision ? "/agency/workers" : "/agency/shifts",
+        buttonText: isRevision ? "Открыть карточку" : "Подобрать замену",
       });
       if (res.saved) sent += 1;
     }),
