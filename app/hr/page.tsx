@@ -8,7 +8,6 @@ import { isBurned } from "@/lib/domain/feed-days";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
 import { ensureOrgJoinCode } from "@/lib/domain/workspace";
-import { appUrl } from "@/lib/app-url";
 import { OnboardingGuide, type GuideStep, type GuideShareAction } from "@/app/_components/OnboardingGuide";
 import { ShiftsBoard, type ShiftBoardItem } from "./ShiftsBoard";
 
@@ -158,7 +157,6 @@ export default async function HRDashboardPage() {
   const hasPublishedShifts = shifts.some((s) => s.status === "OPEN" || s.status === "CLOSED");
   const hasAnyRequests = shifts.length > 0;
   const hasHired = shifts.some((s) => s.hiredCount > 0);
-  const agencyInviteUrl = appUrl("/register?role=AGENCY").toString();
 
   const canTeam = ctx.can("TEAM");
   const guideSteps: GuideStep[] = canDispatch
@@ -232,11 +230,6 @@ export default async function HRDashboardPage() {
           label: "Код для команды",
           value: joinCode,
           hint: "Сотрудники вводят этот код при входе или в переключателе организаций",
-        },
-        {
-          label: "Ссылка для HR-агентств",
-          value: agencyInviteUrl,
-          hint: "Агентства независимы — после регистрации они сразу увидят ваши открытые смены",
         },
       ]
     : [];
