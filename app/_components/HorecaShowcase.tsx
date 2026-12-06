@@ -18,14 +18,8 @@ export function HorecaShowcase() {
         </p>
         <div className="flex items-center justify-center gap-3 pt-2 flex-wrap">
           <Link
-            href="/login"
-            className="inline-flex items-center justify-center px-8 py-3.5 rounded-full bg-[#111111] text-white text-[15px] font-medium hover:bg-[#2A2A2A] transition-all active:scale-[0.98]"
-          >
-            Войти
-          </Link>
-          <Link
             href="#consultation"
-            className="inline-flex items-center justify-center px-8 py-3.5 rounded-full bg-[#F4F4F5] text-[#111111] text-[15px] font-medium hover:bg-[#E9E9EC] transition-all"
+            className="inline-flex items-center justify-center px-8 py-3.5 rounded-full bg-[#111111] text-white text-[15px] font-medium hover:bg-[#2A2A2A] transition-all active:scale-[0.98]"
           >
             Запросить внедрение
           </Link>

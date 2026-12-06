@@ -634,21 +634,11 @@ export function AgencyWorkersBoard({
           <p className="text-base font-medium text-[#111111] mb-1">
             {workers.length === 0 ? "В базе агентства пока нет сотрудников" : "Никто не найден по фильтру"}
           </p>
-          <p className="text-sm font-light text-black/50 mb-5">
-            Добавьте сотрудника по ИНН/телефону с автоподтягиванием из Jump и укажите адрес проживания.
+          <p className="text-sm font-light text-black/50 max-w-md mx-auto">
+            {workers.length === 0
+              ? "Нажмите «Добавить сотрудника» выше — можно быстро завести карточку по фото паспорта и медкнижки или отправить приглашение на email."
+              : "Попробуйте изменить поисковый запрос или сбросить фильтр по должностям."}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              resetAddForm();
-              setAddMode("quick");
-              setAddOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-sm font-medium"
-          >
-            <Plus className="w-4 h-4" />
-            Добавить сотрудника
-          </button>
         </div>
       ) : (
         <>
