@@ -8,12 +8,10 @@ import {
   User,
   ChevronDown,
   Check,
-  KeyRound,
   Plus,
   X,
   Loader2,
   Clock,
-  CheckCircle2,
   AlertCircle,
 } from "lucide-react";
 import type { PendingJoinSummary, WorkspaceOption } from "@/lib/domain/workspace";
@@ -25,13 +23,8 @@ interface Props {
 
 export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [joinOpen, setJoinOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [switching, setSwitching] = useState<string | null>(null);
-  const [code, setCode] = useState("");
-  const [note, setNote] = useState("");
-  const [joinLoading, setJoinLoading] = useState(false);
-  const [joinMsg, setJoinMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [orgType, setOrgType] = useState<"CLIENT" | "AGENCY">("CLIENT");
   const [orgName, setOrgName] = useState("");
   const [orgCity, setOrgCity] = useState("Москва");
@@ -84,16 +77,13 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!joinOpen && !createOpen) return;
+    if (!createOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setJoinOpen(false);
-        setCreateOpen(false);
-      }
+      if (e.key === "Escape") setCreateOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [joinOpen, createOpen]);
+  }, [createOpen]);
 
   const handleSwitch = async (orgId: string | null) => {
     const key = orgId ?? "PERSONAL";
@@ -110,41 +100,6 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
       }
     } finally {
       setSwitching(null);
-    }
-  };
-
-  const handleJoinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!code.trim()) return;
-    setJoinLoading(true);
-    setJoinMsg(null);
-    try {
-      const res = await fetch("/api/workspace/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: code.trim(), note: note.trim() || undefined }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        message?: string;
-        error?: string;
-        redirectTo?: string;
-      };
-      if (!res.ok || !data.ok) {
-        setJoinMsg({ ok: false, text: data.error || "Код организации не найден" });
-        return;
-      }
-      if (data.redirectTo) {
-        window.location.href = data.redirectTo;
-        return;
-      }
-      setJoinMsg({ ok: true, text: data.message || "Заявка отправлена руководителю." });
-      setCode("");
-      setNote("");
-    } catch {
-      setJoinMsg({ ok: false, text: "Ошибка сети — попробуйте ещё раз." });
-    } finally {
-      setJoinLoading(false);
     }
   };
 
@@ -195,10 +150,10 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
         type="button"
         onClick={() => setMenuOpen((o) => !o)}
         className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#F4F4F5] hover:bg-black/[0.07] text-[#111111] text-[12px] font-medium transition-colors min-w-0 max-w-[126px] sm:max-w-[210px]"
-        title="Переключить организацию или ввести код компании"
+        title="Переключить или создать организацию"
       >
         {active && iconFor(active.orgType)}
-        <span className="truncate">{active?.name ?? "Пространство"}</span>
+        <span className="truncate">{active?.name ?? "Организация"}</span>
         <ChevronDown className="w-3.5 h-3.5 text-black/45 shrink-0" />
       </button>
 
@@ -208,7 +163,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
           <div
             ref={menuRef}
             style={{ top: menuPos.top, left: menuPos.left }}
-            className="fixed z-50 w-[285px] rounded-[22px] bg-white border border-black/[0.08] shadow-[0_18px_48px_rgba(0,0,0,0.14)] p-2 space-y-1"
+            className="fixed z-50 w-[275px] rounded-[22px] bg-white border border-black/[0.08] shadow-[0_18px_48px_rgba(0,0,0,0.14)] p-2 space-y-1"
           >
             <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-medium uppercase tracking-wider text-black/40">
               Ваши организации
@@ -275,7 +230,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
               </div>
             )}
 
-            <div className="pt-1 mt-1 border-t border-black/[0.06] space-y-0.5">
+            <div className="pt-1 mt-1 border-t border-black/[0.06]">
               <button
                 type="button"
                 onClick={() => {
@@ -288,111 +243,6 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 Создать организацию
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setJoinMsg(null);
-                  setJoinOpen(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-2xl text-xs font-medium text-[#4338CA] hover:bg-[#EEF2FF]/60 transition-colors"
-              >
-                <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                Присоединиться по коду организации
-              </button>
-            </div>
-          </div>,
-          document.body,
-        )}
-
-      {/* Модалка ввода кода организации */}
-      {joinOpen &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
-            onClick={() => setJoinOpen(false)}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div
-              className="w-full max-w-md rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-medium text-[#111111]">
-                    Присоединиться к организации
-                  </h2>
-                  <p className="text-xs font-light text-black/55 mt-1">
-                    Введите код отеля или агентства — руководитель подтвердит доступ, и вы сможете переключаться между организациями в 1 клик.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setJoinOpen(false)}
-                  className="p-1.5 rounded-full text-black/45 hover:text-[#111111] hover:bg-black/[0.05]"
-                  aria-label="Закрыть"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleJoinSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-black/65 mb-1.5">
-                    Код организации *
-                  </label>
-                  <input
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    required
-                    placeholder="Код организации"
-                    className="input !text-sm font-mono uppercase tracking-wider"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-black/65 mb-1.5">
-                    Ваша должность / отдел (для руководителя)
-                  </label>
-                  <input
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="Например: Супервайзер банкетов / HR"
-                    className="input !text-sm"
-                  />
-                </div>
-
-                {joinMsg && (
-                  <div
-                    className={`rounded-2xl px-3.5 py-2.5 text-xs flex items-start gap-2 ${
-                      joinMsg.ok
-                        ? "bg-[#ECFCCB] text-[#3F6212]"
-                        : "bg-[#FFF1F2] text-[#9F1239]"
-                    }`}
-                  >
-                    {joinMsg.ok ? (
-                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                    ) : (
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    )}
-                    <span>{joinMsg.text}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={joinLoading}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-60"
-                >
-                  {joinLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <KeyRound className="w-4 h-4" />
-                  )}
-                  Отправить заявку
-                </button>
-              </form>
             </div>
           </div>,
           document.body,

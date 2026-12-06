@@ -111,14 +111,15 @@ export interface PendingJoinSummary {
 }
 
 const ROLE_LABELS_RU: Record<string, string> = {
-  OWNER: "Управляющий",
+  OWNER: "Владелец",
+  ADMIN: "Администратор",
   MANAGER: "Менеджер / HR",
   SUPERVISOR: "Супервайзер",
 };
 
 /**
  * Список всех доступных пользователю организаций (отелей и агентств) +
- * опция личного кабинета исполнителя для Workspace Switcher в шапке.
+ * опция личного кабинета исполнителя (только если у пользователя есть профиль исполнителя).
  */
 export async function getUserWorkspaces(
   userId: string,
@@ -128,7 +129,7 @@ export async function getUserWorkspaces(
   workspaces: WorkspaceOption[];
   pendingRequests: PendingJoinSummary[];
 }> {
-  const [memberships, joinRequests] = await Promise.all([
+  const [memberships, joinRequests, workerProfile] = await Promise.all([
     prisma.membership.findMany({
       where: { userId },
       include: { org: { select: { id: true, name: true, type: true } } },
@@ -138,6 +139,10 @@ export async function getUserWorkspaces(
       where: { userId, status: "PENDING" },
       include: { org: { select: { name: true, type: true } } },
       orderBy: { createdAt: "desc" },
+    }),
+    prisma.workerProfile.findUnique({
+      where: { userId },
+      select: { userId: true },
     }),
   ]);
 
@@ -159,15 +164,18 @@ export async function getUserWorkspaces(
     active: effectiveActiveOrgId === m.org.id,
   }));
 
-  // Личный кабинет исполнителя доступен всегда, чтобы любой человек мог также выходить на смены сам
-  workspaces.push({
-    orgId: null,
-    name: "Личный кабинет",
-    orgType: "PERSONAL",
-    roleLabel: "Исполнитель",
-    department: null,
-    active: userRole === "WORKER" || effectiveActiveOrgId === null,
-  });
+  // Личный кабинет исполнителя показываем только тем, у кого реально есть профиль исполнителя
+  // или кто сейчас работает в роли WORKER (отелям и агентствам лишний пункт не нужен).
+  if (workerProfile || userRole === "WORKER" || memberships.length === 0) {
+    workspaces.push({
+      orgId: null,
+      name: "Личный кабинет",
+      orgType: "PERSONAL",
+      roleLabel: "Исполнитель",
+      department: null,
+      active: userRole === "WORKER" || effectiveActiveOrgId === null,
+    });
+  }
 
   return {
     workspaces,
