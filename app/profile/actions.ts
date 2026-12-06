@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { unlink } from "fs/promises";
 import path from "path";
 import { requireUser } from "@/lib/auth";
+import { createMagicLink } from "@/lib/auth-token";
 import { prisma } from "@/lib/db";
+import { getHotelContext } from "@/lib/domain/permissions";
 import { revokeRepresentation } from "@/lib/domain/representation";
 
 export async function saveStaffProfile(formData: FormData) {
@@ -23,6 +25,57 @@ export async function saveStaffProfile(formData: FormData) {
 
   revalidatePath("/profile");
   redirect("/profile?saved=1");
+}
+
+export async function updateUserEmail(formData: FormData) {
+  const user = await requireUser();
+  const nextEmail = String(formData.get("email") ?? "").trim().toLowerCase();
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+    redirect("/profile?emailStatus=invalid#email-section");
+  }
+  if (nextEmail === user.email.toLowerCase()) {
+    redirect("/profile?emailStatus=same#email-section");
+  }
+
+  const existing = await prisma.user.findUnique({
+    where: { email: nextEmail },
+    select: { id: true },
+  });
+  if (existing && existing.id !== user.id) {
+    redirect("/profile?emailStatus=taken#email-section");
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { email: nextEmail, emailVerifiedAt: null },
+  });
+
+  const magicRole =
+    user.role === "AGENCY" ? "AGENCY" : user.role === "HR" ? "CLIENT" : "WORKER";
+  await createMagicLink(nextEmail, magicRole).catch(() => {});
+
+  revalidatePath("/profile");
+  redirect("/profile?emailStatus=updated#email-section");
+}
+
+export async function updateOrgPlan(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "HR") redirect("/profile");
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || (ctx.membership.role !== "OWNER" && ctx.membership.role !== "ADMIN")) {
+    redirect("/profile");
+  }
+
+  const nextPlan = String(formData.get("plan")) === "PREMIUM" ? "PREMIUM" : "FREE";
+  await prisma.org.update({
+    where: { id: ctx.org.id },
+    data: { plan: nextPlan },
+  });
+
+  revalidatePath("/profile");
+  revalidatePath("/hr/analytics");
+  redirect("/profile?saved=tariff#tariff-section");
 }
 
 export async function deleteDocument(formData: FormData) {

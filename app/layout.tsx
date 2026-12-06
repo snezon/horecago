@@ -94,8 +94,8 @@ export default async function RootLayout({
                         <PillLink href="/hr">Смены</PillLink>
                       )}
                       {hotelCtx.can("CHECKIN") && <PillLink href="/hr/checkin">Чекин</PillLink>}
-                      {hotelCtx.can("SECURITY") && <PillLink href="/hr/security">СБ</PillLink>}
-                      {hotelCtx.can("TIMESHEET") && <PillLink href="/hr/timesheet">Табель</PillLink>}
+                      {hotelCtx.can("SECURITY") && <PillLink href="/hr/security">Допуски</PillLink>}
+                      {hotelCtx.can("TIMESHEET") && <PillLink href="/hr/timesheet">Сверка</PillLink>}
                       {hotelCtx.can("ANALYTICS") && <PillLink href="/hr/analytics">Аналитика</PillLink>}
                       {hotelCtx.can("TEAM") && <PillLink href="/hr/settings">Настройки</PillLink>}
                       <PillLink href="/profile">Профиль</PillLink>
@@ -175,8 +175,8 @@ export default async function RootLayout({
                       <MobileNavLink href="/hr">Смены</MobileNavLink>
                     )}
                     {hotelCtx.can("CHECKIN") && <MobileNavLink href="/hr/checkin">Чекин</MobileNavLink>}
-                    {hotelCtx.can("SECURITY") && <MobileNavLink href="/hr/security">СБ</MobileNavLink>}
-                    {hotelCtx.can("TIMESHEET") && <MobileNavLink href="/hr/timesheet">Табель</MobileNavLink>}
+                    {hotelCtx.can("SECURITY") && <MobileNavLink href="/hr/security">Допуски</MobileNavLink>}
+                    {hotelCtx.can("TIMESHEET") && <MobileNavLink href="/hr/timesheet">Сверка</MobileNavLink>}
                     {hotelCtx.can("ANALYTICS") && <MobileNavLink href="/hr/analytics">Аналитика</MobileNavLink>}
                     {hotelCtx.can("TEAM") && <MobileNavLink href="/hr/settings">Настройки</MobileNavLink>}
                     <MobileNavLink href="/profile">Профиль</MobileNavLink>

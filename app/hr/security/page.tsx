@@ -134,7 +134,7 @@ export default async function SecurityQueuePage({
   const tabs = [
     { key: "PENDING", label: `На проверке (${counts.PENDING})` },
     { key: "APPROVED", label: `Допущены (${counts.APPROVED})` },
-    { key: "REJECTED", label: `Отклонены СБ (${counts.REJECTED})` },
+    { key: "REJECTED", label: `Отклонены (${counts.REJECTED})` },
     { key: "TOP", label: `Топ-лист (${counts.TOP})` },
     { key: "BLACKLIST", label: `Чёрный список (${counts.BLACKLIST})` },
   ];
@@ -142,10 +142,10 @@ export default async function SecurityQueuePage({
   return (
     <div className="space-y-6">
       <div>
-        <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Служба безопасности</div>
-        <h1 className="text-3xl font-bold text-ink-900">Допуски СБ, Топ и Чёрный списки</h1>
+        <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Допуски и документы</div>
+        <h1 className="text-3xl font-bold text-ink-900">Допуски сотрудников, Топ и Чёрный списки</h1>
         <p className="text-sm text-ink-500 mt-1">
-          Проверенный человек не ждёт повторную проверку 2 дня. Отклонённые СБ и Чёрный список блокируются автоматически для всех 6 агентств.
+          Проверка паспортов и медкнижек, допуск на объект, Топ-лист и Чёрный список сотрудников.
         </p>
       </div>
 

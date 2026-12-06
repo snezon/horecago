@@ -16,6 +16,8 @@ import {
   deleteDocument,
   revokeMyRepresentation,
   saveStaffProfile,
+  updateUserEmail,
+  updateOrgPlan,
 } from "./actions";
 import { saveHrOnboarding } from "@/app/onboarding/hr/actions";
 import { getHotelContext } from "@/lib/domain/permissions";
@@ -37,6 +39,7 @@ export default async function ProfilePage({
     need?: string;
     welcome?: string;
     saved?: string;
+    emailStatus?: string;
     error?: string;
   };
 }) {
@@ -133,8 +136,44 @@ export default async function ProfilePage({
           maxUsername={user.maxUsername}
         />
 
-        <EmailNote email={user.email} />
+        <EmailEditor email={user.email} status={searchParams.emailStatus} />
         <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
+
+        {hotelCtx && (
+          <section id="tariff-section" className="card space-y-4 scroll-mt-24">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <h2 className="section-title">Тариф — {hotelCtx.org.name}</h2>
+                <p className="text-xs text-black/55 mt-0.5">
+                  Базовые функции платформы — смены, допуски, чекин, сверка 1С/УПД и аналитика — сейчас доступны бесплатно.
+                </p>
+              </div>
+              <span className={hotelCtx.isPremium ? "badge-success" : "badge-neutral"}>
+                {hotelCtx.isPremium ? "Premium" : "Базовый (0 ₽/мес)"}
+              </span>
+            </div>
+
+            {searchParams.saved === "tariff" && (
+              <div className="rounded-2xl bg-[#ECFCCB] px-3.5 py-2.5 text-xs text-[#3F6212]">
+                Тариф организации обновлён.
+              </div>
+            )}
+
+            {(hotelCtx.membership.role === "OWNER" || hotelCtx.membership.role === "ADMIN") ? (
+              <form action={updateOrgPlan} className="space-y-3">
+                <select name="plan" defaultValue={hotelCtx.org.plan} className="input">
+                  <option value="FREE">Базовый (0 ₽/мес — смены, допуски, чекин, сверка 1С/УПД, аналитика)</option>
+                  <option value="PREMIUM">Premium (расширенные лимиты, приоритетная поддержка и интеграции)</option>
+                </select>
+                <button className="btn-secondary !py-2 !px-4 text-xs">Сохранить тариф</button>
+              </form>
+            ) : (
+              <p className="text-xs text-black/50">
+                Сменить тариф может владелец или администратор организации.
+              </p>
+            )}
+          </section>
+        )}
       </div>
     );
   }
@@ -479,23 +518,57 @@ export default async function ProfilePage({
         maxUsername={user.maxUsername}
       />
 
-      <EmailNote email={user.email} />
+      <EmailEditor email={user.email} status={searchParams.emailStatus} />
 
       <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
     </div>
   );
 }
 
-/** Почта — ключ входа, менять её нужно с подтверждением на оба адреса. */
-function EmailNote({ email }: { email: string }) {
+function EmailEditor({ email, status }: { email: string; status?: string }) {
   return (
-    <div className="card">
-      <div className="label">Почта</div>
-      <div className="text-ink-900">{email}</div>
-      <p className="text-xs text-ink-500 mt-1">
-        Почта — ключ входа, поэтому меняется не отсюда. Если нужен другой адрес,
-        напишите нам.
-      </p>
-    </div>
+    <section id="email-section" className="card space-y-3 scroll-mt-24">
+      <div>
+        <h2 className="section-title">Почта (логин)</h2>
+        <p className="text-xs text-black/55 mt-0.5">
+          На эту почту приходят уведомления и ссылки для входа. После смены адреса отправим письмо для подтверждения.
+        </p>
+      </div>
+
+      {status === "updated" && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-3.5 py-2.5 text-xs text-[#3F6212]">
+          Почта обновлена на <b>{email}</b>. Мы отправили письмо для подтверждения на новый адрес.
+        </div>
+      )}
+      {status === "taken" && (
+        <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
+          Этот email уже используется другим аккаунтом.
+        </div>
+      )}
+      {status === "invalid" && (
+        <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
+          Введите корректный адрес электронной почты.
+        </div>
+      )}
+      {status === "same" && (
+        <div className="rounded-2xl bg-black/[0.05] px-3.5 py-2.5 text-xs text-black/60">
+          Этот адрес уже указан в вашем профиле.
+        </div>
+      )}
+
+      <form action={updateUserEmail} className="flex flex-col sm:flex-row gap-2.5">
+        <input
+          type="email"
+          name="email"
+          required
+          defaultValue={email}
+          placeholder="you@hotel.ru"
+          className="input flex-1"
+        />
+        <button type="submit" className="btn-secondary !py-2.5 !px-5 shrink-0">
+          Сохранить почту
+        </button>
+      </form>
+    </section>
   );
 }

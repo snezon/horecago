@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Lock, Star, Ban, TrendingUp, Award, AlertTriangle } from "lucide-react";
+import { Star, Ban, TrendingUp, Award, AlertTriangle } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
@@ -127,93 +127,73 @@ export default async function AnalyticsPage() {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs uppercase tracking-wide text-ink-500">Аналитика и контроль расходов</span>
-            <span className={ctx.isPremium ? "badge-success" : "badge-warning"}>
-              {ctx.isPremium ? "Premium активен" : "Premium-модуль"}
-            </span>
+          <div className="text-xs uppercase tracking-wide text-black/45 mb-1">
+            Аналитика и контроль расходов
           </div>
-          <h1 className="text-3xl font-bold text-ink-900">Рейтинги агентств, ставки и списки персонала</h1>
+          <h1 className="text-2xl sm:text-3xl font-medium tracking-[-0.02em] text-[#111111]">
+            Аналитика по сменам, ставкам и агентствам
+          </h1>
+          <p className="text-sm font-light text-black/55 mt-1">
+            Все показатели собираются автоматически по мере проведения смен и отметок на чекине.
+          </p>
         </div>
-        {!ctx.isPremium && ctx.can("TEAM") && (
-          <Link href="/hr/settings" className="btn-accent !py-2 !px-4 text-sm">
-            Подключить Premium (39 000 ₽/мес)
-          </Link>
-        )}
       </div>
 
-      {/* Счётчики-тизеры видны даже на Freemium — показывают, что данные уже копятся */}
+      {/* Сводные счётчики */}
       <div className="grid sm:grid-cols-4 gap-4">
         <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Накоплено оценок смен</div>
-          <div className="text-2xl font-bold text-ink-900 mt-1">{totalRatedShifts}</div>
+          <div className="text-xs uppercase text-black/45">Проведено смен</div>
+          <div className="text-2xl font-bold text-[#111111] mt-1">{apps.length}</div>
+          <div className="text-xs text-black/45 mt-0.5">С оценками: {totalRatedShifts}</div>
         </div>
-        <div className="card !p-4 border-amber-200 bg-amber-50/40">
-          <div className="text-xs uppercase text-amber-800">Переплата за экстрастафф</div>
-          <div className="text-2xl font-bold text-amber-900 mt-1">
+        <div className="card !p-4">
+          <div className="text-xs uppercase text-black/45">Переплата за срочность</div>
+          <div className="text-2xl font-bold text-[#111111] mt-1">
             {formatRub(Math.round(totalUrgentOverpay))} ₽
           </div>
         </div>
         <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">В Топ-листе отеля</div>
-          <div className="text-2xl font-bold text-emerald-700 mt-1">{topWorkers.length}</div>
+          <div className="text-xs uppercase text-black/45">В Топ-листе отеля</div>
+          <div className="text-2xl font-bold text-[#3F6212] mt-1">{topWorkers.length}</div>
         </div>
         <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">В Чёрном списке</div>
-          <div className="text-2xl font-bold text-red-700 mt-1">{blackWorkers.length}</div>
+          <div className="text-xs uppercase text-black/45">В Чёрном списке</div>
+          <div className="text-2xl font-bold text-[#9F1239] mt-1">{blackWorkers.length}</div>
         </div>
       </div>
 
-      {!ctx.isPremium ? (
-        <div className="relative">
-          <div className="card p-8 text-center space-y-4 border-accent-200 bg-gradient-to-b from-white to-accent-50/40">
-            <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-accent-100 text-accent-700 mx-auto">
-              <Lock className="w-6 h-6" />
-            </div>
-            <h2 className="text-2xl font-bold text-ink-900">
-              Данные уже собраны — откройте полную аналитику в Premium
-            </h2>
-            <p className="text-sm text-ink-600 max-w-xl mx-auto">
-              На тарифе Freemium вы бесплатно ведёте заявки, СБ, чекины и выгрузки в 1С/Диадок.
-              В Premium открываются: SLA-рейтинг каждого агентства (% no-show и опозданий),
-              выявление завышенных ставок по позициям, а также Топ-лист и Чёрный список работников с вызовом в 1 клик.
-            </p>
-            {ctx.can("TEAM") ? (
-              <div className="flex justify-center gap-3 pt-2">
-                <Link href="/hr/settings" className="btn-primary !px-6 !py-2.5">
-                  Переключить отель на Premium (39 000 ₽/мес)
+      <div className="space-y-6">
+        {/* 1. SLA-рейтинг агентств и прямого найма */}
+        <section className="card space-y-4">
+          <div className="flex items-center gap-2">
+            <Award className="w-5 h-5 text-[#4F46E5]" />
+            <h2 className="section-title">Статистика по источникам и HR-агентствам</h2>
+          </div>
+          {agencyList.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-black/[0.06] p-6 text-center space-y-2">
+              <p className="text-sm font-medium text-[#111111]">Данных пока нет</p>
+              <p className="text-xs font-light text-black/55 max-w-md mx-auto">
+                Как только на ваши смены выйдут первые сотрудники, здесь автоматически соберётся явка, опоздания, средние оценки и оборот по каждому источнику.
+              </p>
+              <div className="pt-1">
+                <Link href="/hr/shifts/new" className="btn-primary !py-2 !px-4 text-xs">
+                  Создать смену
                 </Link>
               </div>
-            ) : (
-              <p className="text-xs text-ink-500 pt-1">
-                Для подключения тарифа Premium обратитесь к владельцу кабинета отеля.
-              </p>
-            )}
-            <p className="text-xs text-ink-400">
-              Укладывается в лимит отеля до 100 000 ₽ без тендера УК · окупается с первых 2–3 смен экстрастаффа.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {/* 1. SLA-рейтинг агентств */}
-          <section className="card space-y-4">
-            <div className="flex items-center gap-2">
-              <Award className="w-5 h-5 text-accent-600" />
-              <h2 className="section-title">SLA-рейтинг HR-агентств</h2>
             </div>
+          ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase text-ink-500 border-b border-ink-100">
-                    <th className="py-2 pr-3">Агентство</th>
+                    <th className="py-2 pr-3">Источник / Агентство</th>
                     <th className="py-2 pr-3 text-right">Смен</th>
                     <th className="py-2 pr-3 text-right">Явка %</th>
-                    <th className="py-2 pr-3 text-right">No-show</th>
+                    <th className="py-2 pr-3 text-right">Неявки</th>
                     <th className="py-2 pr-3 text-right">Опоздания</th>
                     <th className="py-2 pr-3 text-right">Ср. оценка</th>
                     <th className="py-2 pr-3 text-right">Ср. ставка</th>
-                    <th className="py-2 text-right">Оборот</th>
+                    <th className="py-2 text-right">Сумма</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-100">
@@ -242,19 +222,27 @@ export default async function AnalyticsPage() {
                 </tbody>
               </table>
             </div>
-          </section>
+          )}
+        </section>
 
-          {/* 2. Бенчмарк ставок по позициям */}
-          <section className="card space-y-4">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-accent-600" />
-              <h2 className="section-title">Разброс ставок по позициям (контроль перекосов)</h2>
-            </div>
+        {/* 2. Бенчмарк ставок по позициям */}
+        <section className="card space-y-4">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="w-5 h-5 text-[#4F46E5]" />
+            <h2 className="section-title">Разброс ставок по позициям</h2>
+          </div>
+          {posList.length === 0 ? (
+            <p className="text-sm text-black/50">
+              После первых закрытых смен здесь появится средняя ставка и разброс цен по каждой должности.
+            </p>
+          ) : (
             <div className="grid sm:grid-cols-3 gap-3">
               {posList.map((p) => (
-                <div key={p.name} className="p-3.5 rounded-xl border border-ink-200/80 space-y-1">
+                <div key={p.name} className="p-3.5 rounded-2xl bg-white border border-black/[0.08] space-y-1">
                   <div className="font-semibold text-ink-900">{p.name}</div>
-                  <div className="text-lg font-bold text-ink-900">{formatRub(p.avg)} ₽/ч <span className="text-xs font-normal text-ink-500">средняя</span></div>
+                  <div className="text-lg font-bold text-ink-900">
+                    {formatRub(p.avg)} ₽/ч <span className="text-xs font-normal text-ink-500">средняя</span>
+                  </div>
                   <div className="text-xs text-ink-500 flex items-center gap-1">
                     от {formatRub(p.min)} до {formatRub(p.max)} ₽/ч ({p.count} смен)
                     {p.max > p.min * 1.3 && (
@@ -264,56 +252,62 @@ export default async function AnalyticsPage() {
                 </div>
               ))}
             </div>
+          )}
+        </section>
+
+        {/* 3. Топ-лист и Чёрный список */}
+        <div className="grid md:grid-cols-2 gap-6">
+          <section className="card space-y-3">
+            <div className="flex items-center gap-2">
+              <Star className="w-5 h-5 text-amber-500" />
+              <h2 className="section-title">Топ-лист отеля ({topWorkers.length})</h2>
+            </div>
+            {topWorkers.length === 0 ? (
+              <p className="text-sm text-black/50">Отмечайте лучших работников на чекауте — они попадут сюда.</p>
+            ) : (
+              <ul className="divide-y divide-black/[0.06] text-sm">
+                {topWorkers.map((c) => (
+                  <li key={c.id} className="py-2 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-medium text-ink-900">{c.worker.name || c.worker.email}</div>
+                      <div className="text-xs text-ink-500">
+                        {c.worker.phone || c.worker.email}
+                        {c.gradeNote ? ` · ${c.gradeNote}` : ""}
+                      </div>
+                    </div>
+                    <span className="badge-success">Топ</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
-          {/* 3. Топ-лист и Чёрный список */}
-          <div className="grid md:grid-cols-2 gap-6">
-            <section className="card space-y-3">
-              <div className="flex items-center gap-2">
-                <Star className="w-5 h-5 text-amber-500" />
-                <h2 className="section-title">Топ-лист отеля ({topWorkers.length})</h2>
-              </div>
-              {topWorkers.length === 0 ? (
-                <p className="text-sm text-ink-500">Отмечайте лучших работников на чекауте — они попадут сюда.</p>
-              ) : (
-                <ul className="divide-y divide-ink-100 text-sm">
-                  {topWorkers.map((c) => (
-                    <li key={c.id} className="py-2 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-medium text-ink-900">{c.worker.name || c.worker.email}</div>
-                        <div className="text-xs text-ink-500">{c.worker.phone || c.worker.email}{c.gradeNote ? ` · ${c.gradeNote}` : ""}</div>
+          <section className="card space-y-3">
+            <div className="flex items-center gap-2">
+              <Ban className="w-5 h-5 text-red-600" />
+              <h2 className="section-title">Чёрный список ({blackWorkers.length})</h2>
+            </div>
+            {blackWorkers.length === 0 ? (
+              <p className="text-sm text-black/50">Заблокированных работников пока нет.</p>
+            ) : (
+              <ul className="divide-y divide-black/[0.06] text-sm">
+                {blackWorkers.map((c) => (
+                  <li key={c.id} className="py-2 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-medium text-ink-900">{c.worker.name || c.worker.email}</div>
+                      <div className="text-xs text-ink-500">
+                        {c.worker.phone || c.worker.email}
+                        {c.gradeNote ? ` · ${c.gradeNote}` : ""}
                       </div>
-                      <span className="badge-success">Топ</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="card space-y-3">
-              <div className="flex items-center gap-2">
-                <Ban className="w-5 h-5 text-red-600" />
-                <h2 className="section-title">Чёрный список ({blackWorkers.length})</h2>
-              </div>
-              {blackWorkers.length === 0 ? (
-                <p className="text-sm text-ink-500">Заблокированных работников пока нет.</p>
-              ) : (
-                <ul className="divide-y divide-ink-100 text-sm">
-                  {blackWorkers.map((c) => (
-                    <li key={c.id} className="py-2 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-medium text-ink-900">{c.worker.name || c.worker.email}</div>
-                        <div className="text-xs text-ink-500">{c.worker.phone || c.worker.email}{c.gradeNote ? ` · ${c.gradeNote}` : ""}</div>
-                      </div>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-ink-900 text-white">Заблокирован</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
+                    </div>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-ink-900 text-white">Заблокирован</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
-      )}
+      </div>
     </div>
   );
 }

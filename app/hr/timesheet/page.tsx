@@ -49,10 +49,10 @@ export default async function TimesheetPage({
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Закрытие периода и ЭДО</div>
-          <h1 className="text-3xl font-bold text-ink-900">Табель 1С, УПД Диадок и комиссия 3%</h1>
+          <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Сверка и бухгалтерия</div>
+          <h1 className="text-3xl font-bold text-ink-900">Сверка часов, табель 1С и УПД</h1>
           <p className="text-sm text-ink-500 mt-1">
-            Автосверка часов по подразделениям (ЦФО) за полумесяц или любой период — без 7 дней ручной сверки.
+            Автосверка фактических часов по подразделениям (ЦФО) за любой период, выгрузка для 1С и загрузка УПД Диадок.
           </p>
         </div>
 

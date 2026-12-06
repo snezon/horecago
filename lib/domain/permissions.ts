@@ -34,7 +34,7 @@ export const PERMISSION_META: PermissionMeta[] = [
   },
   {
     key: "SECURITY",
-    label: "Проверка СБ",
+    label: "Допуски и документы",
     description: "Просматривать паспорта/медкнижки и ставить статус «Допущен / Отклонён»",
   },
   {
@@ -44,14 +44,13 @@ export const PERMISSION_META: PermissionMeta[] = [
   },
   {
     key: "TIMESHEET",
-    label: "Табель, 1С и Диадок",
+    label: "Сверка и бухгалтерия",
     description: "Сверять часы, выгружать табель для 1С и УПД XML для Диадока",
   },
   {
     key: "ANALYTICS",
     label: "Аналитика и рейтинги",
-    description: "Рейтинги агентств, переплата по экстрастаффу, Топ и Чёрный списки",
-    premium: true,
+    description: "Рейтинги агентств, разброс ставок, Топ и Чёрный списки",
   },
   {
     key: "TEAM",
@@ -80,7 +79,7 @@ export const ROLE_PRESETS: Record<
     permissions: ["SHIFTS", "CHECKIN"],
   },
   SECURITY: {
-    label: "Служба безопасности (СБ)",
+    label: "Проверка допусков (СБ)",
     role: "MANAGER",
     permissions: ["SECURITY"],
   },
