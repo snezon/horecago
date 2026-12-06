@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { createMagicLink } from "@/lib/auth-token";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { recordConsent } from "@/lib/domain/consent";
 import { revokeRepresentation } from "@/lib/domain/representation";
 
 export async function saveStaffProfile(formData: FormData) {
@@ -104,13 +105,18 @@ export async function acceptAgencyRepresentation(formData: FormData) {
   const agencyId = String(formData.get("agencyId") ?? "").trim();
   if (!agencyId) return;
 
-  await prisma.representation.updateMany({
-    where: { workerId: user.id, agencyId, status: "PENDING" },
-    data: { status: "ACTIVE", activatedAt: new Date() },
-  });
+  await Promise.all([
+    recordConsent(user.id),
+    prisma.representation.updateMany({
+      where: { workerId: user.id, agencyId, status: "PENDING" },
+      data: { status: "ACTIVE", activatedAt: new Date() },
+    }),
+  ]);
 
   revalidatePath("/profile");
   revalidatePath("/agency/workers");
+  revalidatePath("/agency/shifts");
+  redirect("/profile?agency=accepted");
 }
 
 export async function declineAgencyRepresentation(formData: FormData) {
@@ -126,4 +132,5 @@ export async function declineAgencyRepresentation(formData: FormData) {
 
   revalidatePath("/profile");
   revalidatePath("/agency/workers");
+  redirect("/profile?agency=declined");
 }

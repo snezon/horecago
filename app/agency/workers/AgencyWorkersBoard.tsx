@@ -164,6 +164,7 @@ export function AgencyWorkersBoard({
   // Контролируемые поля модалки добавления сотрудника (для автоподтягивания из Jump/ФНС/БД)
   const [formName, setFormName] = useState("");
   const [formPhone, setFormPhone] = useState("");
+  const [formEmail, setFormEmail] = useState("");
   const [formInn, setFormInn] = useState("");
   const [formBirthDate, setFormBirthDate] = useState("");
   const [formCity, setFormCity] = useState("Москва");
@@ -189,6 +190,7 @@ export function AgencyWorkersBoard({
     setEditingWorkerId(null);
     setFormName("");
     setFormPhone("");
+    setFormEmail("");
     setFormInn("");
     setFormBirthDate("");
     setFormCity("Москва");
@@ -209,6 +211,7 @@ export function AgencyWorkersBoard({
     setAddMode("quick");
     setFormName(w.name);
     setFormPhone(w.phone ? formatRuPhone(w.phone) : "");
+    setFormEmail(w.email.endsWith("@agency.horecago.local") ? "" : w.email);
     setFormInn(w.inn ?? "");
     setFormBirthDate(w.birthDate ?? "");
     setFormCity(w.city ?? "Москва");
@@ -1357,14 +1360,28 @@ export function AgencyWorkersBoard({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-black/65 mb-1">Город</label>
+                        <label className="block text-xs font-medium text-black/65 mb-1">
+                          Email (для письма и согласия ПДн)
+                        </label>
                         <input
-                          name="city"
-                          value={formCity}
-                          onChange={(e) => setFormCity(e.target.value)}
+                          name="email"
+                          type="email"
+                          value={formEmail}
+                          onChange={(e) => setFormEmail(e.target.value)}
+                          placeholder="ivan@example.com"
                           className="input !text-sm"
                         />
                       </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-black/65 mb-1">Город</label>
+                      <input
+                        name="city"
+                        value={formCity}
+                        onChange={(e) => setFormCity(e.target.value)}
+                        className="input !text-sm"
+                      />
                     </div>
 
                     <div>

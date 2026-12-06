@@ -40,6 +40,7 @@ export default async function ProfilePage({
     welcome?: string;
     saved?: string;
     emailStatus?: string;
+    agency?: string;
     error?: string;
   };
 }) {
@@ -211,10 +212,60 @@ export default async function ProfilePage({
           Профиль сохранён.
         </div>
       )}
+      {searchParams.agency === "accepted" && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
+          Согласие на обработку ПДн (152-ФЗ) подтверждено — HR-агентство добавлено в ваш профиль.
+        </div>
+      )}
+      {searchParams.agency === "declined" && (
+        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-black/70">
+          Запрос от HR-агентства отклонён.
+        </div>
+      )}
       {searchParams.error === "consent" && (
         <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
           Чтобы сохранить профиль, отметьте согласие на обработку персональных данных ниже.
         </div>
+      )}
+
+      {pendingAgencyRequests.length > 0 && (
+        <section className="card border-[#C7D2FE] bg-[#EEF2FF]/60 space-y-3">
+          <div>
+            <h2 className="section-title mb-1">
+              Запрос от HR-агентства · Согласие на обработку ПДн (152-ФЗ)
+            </h2>
+            <p className="text-xs text-ink-600 leading-relaxed">
+              Нажимая «Дать согласие и принять», вы подтверждаете согласие на обработку и передачу
+              ваших персональных данных (ФИО, контакты, паспорт, медкнижка) агентству и отелям по{" "}
+              <a href="/privacy" target="_blank" className="underline font-medium">
+                152-ФЗ
+              </a>{" "}
+              для подачи на смены. Отозвать доступ можно в любой момент.
+            </p>
+          </div>
+          <ul className="space-y-2">
+            {pendingAgencyRequests.map((req) => (
+              <li
+                key={req.agencyId}
+                className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-white border border-black/[0.08]"
+              >
+                <div className="font-medium text-sm text-ink-900">{req.agency.name}</div>
+                <div className="flex items-center gap-2">
+                  <form action={acceptAgencyRepresentation}>
+                    <input type="hidden" name="agencyId" value={req.agencyId} />
+                    <button className="btn-primary !py-1.5 !px-4 text-xs">
+                      Дать согласие и принять
+                    </button>
+                  </form>
+                  <form action={declineAgencyRepresentation}>
+                    <input type="hidden" name="agencyId" value={req.agencyId} />
+                    <button className="btn-secondary !py-1.5 !px-3 text-xs">Отклонить</button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {searchParams.welcome === "1" && (
@@ -370,37 +421,6 @@ export default async function ProfilePage({
           <button className="btn-primary !py-2.5">Сохранить</button>
         </form>
       </section>
-
-      {pendingAgencyRequests.length > 0 && (
-        <section className="card border-[#C7D2FE] bg-[#EEF2FF]/45 space-y-3">
-          <div>
-            <h2 className="section-title mb-1">Запросы от HR-агентств</h2>
-            <p className="text-xs text-ink-600">
-              После подтверждения агентство получит доступ к вашим контактам и документам для подачи на смены. Вы сможете отозвать доступ в любой момент.
-            </p>
-          </div>
-          <ul className="space-y-2">
-            {pendingAgencyRequests.map((req) => (
-              <li
-                key={req.agencyId}
-                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-white border border-black/[0.08]"
-              >
-                <div className="font-medium text-sm text-ink-900">{req.agency.name}</div>
-                <div className="flex items-center gap-2">
-                  <form action={acceptAgencyRepresentation}>
-                    <input type="hidden" name="agencyId" value={req.agencyId} />
-                    <button className="btn-primary !py-1.5 !px-3.5 text-xs">Принять</button>
-                  </form>
-                  <form action={declineAgencyRepresentation}>
-                    <input type="hidden" name="agencyId" value={req.agencyId} />
-                    <button className="btn-secondary !py-1.5 !px-3 text-xs">Отклонить</button>
-                  </form>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       {agencies.length > 0 && (
         <section className="card">

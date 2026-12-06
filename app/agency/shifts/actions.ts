@@ -451,6 +451,8 @@ export async function addAgencyWorker(formData: FormData) {
 
   const name = String(formData.get("name") ?? "").trim().slice(0, 120);
   const phone = normalizePhone(String(formData.get("phone") ?? ""));
+  const rawEmail = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 160);
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : null;
   const positionId = Number(formData.get("positionId") ?? 0);
   const city = String(formData.get("city") ?? "Москва").trim().slice(0, 80) || "Москва";
   const homeAddress = String(formData.get("homeAddress") ?? "").trim().slice(0, 200) || null;
@@ -501,6 +503,7 @@ export async function addAgencyWorker(formData: FormData) {
     where: {
       role: "WORKER",
       OR: [
+        ...(email ? [{ email }] : []),
         ...(inn ? [{ workerProfile: { inn } }] : []),
         { phone },
       ],
@@ -533,13 +536,21 @@ export async function addAgencyWorker(formData: FormData) {
     redirect("/agency/workers?ok=invited_worker&tab=invited");
   }
 
+  let createdNewWithEmail = false;
   if (!worker) {
-    const syntheticEmail = `w.${phone.replace(/\D/g, "")}@agency.horecago.local`;
+    const emailTakenByOtherRole = email
+      ? Boolean(await prisma.user.findUnique({ where: { email }, select: { id: true } }))
+      : false;
+    const targetEmail =
+      email && !emailTakenByOtherRole
+        ? email
+        : `w.${phone.replace(/\D/g, "")}@agency.horecago.local`;
+    createdNewWithEmail = Boolean(email && !emailTakenByOtherRole);
     const created = await prisma.user.upsert({
-      where: { email: syntheticEmail },
+      where: { email: targetEmail },
       update: { name, phone },
       create: {
-        email: syntheticEmail,
+        email: targetEmail,
         name,
         phone,
         role: "WORKER",
@@ -624,6 +635,20 @@ export async function addAgencyWorker(formData: FormData) {
     });
   }
 
+  if (createdNewWithEmail) {
+    const agencyOrg = await prisma.org.findUnique({
+      where: { id: agencyId },
+      select: { name: true },
+    });
+    await notify(worker.id, {
+      kind: "AGENCY_INVITE",
+      title: `HR-агентство «${agencyOrg?.name || "Агентство"}» добавило вас в базу Horeca.tech`,
+      body: "Войдите в личный кабинет по этой почте, проверьте свои данные и подтвердите согласие на обработку персональных данных (152-ФЗ) в разделе «Профиль».",
+      url: "/profile",
+      buttonText: "Открыть личный кабинет",
+    }).catch(() => {});
+  }
+
   revalidatePath("/agency/workers");
   revalidatePath("/agency/shifts");
   redirect("/agency/workers?ok=added");
@@ -650,6 +675,8 @@ export async function updateAgencyWorker(formData: FormData) {
 
   const name = String(formData.get("name") ?? "").trim().slice(0, 120);
   const phone = normalizePhone(String(formData.get("phone") ?? ""));
+  const rawEmail = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 160);
+  const nextEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : null;
   const positionId = Number(formData.get("positionId") ?? 0);
   const city = String(formData.get("city") ?? "Москва").trim().slice(0, 80) || "Москва";
   const homeAddress = String(formData.get("homeAddress") ?? "").trim().slice(0, 200) || null;
@@ -691,11 +718,29 @@ export async function updateAgencyWorker(formData: FormData) {
     if (jumpRes.contractorId) jumpContractorId = jumpRes.contractorId;
   }
 
+  let emailUpdate: { email: string } | Record<string, never> = {};
+  if (nextEmail) {
+    const currentWorker = await prisma.user.findUnique({
+      where: { id: workerId },
+      select: { email: true },
+    });
+    if (currentWorker && currentWorker.email.endsWith("@agency.horecago.local")) {
+      const taken = await prisma.user.findUnique({
+        where: { email: nextEmail },
+        select: { id: true },
+      });
+      if (!taken) {
+        emailUpdate = { email: nextEmail };
+      }
+    }
+  }
+
   await prisma.user.update({
     where: { id: workerId },
     data: {
       name,
       ...(phone.length >= 7 ? { phone } : {}),
+      ...emailUpdate,
     },
   });
 
