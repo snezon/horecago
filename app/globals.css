@@ -11,6 +11,29 @@
     color: #111111;
     font-family: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   }
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  /* Фикс iOS/macOS Safari: поля даты и времени не должны раздвигать сетку и выходить за рамки */
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"] {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  input[type="date"]::-webkit-date-and-time-value,
+  input[type="time"]::-webkit-date-and-time-value,
+  input[type="datetime-local"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
 }
 
 /* Компактный режим внутри WebView Telegram и MAX Mini Apps */
@@ -52,7 +75,10 @@ html[data-miniapp] main {
   }
 
   .input {
-    @apply w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-black/35 transition-colors focus:outline-none focus:border-[#4F46E5];
+    @apply block w-full max-w-full min-w-0 box-border rounded-xl border border-black/[0.12] bg-white px-3.5 py-2.5 text-sm text-[#111111] placeholder:text-black/35 transition-colors focus:outline-none focus:border-[#4F46E5];
+  }
+  .grid > * {
+    min-width: 0;
   }
   select,
   select.input {

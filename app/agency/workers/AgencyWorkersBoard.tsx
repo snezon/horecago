@@ -1015,7 +1015,7 @@ export function AgencyWorkersBoard({
             aria-modal="true"
           >
             <div
-              className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
+              className="w-full max-w-xl max-h-[92vh] overflow-y-auto overflow-x-hidden rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-4">
