@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   addAgencyWorker,
+  deleteAgencyInvite,
   remindPendingWorker,
   removeAgencyWorker,
   updateAgencyWorker,
@@ -548,16 +549,21 @@ export function AgencyWorkersBoard({
                         </form>
                         <form
                           action={removeAgencyWorker}
-                          onSubmit={() => {
+                          onSubmit={(e) => {
+                            if (!confirm(`Удалить запрос для «${req.name}»?`)) {
+                              e.preventDefault();
+                              return;
+                            }
                             submittingRef.current = true;
                           }}
                         >
                           <input type="hidden" name="workerId" value={req.workerId} />
                           <button
                             type="submit"
-                            className="text-xs text-black/45 hover:text-[#BE123C] transition-colors"
+                            className="inline-flex items-center gap-1 text-xs text-black/45 hover:text-[#BE123C] transition-colors"
                           >
-                            Отменить
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Удалить
                           </button>
                         </form>
                       </div>
@@ -569,20 +575,21 @@ export function AgencyWorkersBoard({
 
             {invites.length > 0 && (
               <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-                <div className="grid grid-cols-[1.6fr_1fr_1fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+                <div className="grid grid-cols-[1.5fr_0.9fr_0.9fr_auto] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
                   <span>Email-приглашение</span>
                   <span>Отправлено</span>
-                  <span className="text-right">Статус</span>
+                  <span>Статус</span>
+                  <span className="text-right">Действие</span>
                 </div>
                 <div className="divide-y divide-black/[0.05]">
                   {invites.map((inv) => (
                     <div
                       key={inv.id}
-                      className="grid grid-cols-[1.6fr_1fr_1fr] gap-3 items-center px-5 py-3.5 text-sm"
+                      className="grid grid-cols-[1.5fr_0.9fr_0.9fr_auto] gap-3 items-center px-5 py-3.5 text-sm"
                     >
                       <span className="font-medium text-[#111111] truncate">{inv.email}</span>
                       <span className="text-xs font-light text-black/50">{inv.createdAtLabel}</span>
-                      <div className="text-right">
+                      <div>
                         <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FEF3C7] text-[#92400E]">
                           {inv.status === "ACCEPTED"
                             ? "Принято"
@@ -590,6 +597,27 @@ export function AgencyWorkersBoard({
                               ? "Просрочено"
                               : "Ожидает"}
                         </span>
+                      </div>
+                      <div className="text-right">
+                        <form
+                          action={deleteAgencyInvite}
+                          onSubmit={(e) => {
+                            if (!confirm(`Удалить приглашение для ${inv.email}?`)) {
+                              e.preventDefault();
+                              return;
+                            }
+                            submittingRef.current = true;
+                          }}
+                        >
+                          <input type="hidden" name="inviteId" value={inv.id} />
+                          <button
+                            type="submit"
+                            className="inline-flex items-center gap-1 text-xs text-black/45 hover:text-[#BE123C] transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Удалить
+                          </button>
+                        </form>
                       </div>
                     </div>
                   ))}
@@ -776,12 +804,21 @@ export function AgencyWorkersBoard({
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
-                      <form action={removeAgencyWorker}>
+                      <form
+                        action={removeAgencyWorker}
+                        onSubmit={(e) => {
+                          if (!confirm(`Удалить сотрудника «${w.name}» из базы агентства?`)) {
+                            e.preventDefault();
+                            return;
+                          }
+                          submittingRef.current = true;
+                        }}
+                      >
                         <input type="hidden" name="workerId" value={w.id} />
                         <button
                           type="submit"
                           className="p-1.5 rounded-full text-black/35 hover:text-[#BE123C] hover:bg-[#FFF1F2] transition-colors"
-                          title="Удалить из базы агентства"
+                          title="Удалить сотрудника из базы"
                           aria-label={`Удалить ${w.name} из базы`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -901,7 +938,16 @@ export function AgencyWorkersBoard({
                         <Pencil className="w-3 h-3" />
                         Изм.
                       </button>
-                      <form action={removeAgencyWorker}>
+                      <form
+                        action={removeAgencyWorker}
+                        onSubmit={(e) => {
+                          if (!confirm(`Удалить сотрудника «${w.name}» из базы агентства?`)) {
+                            e.preventDefault();
+                            return;
+                          }
+                          submittingRef.current = true;
+                        }}
+                      >
                         <input type="hidden" name="workerId" value={w.id} />
                         <button
                           type="submit"
@@ -1156,6 +1202,7 @@ export function AgencyWorkersBoard({
               )}
 
               {addMode === "quick" || editingWorkerId ? (
+                <>
                 <form
                   action={editingWorkerId ? updateAgencyWorker : addAgencyWorker}
                   onSubmit={() => {
@@ -1435,6 +1482,30 @@ export function AgencyWorkersBoard({
                     {editingWorkerId ? "Сохранить изменения" : "Сохранить сотрудника"}
                   </SubmitButton>
                 </form>
+
+                {editingWorkerId && (
+                  <form
+                    action={removeAgencyWorker}
+                    onSubmit={(e) => {
+                      if (!confirm(`Удалить сотрудника «${formName || "сотрудника"}» из базы агентства?`)) {
+                        e.preventDefault();
+                        return;
+                      }
+                      submittingRef.current = true;
+                    }}
+                    className="pt-2 border-t border-black/[0.06]"
+                  >
+                    <input type="hidden" name="workerId" value={editingWorkerId} />
+                    <button
+                      type="submit"
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-[#BE123C]/25 text-[#BE123C] hover:bg-[#FFF1F2] py-2 text-xs font-medium transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Удалить сотрудника из базы
+                    </button>
+                  </form>
+                )}
+                </>
               ) : (
                 <form
                   action={sendWorkerInvites}

@@ -915,3 +915,23 @@ export async function remindPendingWorker(formData: FormData) {
   revalidatePath("/agency/workers");
   redirect("/agency/workers?ok=reminded&tab=invited");
 }
+
+/**
+ * Удаляет отправленное email-приглашение сотрудника из списка приглашений агентства.
+ */
+export async function deleteAgencyInvite(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "AGENCY") redirect("/");
+  const [agencyId] = await agencyIdsOf(user.id);
+  if (!agencyId) redirect("/onboarding/agency");
+
+  const inviteId = String(formData.get("inviteId") ?? "").trim();
+  if (!inviteId) redirect("/agency/workers?tab=invited");
+
+  await prisma.agencyInvite.deleteMany({
+    where: { id: inviteId, agencyId },
+  });
+
+  revalidatePath("/agency/workers");
+  redirect("/agency/workers?ok=removed&tab=invited");
+}
