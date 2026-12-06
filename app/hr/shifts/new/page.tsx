@@ -73,6 +73,7 @@ export default async function NewShiftPage({
       <form action={createShift} className="card space-y-5">
         <ShiftBasicsFields
           positions={positions}
+          canManageCatalog={ctx.can("TEAM") && (ctx.membership.role === "OWNER" || ctx.membership.role === "ADMIN")}
           values={{
             positionId: defaults?.positionId,
             headcount: defaults?.headcount,

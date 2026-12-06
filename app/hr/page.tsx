@@ -167,7 +167,7 @@ export default async function HRDashboardPage() {
           description:
             "Адрес нужен для подбора ближайших сотрудников, а ИНН и КПП — для выгрузки табеля 1С и УПД Диадок.",
           done: Boolean(ctx.org.address && ctx.org.inn),
-          ...(canTeam ? { href: "/hr/settings#requisites", ctaLabel: "Реквизиты" } : {}),
+          ...(canTeam ? { href: "/hr/settings?tab=requisites", ctaLabel: "Реквизиты" } : {}),
         },
         {
           id: "invite-team",
@@ -175,7 +175,7 @@ export default async function HRDashboardPage() {
           description:
             "Пригласите коллег по email или ссылке. Агентства регистрируются самостоятельно и сразу увидят ваши смены.",
           done: membersCount > 1,
-          ...(canTeam ? { href: "/hr/settings#team", ctaLabel: "Команда" } : {}),
+          ...(canTeam ? { href: "/hr/settings?tab=team", ctaLabel: "Команда" } : {}),
         },
         {
           id: "create-shift",

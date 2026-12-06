@@ -81,18 +81,13 @@ export async function createShift(formData: FormData) {
   const address = String(formData.get("address") ?? "").trim();
   let positionId = Number(formData.get("positionId") ?? 0);
   const positionName = String(formData.get("positionName") ?? "").trim().slice(0, 80);
-  if (positionName) {
+  if (!positionId && positionName) {
     const allPositions = await prisma.position.findMany();
     const matched = allPositions.find(
       (p) => p.name.trim().toLowerCase() === positionName.toLowerCase(),
     );
     if (matched) {
       positionId = matched.id;
-    } else {
-      const createdPos = await prisma.position.create({
-        data: { name: positionName },
-      });
-      positionId = createdPos.id;
     }
   }
   if (!positionId) {

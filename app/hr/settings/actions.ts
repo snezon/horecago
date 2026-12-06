@@ -140,7 +140,7 @@ export async function addTeamMember(formData: FormData) {
   }).catch(() => {});
 
   revalidatePath("/hr/settings");
-  redirect(`/hr/settings?invited=${encodeURIComponent(email)}#setup-guide`);
+  redirect(`/hr/settings?tab=team&invited=${encodeURIComponent(email)}#setup-guide`);
 }
 
 export async function transferOwnershipAction(formData: FormData) {
@@ -179,7 +179,7 @@ export async function transferOwnershipAction(formData: FormData) {
   }).catch(() => {});
 
   revalidatePath("/hr/settings");
-  redirect("/hr/settings?transferred=1");
+  redirect("/hr/settings?tab=team&transferred=1");
 }
 
 export async function updateMemberPermissions(formData: FormData) {
@@ -253,6 +253,7 @@ export async function createDepartment(formData: FormData) {
     create: { orgId: ctx.org.id, name, code },
   });
   revalidatePath("/hr/settings");
+  redirect("/hr/settings?tab=catalogs");
 }
 
 export async function deleteDepartment(formData: FormData) {
@@ -261,6 +262,29 @@ export async function deleteDepartment(formData: FormData) {
   if (!id) return;
   await prisma.department.deleteMany({ where: { id, orgId: ctx.org.id } });
   revalidatePath("/hr/settings");
+  redirect("/hr/settings?tab=catalogs");
+}
+
+export async function createPositionAction(formData: FormData) {
+  const { ctx } = await requireTeamAccess();
+  if (ctx.membership.role !== "OWNER" && ctx.membership.role !== "ADMIN") {
+    redirect("/hr/settings?tab=catalogs");
+  }
+  const name = String(formData.get("name") ?? "").trim().slice(0, 80);
+  if (name.length < 2) redirect("/hr/settings?tab=catalogs");
+
+  const existing = await prisma.position.findMany();
+  const duplicate = existing.find(
+    (p) => p.name.trim().toLowerCase() === name.toLowerCase(),
+  );
+  if (duplicate) {
+    redirect(`/hr/settings?tab=catalogs&error=pos_exists#positions`);
+  }
+
+  await prisma.position.create({ data: { name } });
+  revalidatePath("/hr/settings");
+  revalidatePath("/hr/shifts/new");
+  redirect(`/hr/settings?tab=catalogs&saved=position#positions`);
 }
 
 export async function upsertPositionGrade(formData: FormData) {
@@ -285,6 +309,7 @@ export async function upsertPositionGrade(formData: FormData) {
     },
   });
   revalidatePath("/hr/settings");
+  redirect("/hr/settings?tab=catalogs");
 }
 
 export async function deletePositionGrade(formData: FormData) {
@@ -293,6 +318,7 @@ export async function deletePositionGrade(formData: FormData) {
   if (!id) return;
   await prisma.positionGrade.deleteMany({ where: { id, orgId: ctx.org.id } });
   revalidatePath("/hr/settings");
+  redirect("/hr/settings?tab=catalogs");
 }
 
 export async function linkAgencyToHotel(formData: FormData) {
@@ -392,7 +418,7 @@ export async function updateOrgRequisites(formData: FormData) {
   revalidatePath("/hr/settings");
   revalidatePath("/hr/analytics");
   revalidatePath("/hr");
-  redirect("/hr/settings?saved=requisites#setup-guide");
+  redirect("/hr/settings?tab=requisites&saved=requisites#setup-guide");
 }
 
 export async function regenerateJoinCodeAction() {
