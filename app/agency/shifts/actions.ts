@@ -593,11 +593,23 @@ export async function addAgencyWorker(formData: FormData) {
     },
   });
 
-  if (positionId > 0) {
+  const positionIdsRaw = formData
+    .getAll("positionIds")
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const singlePositionId = Number(formData.get("positionId") ?? 0);
+  const positionIds =
+    positionIdsRaw.length > 0
+      ? Array.from(new Set(positionIdsRaw))
+      : singlePositionId > 0
+        ? [singlePositionId]
+        : [];
+
+  for (const pid of positionIds) {
     await prisma.workerSkill.upsert({
-      where: { workerId_positionId: { workerId: worker.id, positionId } },
+      where: { workerId_positionId: { workerId: worker.id, positionId: pid } },
       update: {},
-      create: { workerId: worker.id, positionId },
+      create: { workerId: worker.id, positionId: pid },
     });
   }
 
@@ -714,7 +726,23 @@ export async function updateAgencyWorker(formData: FormData) {
     },
   });
 
-  if (positionId > 0) {
+  const positionsSubmitted = formData.get("positionsSubmitted") === "1";
+  const editPositionIds = Array.from(
+    new Set(
+      formData
+        .getAll("positionIds")
+        .map((v) => Number(v))
+        .filter((n) => Number.isInteger(n) && n > 0),
+    ),
+  );
+  if (positionsSubmitted) {
+    await prisma.workerSkill.deleteMany({ where: { workerId } });
+    if (editPositionIds.length > 0) {
+      await prisma.workerSkill.createMany({
+        data: editPositionIds.map((pid) => ({ workerId, positionId: pid })),
+      });
+    }
+  } else if (positionId > 0) {
     await prisma.workerSkill.upsert({
       where: { workerId_positionId: { workerId, positionId } },
       update: {},

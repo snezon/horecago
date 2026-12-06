@@ -4,6 +4,12 @@ import { useState } from "react";
 import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
 import type { ScannedDocumentFields } from "@/lib/domain/document-ocr";
 
+function formatPassport(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 10);
+  if (digits.length <= 4) return digits;
+  return `${digits.slice(0, 4)} ${digits.slice(4)}`;
+}
+
 interface Props {
   defaultBirthDate?: string | null;
   defaultPassportSeries?: string | null;
@@ -20,19 +26,24 @@ export function WorkerPassportFields({
   defaultInn = "",
 }: Props) {
   const [birthDate, setBirthDate] = useState(defaultBirthDate ?? "");
-  const [passportSeries, setPassportSeries] = useState(defaultPassportSeries ?? "");
-  const [passportNumber, setPassportNumber] = useState(defaultPassportNumber ?? "");
+  const [passportFull, setPassportFull] = useState(() =>
+    formatPassport(`${defaultPassportSeries ?? ""}${defaultPassportNumber ?? ""}`),
+  );
   const [medBookNumber, setMedBookNumber] = useState(defaultMedBookNumber ?? "");
   const [inn, setInn] = useState(defaultInn ?? "");
 
+  const passportDigits = passportFull.replace(/\D/g, "");
+  const passportSeries = passportDigits.slice(0, 4);
+  const passportNumber = passportDigits.slice(4, 10);
+
   const handleScan = (f: ScannedDocumentFields) => {
     if (f.birthDate) setBirthDate(f.birthDate);
-    if (f.passportSeries) setPassportSeries(f.passportSeries);
-    if (f.passportNumber) setPassportNumber(f.passportNumber);
+    if (f.passportSeries || f.passportNumber) {
+      setPassportFull(formatPassport(`${f.passportSeries ?? ""}${f.passportNumber ?? ""}`));
+    }
     if (f.medBookNumber) setMedBookNumber(f.medBookNumber);
     if (f.inn) setInn(f.inn);
 
-    // Если в родительской форме есть поля name / medBookExpiresAt / hasMedBook — обновим их тоже
     if (typeof document !== "undefined") {
       if (f.fullName) {
         const nameInput = document.querySelector<HTMLInputElement>('input[name="name"]');
@@ -55,17 +66,19 @@ export function WorkerPassportFields({
     <div className="space-y-3">
       <DocumentScannerButton onScanned={handleScan} compact />
 
+      <input type="hidden" name="passportSeries" value={passportSeries} />
+      <input type="hidden" name="passportNumber" value={passportNumber} />
+
       <div className="grid sm:grid-cols-2 gap-3">
         <div>
-          <label className="label">ИНН (самозанятый / Jump)</label>
+          <label className="label">Паспорт (серия и номер)</label>
           <input
-            name="inn"
             inputMode="numeric"
-            maxLength={12}
+            maxLength={11}
             className="input"
-            value={inn}
-            onChange={(e) => setInn(e.target.value)}
-            placeholder="12 цифр (необязательно)"
+            value={passportFull}
+            onChange={(e) => setPassportFull(formatPassport(e.target.value))}
+            placeholder="4512 123456"
           />
         </div>
         <div>
@@ -80,39 +93,27 @@ export function WorkerPassportFields({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid sm:grid-cols-2 gap-3">
         <div>
-          <label className="label">Паспорт серия</label>
+          <label className="label">ИНН (самозанятый / Jump)</label>
           <input
-            name="passportSeries"
+            name="inn"
             inputMode="numeric"
-            maxLength={4}
+            maxLength={12}
             className="input"
-            value={passportSeries}
-            onChange={(e) => setPassportSeries(e.target.value)}
-            placeholder="4512"
+            value={inn}
+            onChange={(e) => setInn(e.target.value.replace(/\D/g, "").slice(0, 12))}
+            placeholder="12 цифр (необязательно)"
           />
         </div>
         <div>
-          <label className="label">Паспорт номер</label>
-          <input
-            name="passportNumber"
-            inputMode="numeric"
-            maxLength={6}
-            className="input"
-            value={passportNumber}
-            onChange={(e) => setPassportNumber(e.target.value)}
-            placeholder="123456"
-          />
-        </div>
-        <div>
-          <label className="label">№ медкнижки</label>
+          <label className="label">№ медкнижки (ЛМК)</label>
           <input
             name="medBookNumber"
             className="input"
             value={medBookNumber}
             onChange={(e) => setMedBookNumber(e.target.value)}
-            placeholder="ЛМК"
+            placeholder="Номер бланка"
           />
         </div>
       </div>

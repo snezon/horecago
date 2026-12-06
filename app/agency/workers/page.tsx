@@ -200,6 +200,7 @@ export default async function AgencyWorkersPage({
       passportNumber: p?.passportNumber ?? null,
       medBookNumber: p?.medBookNumber ?? null,
       primaryPositionId: p?.skills?.[0]?.positionId ?? null,
+      skillIds: (p?.skills ?? []).map((s) => s.positionId),
       positions: (p?.skills ?? []).map((s) => s.position.name),
       hasMedBook: Boolean(p?.hasMedBook || p?.medBookNumber),
       hasInn: Boolean(p?.inn),

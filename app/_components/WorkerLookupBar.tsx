@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Database, Loader2, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
+import { ShieldCheck, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
+import { formatRuPhone } from "@/app/_components/PhoneInput";
 
 interface Props {
   inn: string;
@@ -27,7 +28,7 @@ export function WorkerLookupBar({
 
   const runLookup = async () => {
     if (!inn.trim() && !phone.trim()) {
-      setError("Введите ИНН (12 цифр) или телефон для поиска");
+      setError("Введите ИНН (12 цифр) или телефон для проверки");
       return;
     }
     setLoading(true);
@@ -40,7 +41,7 @@ export function WorkerLookupBar({
       });
       const data = (await res.json()) as WorkerLookupResult & { error?: string };
       if (!res.ok) {
-        setError(data.error || "Ошибка запроса к базам");
+        setError(data.error || "Ошибка запроса к сервису проверки");
         return;
       }
       setLastResult(data);
@@ -54,44 +55,43 @@ export function WorkerLookupBar({
 
   return (
     <div className="rounded-[18px] bg-[#F4F4F5] p-3.5 space-y-2.5">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className="space-y-0.5">
         <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111111]">
-          <Database className="w-3.5 h-3.5 text-[#5250F7]" />
-          <span>Автозаполнение из Jump.Finance, ФНС НПД и базы</span>
+          <ShieldCheck className="w-3.5 h-3.5 text-[#5250F7]" />
+          <span>Проверка статуса НПД (ФНС) и поиск в Jump.Finance</span>
         </div>
-        <span className="text-[10px] font-light text-black/45">
-          по ИНН или телефону
-        </span>
+        <p className="text-[11px] font-light text-black/50">
+          По ИНН проверяется статус самозанятого в ФНС; если человек уже есть в вашем Jump.Finance — карточка подтянется.
+        </p>
       </div>
 
-      <div className={`grid gap-2 ${compact ? "grid-cols-1 sm:grid-cols-[1fr_1fr_auto]" : "grid-cols-1 sm:grid-cols-[1fr_1fr_auto]"}`}>
+      <div
+        className={`grid gap-2 ${compact ? "grid-cols-1 sm:grid-cols-[1fr_1fr_auto]" : "grid-cols-1 sm:grid-cols-[1fr_1fr_auto]"}`}
+      >
         <input
           type="text"
           inputMode="numeric"
           value={inn}
-          onChange={(e) => onInnChange(e.target.value)}
+          onChange={(e) => onInnChange(e.target.value.replace(/\D/g, "").slice(0, 12))}
           placeholder="ИНН (12 цифр)"
           className="rounded-xl bg-white border border-black/[0.08] px-3 py-2 text-xs text-[#111111] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
         />
         <input
           type="tel"
+          inputMode="tel"
           value={phone}
-          onChange={(e) => onPhoneChange(e.target.value)}
-          placeholder="+7 999 000-00-00"
+          onChange={(e) => onPhoneChange(formatRuPhone(e.target.value))}
+          placeholder="+7 (926) 000-00-00"
           className="rounded-xl bg-white border border-black/[0.08] px-3 py-2 text-xs text-[#111111] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
         />
         <button
           type="button"
           onClick={runLookup}
           disabled={loading}
-          className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#5250F7] text-white px-4 py-2 text-xs font-medium hover:bg-[#4340E8] transition-colors disabled:opacity-60 whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-60 whitespace-nowrap"
         >
-          {loading ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Sparkles className="w-3.5 h-3.5" />
-          )}
-          Подтянуть
+          {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          Проверить НПД
         </button>
       </div>
 
@@ -128,7 +128,12 @@ export function WorkerLookupBar({
           </div>
           <div className="space-y-0.5">
             {lastResult.sources
-              .filter((s) => s.status === "FOUND" || s.status === "WARN" || (s.id === "fns" && s.status === "OK"))
+              .filter(
+                (s) =>
+                  s.status === "FOUND" ||
+                  s.status === "WARN" ||
+                  (s.id === "fns" && s.status === "OK"),
+              )
               .slice(0, 3)
               .map((s) => (
                 <div key={s.id} className="text-[11px] font-light text-black/60 leading-snug">
