@@ -25,6 +25,7 @@ import { sendWorkerInvites } from "../actions";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
 import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
+import { SubmitButton } from "@/app/_components/SubmitButton";
 import { formatRuPhone } from "@/app/_components/PhoneInput";
 import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
 import type { ScannedDocumentFields } from "@/lib/domain/document-ocr";
@@ -172,6 +173,7 @@ export function AgencyWorkersBoard({
   const [formHasMedBook, setFormHasMedBook] = useState(true);
   const [formNpdStatus, setFormNpdStatus] = useState("");
   const [formJumpId, setFormJumpId] = useState("");
+  const [justScanned, setJustScanned] = useState<Record<string, boolean>>({});
 
   const togglePositionId = (id: number) => {
     setFormPositionIds((prev) =>
@@ -255,19 +257,36 @@ export function AgencyWorkersBoard({
   };
 
   const applyScannedDoc = (f: ScannedDocumentFields) => {
-    if (f.fullName) setFormName(f.fullName);
-    if (f.birthDate) setFormBirthDate(f.birthDate);
+    const filled: Record<string, boolean> = {};
+    if (f.fullName) {
+      setFormName(f.fullName);
+      filled.name = true;
+    }
+    if (f.birthDate) {
+      setFormBirthDate(f.birthDate);
+      filled.birthDate = true;
+    }
     if (f.passportSeries || f.passportNumber) {
       setFormPassportFull(
         formatPassportFull(`${f.passportSeries ?? ""}${f.passportNumber ?? ""}`),
       );
+      filled.passport = true;
     }
     if (f.medBookNumber) {
       setFormMedBookNumber(f.medBookNumber);
       setFormHasMedBook(true);
+      filled.medBook = true;
     }
-    if (f.inn) setFormInn(f.inn);
-    if (f.homeAddress) setFormHomeAddress(f.homeAddress);
+    if (f.inn) {
+      setFormInn(f.inn);
+      filled.inn = true;
+    }
+    if (f.homeAddress) {
+      setFormHomeAddress(f.homeAddress);
+      filled.address = true;
+    }
+    setJustScanned(filled);
+    setTimeout(() => setJustScanned({}), 4000);
   };
 
   useEffect(() => {
@@ -1083,51 +1102,165 @@ export function AgencyWorkersBoard({
                     value={formPassportFull.replace(/\D/g, "").slice(4, 10)}
                   />
 
-                  {/* Скан паспорта / медкнижки камерой телефона */}
+                  {/* 1. Скан паспорта / медкнижки */}
                   <DocumentScannerButton onScanned={applyScannedDoc} />
 
-                  {/* Панель автоподтягивания из Jump.Finance, ФНС НПД и базы */}
-                  <WorkerLookupBar
-                    inn={formInn}
-                    phone={formPhone}
-                    onInnChange={setFormInn}
-                    onPhoneChange={setFormPhone}
-                    onLookupResult={applyLookup}
-                  />
-
-                  <div className="grid sm:grid-cols-2 gap-3">
+                  {/* 2. Данные из документов (сразу под сканом — мгновенно видно, что подставилось) */}
+                  <div className="space-y-3">
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-black/45">
+                      1. Паспорт и медкнижка
+                    </div>
                     <div>
-                      <label className="block text-xs font-medium text-black/65 mb-1.5">ФИО *</label>
+                      <label className="block text-xs font-medium text-black/65 mb-1">ФИО *</label>
                       <input
                         name="name"
                         required
                         value={formName}
                         onChange={(e) => setFormName(e.target.value)}
-                        placeholder="Алексей Смирнов"
-                        className="input !text-sm"
+                        placeholder="Иванов Алексей Сергеевич"
+                        className={`input !text-sm transition-all ${
+                          justScanned.name ? "!border-[#65A30D] !bg-[#ECFCCB]/35" : ""
+                        }`}
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-black/65 mb-1.5">
-                        Телефон *
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-black/65 mb-1">
+                          Паспорт (серия и номер)
+                        </label>
+                        <input
+                          inputMode="numeric"
+                          maxLength={11}
+                          value={formPassportFull}
+                          onChange={(e) => setFormPassportFull(formatPassportFull(e.target.value))}
+                          placeholder="4512 123456"
+                          className={`input !text-sm transition-all ${
+                            justScanned.passport ? "!border-[#65A30D] !bg-[#ECFCCB]/35" : ""
+                          }`}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-black/65 mb-1">
+                          Дата рождения
+                        </label>
+                        <input
+                          name="birthDate"
+                          type="date"
+                          value={formBirthDate}
+                          onChange={(e) => setFormBirthDate(e.target.value)}
+                          className={`input !text-sm transition-all ${
+                            justScanned.birthDate ? "!border-[#65A30D] !bg-[#ECFCCB]/35" : ""
+                          }`}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid sm:grid-cols-[1fr_auto] gap-3 items-end">
+                      <div>
+                        <label className="block text-xs font-medium text-black/65 mb-1">
+                          № медкнижки (ЛМК)
+                        </label>
+                        <input
+                          name="medBookNumber"
+                          value={formMedBookNumber}
+                          onChange={(e) => setFormMedBookNumber(e.target.value)}
+                          placeholder="Номер бланка"
+                          className={`input !text-sm transition-all ${
+                            justScanned.medBook ? "!border-[#65A30D] !bg-[#ECFCCB]/35" : ""
+                          }`}
+                        />
+                      </div>
+                      <label className="inline-flex items-center gap-2 text-xs text-black/75 pb-2.5 cursor-pointer whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          name="hasMedBook"
+                          checked={formHasMedBook}
+                          onChange={(e) => setFormHasMedBook(e.target.checked)}
+                        />
+                        Медкнижка действует
                       </label>
-                      <input
-                        name="phone"
-                        type="tel"
-                        inputMode="tel"
-                        required
-                        value={formPhone}
-                        onChange={(e) => setFormPhone(formatRuPhone(e.target.value))}
-                        placeholder="+7 (926) 000-00-00"
-                        className="input !text-sm"
+                    </div>
+                  </div>
+
+                  {/* 3. Проверка ИНН и самозанятости (НПД) */}
+                  <div className="space-y-2 pt-2 border-t border-black/[0.06]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium uppercase tracking-wider text-black/45">
+                        2. ИНН и статус самозанятого (НПД)
+                      </span>
+                      {formNpdStatus === "ACTIVE" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#ECFCCB] text-[#3F6212]">
+                          НПД активен
+                        </span>
+                      )}
+                    </div>
+                    <WorkerLookupBar
+                      inn={formInn}
+                      phone={formPhone}
+                      onInnChange={setFormInn}
+                      onLookupResult={applyLookup}
+                      innOnly
+                    />
+                  </div>
+
+                  {/* 4. Контакты и адрес проживания */}
+                  <div className="space-y-3 pt-2 border-t border-black/[0.06]">
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-black/45">
+                      3. Контакты и проживание
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-black/65 mb-1">
+                          Телефон *
+                        </label>
+                        <input
+                          name="phone"
+                          type="tel"
+                          inputMode="tel"
+                          required
+                          value={formPhone}
+                          onChange={(e) => setFormPhone(formatRuPhone(e.target.value))}
+                          placeholder="+7 (926) 000-00-00"
+                          className="input !text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-black/65 mb-1">Город</label>
+                        <input
+                          name="city"
+                          value={formCity}
+                          onChange={(e) => setFormCity(e.target.value)}
+                          className="input !text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-black/65 mb-1">
+                        Адрес места жительства (для подбора ближайших смен)
+                      </label>
+                      <AddressAutocomplete
+                        city={formCity}
+                        value={formHomeAddress}
+                        lat={formHomeLat}
+                        lng={formHomeLng}
+                        onSelectAddress={(item) => {
+                          setFormHomeAddress(item.address);
+                          if (item.city) setFormCity(item.city);
+                          if (item.metro) setFormMetro(item.metro);
+                          setFormHomeLat(item.lat);
+                          setFormHomeLng(item.lng);
+                        }}
                       />
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">
-                      Должности (можно выбрать несколько)
-                    </label>
+                  {/* 5. Должности (мультивыбор) */}
+                  <div className="space-y-2 pt-2 border-t border-black/[0.06]">
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-black/45">
+                      4. Должности (можно выбрать несколько)
+                    </div>
                     <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2 rounded-2xl bg-[#F4F4F5]/70 border border-black/[0.06]">
                       {positions.map((p) => {
                         const active = formPositionIds.includes(p.id);
@@ -1149,118 +1282,10 @@ export function AgencyWorkersBoard({
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">Город</label>
-                    <input
-                      name="city"
-                      value={formCity}
-                      onChange={(e) => setFormCity(e.target.value)}
-                      className="input !text-sm"
-                    />
-                  </div>
-
-                  {/* Адрес места жительства с геокодингом */}
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">
-                      Адрес места жительства (для подбора ближайших смен)
-                    </label>
-                    <AddressAutocomplete
-                      city={formCity}
-                      value={formHomeAddress}
-                      lat={formHomeLat}
-                      lng={formHomeLng}
-                      onSelectAddress={(item) => {
-                        setFormHomeAddress(item.address);
-                        if (item.city) setFormCity(item.city);
-                        if (item.metro) setFormMetro(item.metro);
-                        setFormHomeLat(item.lat);
-                        setFormHomeLng(item.lng);
-                      }}
-                    />
-                  </div>
-
-                  <div className="space-y-3 pt-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-black/65">
-                        Документы для допусков и выплат
-                      </span>
-                      {formNpdStatus === "ACTIVE" && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#ECFCCB] text-[#3F6212]">
-                          Самозанятый (НПД активен)
-                        </span>
-                      )}
-                    </div>
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-medium text-black/60 mb-1">
-                          Паспорт (серия и номер)
-                        </label>
-                        <input
-                          inputMode="numeric"
-                          maxLength={11}
-                          value={formPassportFull}
-                          onChange={(e) => setFormPassportFull(formatPassportFull(e.target.value))}
-                          placeholder="4512 123456"
-                          className="input !py-2 !text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-black/60 mb-1">
-                          Дата рождения
-                        </label>
-                        <input
-                          name="birthDate"
-                          type="date"
-                          value={formBirthDate}
-                          onChange={(e) => setFormBirthDate(e.target.value)}
-                          className="input !py-2 !text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-black/60 mb-1">
-                          ИНН (12 цифр)
-                        </label>
-                        <input
-                          name="inn"
-                          inputMode="numeric"
-                          maxLength={12}
-                          value={formInn}
-                          onChange={(e) => setFormInn(e.target.value.replace(/\D/g, "").slice(0, 12))}
-                          placeholder="770000000000"
-                          className="input !py-2 !text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-black/60 mb-1">
-                          № медкнижки (ЛМК)
-                        </label>
-                        <input
-                          name="medBookNumber"
-                          value={formMedBookNumber}
-                          onChange={(e) => setFormMedBookNumber(e.target.value)}
-                          placeholder="Номер бланка"
-                          className="input !py-2 !text-xs"
-                        />
-                      </div>
-                    </div>
-                    <label className="inline-flex items-center gap-2 text-xs text-black/70 pt-1 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        name="hasMedBook"
-                        checked={formHasMedBook}
-                        onChange={(e) => setFormHasMedBook(e.target.checked)}
-                      />
-                      Есть действующая медкнижка
-                    </label>
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
-                  >
+                  <SubmitButton className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-55">
                     <UserPlus className="w-4 h-4" />
                     {editingWorkerId ? "Сохранить изменения" : "Сохранить сотрудника"}
-                  </button>
+                  </SubmitButton>
                 </form>
               ) : (
                 <form action={sendWorkerInvites} className="space-y-4">

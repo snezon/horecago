@@ -9,9 +9,10 @@ interface Props {
   inn: string;
   phone: string;
   onInnChange: (v: string) => void;
-  onPhoneChange: (v: string) => void;
+  onPhoneChange?: (v: string) => void;
   onLookupResult: (res: WorkerLookupResult) => void;
   compact?: boolean;
+  innOnly?: boolean;
 }
 
 export function WorkerLookupBar({
@@ -21,6 +22,7 @@ export function WorkerLookupBar({
   onPhoneChange,
   onLookupResult,
   compact = false,
+  innOnly = false,
 }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,24 +68,34 @@ export function WorkerLookupBar({
       </div>
 
       <div
-        className={`grid gap-2 ${compact ? "grid-cols-1 sm:grid-cols-[1fr_1fr_auto]" : "grid-cols-1 sm:grid-cols-[1fr_1fr_auto]"}`}
+        className={`grid gap-2 ${
+          innOnly
+            ? "grid-cols-1 sm:grid-cols-[1fr_auto]"
+            : compact
+              ? "grid-cols-1 sm:grid-cols-[1fr_1fr_auto]"
+              : "grid-cols-1 sm:grid-cols-[1fr_1fr_auto]"
+        }`}
       >
         <input
           type="text"
+          name={innOnly ? "inn" : undefined}
           inputMode="numeric"
+          maxLength={12}
           value={inn}
           onChange={(e) => onInnChange(e.target.value.replace(/\D/g, "").slice(0, 12))}
           placeholder="ИНН (12 цифр)"
           className="rounded-xl bg-white border border-black/[0.08] px-3 py-2 text-xs text-[#111111] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
         />
-        <input
-          type="tel"
-          inputMode="tel"
-          value={phone}
-          onChange={(e) => onPhoneChange(formatRuPhone(e.target.value))}
-          placeholder="+7 (926) 000-00-00"
-          className="rounded-xl bg-white border border-black/[0.08] px-3 py-2 text-xs text-[#111111] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
-        />
+        {!innOnly && onPhoneChange && (
+          <input
+            type="tel"
+            inputMode="tel"
+            value={phone}
+            onChange={(e) => onPhoneChange(formatRuPhone(e.target.value))}
+            placeholder="+7 (926) 000-00-00"
+            className="rounded-xl bg-white border border-black/[0.08] px-3 py-2 text-xs text-[#111111] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
+          />
+        )}
         <button
           type="button"
           onClick={runLookup}
