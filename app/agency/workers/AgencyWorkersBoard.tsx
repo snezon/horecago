@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import {
   addAgencyWorker,
-  adoptSelfRegisteredWorker,
   removeAgencyWorker,
   updateAgencyWorker,
 } from "../shifts/actions";
@@ -80,24 +79,13 @@ export interface AgencyWorkerRow {
   feedback: WorkerFeedbackItem[];
 }
 
-export interface SelfRegisteredWorkerRow {
+export interface PendingRepresentationRow {
   id: string;
+  workerId: string;
   name: string;
   initials: string;
-  phone: string | null;
-  city: string | null;
-  homeAddress: string | null;
-  metro: string | null;
-  positions: string[];
-  hasMedBook: boolean;
-  hasInn: boolean;
-  npdStatus: string | null;
-  hasJump: boolean;
-  avgRating: number | null;
-  shiftsCount: number;
-  distanceKm: number | null;
-  distanceLabel: string | null;
-  anchorHotelName: string | null;
+  maskedPhone: string | null;
+  createdAtLabel: string;
 }
 
 export interface AgencyInviteRow {
@@ -110,14 +98,15 @@ export interface AgencyInviteRow {
 interface Props {
   agencyName: string;
   workers: AgencyWorkerRow[];
-  selfRegistered: SelfRegisteredWorkerRow[];
+  pendingRequests: PendingRepresentationRow[];
   invites: AgencyInviteRow[];
   positions: { id: number; name: string }[];
+  initialTab?: "all" | "invited";
   bannerOk?: string;
   bannerError?: string;
 }
 
-type TabKey = "all" | "top" | "approved" | "self_reg" | "invited";
+type TabKey = "all" | "top" | "approved" | "invited";
 type SortKey = "rating" | "shifts" | "name";
 
 function sbPill(state: AgencyWorkerRow["sbState"]) {
@@ -142,13 +131,14 @@ function ratingBadgeStyle(rating: number): string {
 export function AgencyWorkersBoard({
   agencyName,
   workers,
-  selfRegistered,
+  pendingRequests,
   invites,
   positions,
+  initialTab,
   bannerOk,
   bannerError,
 }: Props) {
-  const [tab, setTab] = useState<TabKey>("all");
+  const [tab, setTab] = useState<TabKey>(initialTab ?? "all");
   const [query, setQuery] = useState("");
   const [posFilter, setPosFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState<SortKey>("rating");
@@ -312,10 +302,9 @@ export function AgencyWorkersBoard({
       all: workers.length,
       top,
       approved,
-      selfReg: selfRegistered.length,
-      invited: invites.length,
+      invited: pendingRequests.length + invites.length,
     };
-  }, [workers, selfRegistered, invites]);
+  }, [workers, pendingRequests, invites]);
 
   const filteredWorkers = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -346,18 +335,6 @@ export function AgencyWorkersBoard({
     });
   }, [workers, tab, posFilter, query, sortBy]);
 
-  const filteredSelfReg = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return selfRegistered.filter((w) => {
-      if (posFilter !== "ALL" && !w.positions.includes(posFilter)) return false;
-      if (q) {
-        const hay = `${w.name} ${w.phone ?? ""} ${w.homeAddress ?? ""} ${w.positions.join(" ")}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [selfRegistered, posFilter, query]);
-
   return (
     <div className="space-y-6">
       {/* Шапка */}
@@ -370,7 +347,7 @@ export function AgencyWorkersBoard({
             Сотрудники
           </h1>
           <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-            База персонала с адресами проживания, автоподтягиванием Jump/ФНС, рейтингами от отелей и свободными исполнителями рядом.
+            Ваша база персонала, отправленные приглашения, допуски и рейтинги от отелей.
           </p>
         </div>
 
@@ -407,10 +384,9 @@ export function AgencyWorkersBoard({
           {(
             [
               { key: "all", label: "База агентства", count: counts.all },
-              { key: "self_reg", label: "Зарегистрировались сами", count: counts.selfReg },
+              { key: "invited", label: "Приглашения и запросы", count: counts.invited },
               { key: "top", label: "Топ-рейтинг", count: counts.top },
-              { key: "approved", label: "Допущены СБ", count: counts.approved },
-              { key: "invited", label: "Приглашения", count: counts.invited },
+              { key: "approved", label: "Допущены", count: counts.approved },
             ] as const
           ).map((item) => {
             const active = tab === item.key;
@@ -461,172 +437,110 @@ export function AgencyWorkersBoard({
               ))}
             </select>
 
-            {tab !== "self_reg" && (
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortKey)}
-                aria-label="Сортировка"
-                className="bg-transparent border-0 py-1 pr-5 pl-0 text-xs sm:text-[13px] text-black/65 hover:text-[#111111] focus:outline-none cursor-pointer"
-              >
-                <option value="rating">По рейтингу ↓</option>
-                <option value="shifts">По сменам ↓</option>
-                <option value="name">По имени А–Я</option>
-              </select>
-            )}
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortKey)}
+              aria-label="Сортировка"
+              className="bg-transparent border-0 py-1 pr-5 pl-0 text-xs sm:text-[13px] text-black/65 hover:text-[#111111] focus:outline-none cursor-pointer"
+            >
+              <option value="rating">По рейтингу ↓</option>
+              <option value="shifts">По сменам ↓</option>
+              <option value="name">По имени А–Я</option>
+            </select>
           </div>
         )}
       </div>
 
-      {/* Вкладка «Зарегистрировались сами» */}
-      {tab === "self_reg" ? (
-        filteredSelfReg.length === 0 ? (
+      {/* Вкладка «Приглашения и запросы» — ТОЛЬКО сотрудники, которых пригласило это агентство */}
+      {tab === "invited" ? (
+        pendingRequests.length === 0 && invites.length === 0 ? (
           <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center">
             <p className="text-base font-medium text-[#111111] mb-1">
-              Свободных исполнителей рядом пока нет
+              Приглашений и запросов пока нет
             </p>
             <p className="text-sm font-light text-black/50 max-w-md mx-auto">
-              Здесь отображаются сотрудники, которые зарегистрировались на платформе самостоятельно и указали адрес проживания рядом с вашими объектами.
+              Здесь отображаются только сотрудники, которым вы отправили приглашение по email или запрос на подтверждение доступа (152-ФЗ).
             </p>
           </div>
         ) : (
-          <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-            <div className="hidden md:grid grid-cols-[1.8fr_1.4fr_1fr_1fr_1fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
-              <span>Сотрудник</span>
-              <span>Адрес проживания</span>
-              <span>Должности</span>
-              <span>Документы и НПД</span>
-              <span className="text-right">Действие</span>
-            </div>
-            <div className="divide-y divide-black/[0.05]">
-              {filteredSelfReg.map((w) => (
-                <div
-                  key={w.id}
-                  className="grid grid-cols-1 md:grid-cols-[1.8fr_1.4fr_1fr_1fr_1fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-semibold flex items-center justify-center shrink-0">
-                      {w.initials}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-sm text-[#111111] truncate">{w.name}</span>
-                        {w.avgRating !== null && (
-                          <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#3F6212] bg-[#ECFCCB] px-1.5 py-0.5 rounded-full">
-                            <Star className="w-2.5 h-2.5 fill-current" />
-                            {w.avgRating.toFixed(1)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs font-light text-black/50 truncate">
-                        {w.phone || "Телефон по запросу"}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-xs text-[#111111] truncate">
-                      <MapPin className="w-3.5 h-3.5 text-[#5250F7] shrink-0" />
-                      <span className="truncate">
-                        {w.homeAddress || w.city || "Адрес не указан"}
-                      </span>
-                    </div>
-                    {w.distanceLabel && (
-                      <div className="text-[11px] font-medium text-[#4338CA] mt-0.5">
-                        {w.distanceLabel}
-                        {w.anchorHotelName ? ` от ${w.anchorHotelName}` : " от объекта"}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="text-xs text-black/70 truncate">
-                    {w.positions.length > 0 ? w.positions.join(", ") : "Любые смены"}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                        w.hasMedBook ? "bg-[#ECFCCB] text-[#3F6212]" : "bg-black/[0.05] text-black/40"
-                      }`}
+          <div className="space-y-4">
+            {pendingRequests.length > 0 && (
+              <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
+                <div className="grid grid-cols-[1.6fr_1fr_1fr_auto] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+                  <span>Сотрудник (уже есть в Horeca.tech)</span>
+                  <span>Запрос отправлен</span>
+                  <span>Статус</span>
+                  <span className="text-right">Действие</span>
+                </div>
+                <div className="divide-y divide-black/[0.05]">
+                  {pendingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="grid grid-cols-1 md:grid-cols-[1.6fr_1fr_1fr_auto] gap-3 items-center px-5 py-3.5 text-sm"
                     >
-                      ЛМК
-                    </span>
-                    {w.npdStatus === "ACTIVE" && (
-                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
-                        {w.hasJump ? "Jump · НПД" : "НПД"}
-                      </span>
-                    )}
-                    {w.hasInn && w.npdStatus !== "ACTIVE" && (
-                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#ECFCCB] text-[#3F6212]">
-                        ИНН
-                      </span>
-                    )}
-                  </div>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-semibold flex items-center justify-center shrink-0">
+                          {req.initials}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-medium text-[#111111] truncate">{req.name}</div>
+                          {req.maskedPhone && (
+                            <div className="text-xs font-light text-black/50">{req.maskedPhone}</div>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-xs font-light text-black/50">{req.createdAtLabel}</span>
+                      <div>
+                        <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FEF3C7] text-[#92400E]">
+                          Ждёт подтверждения (152-ФЗ)
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <form action={removeAgencyWorker}>
+                          <input type="hidden" name="workerId" value={req.workerId} />
+                          <button
+                            type="submit"
+                            className="text-xs text-black/45 hover:text-[#BE123C] transition-colors"
+                          >
+                            Отменить
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                  <div className="md:text-right">
-                    <form action={adoptSelfRegisteredWorker}>
-                      <input type="hidden" name="workerId" value={w.id} />
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        В базу агентства
-                      </button>
-                    </form>
-                  </div>
+            {invites.length > 0 && (
+              <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
+                <div className="grid grid-cols-[1.6fr_1fr_1fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+                  <span>Email-приглашение</span>
+                  <span>Отправлено</span>
+                  <span className="text-right">Статус</span>
                 </div>
-              ))}
-            </div>
-          </div>
-        )
-      ) : tab === "invited" ? (
-        invites.length === 0 ? (
-          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center">
-            <p className="text-base font-medium text-[#111111] mb-1">
-              Отправленных email-приглашений нет
-            </p>
-            <p className="text-sm font-light text-black/50 mb-5">
-              Вы можете добавлять сотрудников сразу с автозаполнением из Jump/ФНС или рассылать приглашения списком.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setAddMode("invite");
-                setAddOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-sm font-medium"
-            >
-              <Mail className="w-4 h-4" />
-              Отправить приглашения
-            </button>
-          </div>
-        ) : (
-          <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-            <div className="grid grid-cols-[1.6fr_1fr_1fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
-              <span>Email</span>
-              <span>Отправлено</span>
-              <span className="text-right">Статус</span>
-            </div>
-            <div className="divide-y divide-black/[0.05]">
-              {invites.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="grid grid-cols-[1.6fr_1fr_1fr] gap-3 items-center px-5 py-3.5 text-sm"
-                >
-                  <span className="font-medium text-[#111111] truncate">{inv.email}</span>
-                  <span className="text-xs font-light text-black/50">{inv.createdAtLabel}</span>
-                  <div className="text-right">
-                    <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FEF3C7] text-[#92400E]">
-                      {inv.status === "ACCEPTED"
-                        ? "Принято"
-                        : inv.status === "EXPIRED"
-                          ? "Просрочено"
-                          : "Ожидает"}
-                    </span>
-                  </div>
+                <div className="divide-y divide-black/[0.05]">
+                  {invites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="grid grid-cols-[1.6fr_1fr_1fr] gap-3 items-center px-5 py-3.5 text-sm"
+                    >
+                      <span className="font-medium text-[#111111] truncate">{inv.email}</span>
+                      <span className="text-xs font-light text-black/50">{inv.createdAtLabel}</span>
+                      <div className="text-right">
+                        <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FEF3C7] text-[#92400E]">
+                          {inv.status === "ACCEPTED"
+                            ? "Принято"
+                            : inv.status === "EXPIRED"
+                              ? "Просрочено"
+                              : "Ожидает"}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            )}
           </div>
         )
       ) : filteredWorkers.length === 0 ? (

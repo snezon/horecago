@@ -2,12 +2,11 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
-import { formatDistanceKm, haversineDistanceKm } from "@/lib/domain/geo";
 import { initialsOf } from "@/lib/format";
 import {
   AgencyWorkersBoard,
   type AgencyWorkerRow,
-  type SelfRegisteredWorkerRow,
+  type PendingRepresentationRow,
 } from "./AgencyWorkersBoard";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +17,7 @@ export default async function AgencyWorkersPage({
   searchParams: {
     ok?: string;
     error?: string;
+    tab?: string;
     sent?: string;
     failed?: string;
     invalid?: string;
@@ -31,12 +31,8 @@ export default async function AgencyWorkersPage({
   const [agencyId] = await agencyIdsOf(user.id);
   if (!agencyId) redirect("/onboarding/agency");
 
-  const [agencyOrg, links, reps, invites, positions, selfRegUsers] = await Promise.all([
+  const [agencyOrg, reps, pendingReps, invites, positions] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
-    prisma.hotelAgencyLink.findMany({
-      where: { agencyOrgId: agencyId, active: true },
-      include: { clientOrg: { select: { id: true, name: true, lat: true, lng: true, city: true } } },
-    }),
     prisma.representation.findMany({
       where: { agencyId, status: "ACTIVE" },
       include: {
@@ -88,39 +84,24 @@ export default async function AgencyWorkersPage({
       orderBy: { createdAt: "desc" },
       take: 250,
     }),
+    // Только те сотрудники, которым ЭТО агентство отправило запрос на добавление (ждут подтверждения по 152-ФЗ)
+    prisma.representation.findMany({
+      where: { agencyId, status: "PENDING" },
+      include: {
+        worker: {
+          select: { id: true, name: true, email: true, phone: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    }),
     prisma.agencyInvite.findMany({
       where: { agencyId },
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
     prisma.position.findMany({ orderBy: { id: "asc" } }),
-    // Самостоятельно зарегистрированные сотрудники на платформе (без активного агентства)
-    prisma.user.findMany({
-      where: {
-        role: "WORKER",
-        representations: { none: { status: "ACTIVE" } },
-        workerProfile: { isLookingForWork: true },
-      },
-      include: {
-        workerProfile: {
-          include: { skills: { include: { position: true } } },
-        },
-        applications: {
-          where: { status: "HIRED" },
-          select: { supervisorRating: true },
-        },
-        reviewsReceived: {
-          where: { authorRole: "HR", publishedAt: { not: null } },
-          select: { rating: true },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    }),
   ]);
-
-  // Опорная точка для расчёта «рядом с вашими объектами» — первый отель клиента с координатами
-  const anchorHotel = links.find((l) => l.clientOrg.lat !== null && l.clientOrg.lng !== null)?.clientOrg ?? links[0]?.clientOrg ?? null;
 
   const workers: AgencyWorkerRow[] = reps.map((r) => {
     const w = r.worker;
@@ -177,9 +158,8 @@ export default async function AgencyWorkersPage({
 
     const avgRating =
       scores.length > 0
-        ? Math.round((scores.reduce((sum, x) => sum + x, 0) / scores.length) * 10) / 10
+        ? Math.round((scores.reduce((s, x) => s + x, 0) / scores.length) * 10) / 10
         : null;
-
     const noShows = w.applications.filter((a) => a.outcome === "NO_SHOW").length;
     const lateCount = w.applications.filter((a) => a.lateMinutes > 0).length;
 
@@ -220,69 +200,23 @@ export default async function AgencyWorkersPage({
     };
   });
 
-  const selfRegistered: SelfRegisteredWorkerRow[] = selfRegUsers
-    .map((w) => {
-      const p = w.workerProfile;
-      const displayName = w.name || w.email;
-      const scores = [
-        ...w.applications
-          .map((a) => a.supervisorRating)
-          .filter((x): x is number => typeof x === "number" && x > 0),
-        ...w.reviewsReceived.map((r) => r.rating),
-      ];
-      const avgRating =
-        scores.length > 0
-          ? Math.round((scores.reduce((s, x) => s + x, 0) / scores.length) * 10) / 10
-          : null;
-
-      let distanceKm: number | null = null;
-      let distanceLabel: string | null = null;
-      if (
-        anchorHotel?.lat !== null &&
-        anchorHotel?.lat !== undefined &&
-        anchorHotel?.lng !== null &&
-        anchorHotel?.lng !== undefined &&
-        p?.homeLat !== null &&
-        p?.homeLat !== undefined &&
-        p?.homeLng !== null &&
-        p?.homeLng !== undefined
-      ) {
-        distanceKm = haversineDistanceKm(anchorHotel.lat, anchorHotel.lng, p.homeLat, p.homeLng);
-        distanceLabel = formatDistanceKm(distanceKm);
-      }
-
-      // 152-ФЗ: до добавления в базу агентства не раскрываем прямой телефон и точный домашний адрес
-      const phoneDigits = (w.phone ?? "").replace(/\D/g, "");
-      const maskedPhone =
-        phoneDigits.length >= 4 ? `+7 *** ***-**-${phoneDigits.slice(-2)}` : null;
-      const publicArea = [p?.city, p?.metro ? `м. ${p.metro}` : null].filter(Boolean).join(", ");
-
-      return {
-        id: w.id,
-        name: displayName,
-        initials: initialsOf(displayName),
-        phone: maskedPhone,
-        city: p?.city ?? null,
-        homeAddress: publicArea || null,
-        metro: p?.metro ?? null,
-        positions: (p?.skills ?? []).map((s) => s.position.name),
-        hasMedBook: Boolean(p?.hasMedBook || p?.medBookNumber),
-        hasInn: Boolean(p?.inn),
-        npdStatus: p?.npdStatus ?? null,
-        hasJump: Boolean(p?.jumpContractorId),
-        avgRating,
-        shiftsCount: w.applications.length,
-        distanceKm,
-        distanceLabel,
-        anchorHotelName: anchorHotel?.name ?? null,
-      };
-    })
-    .sort((a, b) => {
-      if (a.distanceKm !== null && b.distanceKm !== null) return a.distanceKm - b.distanceKm;
-      if (a.distanceKm !== null) return -1;
-      if (b.distanceKm !== null) return 1;
-      return (b.avgRating ?? 0) - (a.avgRating ?? 0);
-    });
+  const pendingRequests: PendingRepresentationRow[] = pendingReps.map((r) => {
+    const displayName = r.worker.name || r.worker.email;
+    const digits = (r.worker.phone ?? "").replace(/\D/g, "");
+    const maskedPhone =
+      digits.length >= 4 ? `+7 *** ***-**-${digits.slice(-2)}` : null;
+    return {
+      id: r.id,
+      workerId: r.workerId,
+      name: displayName,
+      initials: initialsOf(displayName),
+      maskedPhone,
+      createdAtLabel: r.createdAt.toLocaleDateString("ru-RU", {
+        day: "numeric",
+        month: "short",
+      }),
+    };
+  });
 
   const inviteRows = invites.map((inv) => ({
     id: inv.id,
@@ -306,16 +240,14 @@ export default async function AgencyWorkersPage({
   const bannerOk = isInviteBatch
     ? `Приглашения обработаны: отправлено ${sentCount}${failedCount > 0 ? `, ошибок отправки: ${failedCount}` : ""}${invalidCount > 0 ? `, некорректных email: ${invalidCount}` : ""}${skippedCount > 0 ? `, сверх лимита пачки: ${skippedCount}` : ""}.`
     : searchParams.ok === "added"
-      ? "Сотрудник добавлен в базу агентства, адрес и данные Jump/НПД сохранены."
+      ? "Сотрудник добавлен в базу агентства."
       : searchParams.ok === "updated"
         ? "Карточка сотрудника обновлена."
         : searchParams.ok === "removed"
-          ? "Сотрудник удалён из базы агентства."
+          ? "Запись удалена из базы агентства."
           : searchParams.ok === "invited_worker"
-            ? "Исполнителю отправлен запрос на добавление в базу — его контакты и документы откроются после согласия в профиле."
-            : searchParams.ok === "adopted"
-              ? "Самостоятельный сотрудник добавлен в базу вашего агентства — теперь его можно подавать на смены."
-              : undefined;
+            ? "Этот сотрудник уже зарегистрирован в Horeca.tech — ему отправлен запрос на подтверждение (152-ФЗ). Как только он подтвердит доступ в своём Профиле, он сразу перейдёт в «Базу агентства»."
+            : undefined;
   const bannerError =
     searchParams.error === "missing_fields"
       ? "Укажите ФИО и корректный номер телефона сотрудника."
@@ -325,9 +257,10 @@ export default async function AgencyWorkersPage({
     <AgencyWorkersBoard
       agencyName={agencyOrg?.name || "Агентство"}
       workers={workers}
-      selfRegistered={selfRegistered}
+      pendingRequests={pendingRequests}
       invites={inviteRows}
       positions={positions.map((p) => ({ id: p.id, name: p.name }))}
+      initialTab={searchParams.tab === "invited" ? "invited" : undefined}
       bannerOk={bannerOk}
       bannerError={bannerError}
     />

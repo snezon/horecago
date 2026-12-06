@@ -13,6 +13,7 @@ import { geocodeAddress } from "@/lib/domain/geo";
 import { buildHourlyRange } from "@/lib/domain/shift-time";
 import { cityKeyOf } from "@/lib/domain/city";
 import { createNotification } from "@/lib/domain/notifications";
+import { notify } from "@/lib/domain/notify";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { normalizePhone, parseCoord } from "@/lib/format";
@@ -511,15 +512,15 @@ export async function addAgencyWorker(formData: FormData) {
       update: { status: "PENDING" },
       create: { workerId: worker.id, agencyId, status: "PENDING" },
     });
-    await createNotification({
-      userId: worker.id,
+    await notify(worker.id, {
       kind: "AGENCY_INVITE",
       title: `Запрос от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
       body: "Агентство хочет добавить вас в свою базу и подавать на смены. Подтвердите или отклоните запрос в разделе «Профиль».",
       url: "/profile",
+      buttonText: "Открыть профиль",
     }).catch(() => {});
     revalidatePath("/agency/workers");
-    redirect("/agency/workers?ok=invited_worker");
+    redirect("/agency/workers?ok=invited_worker&tab=invited");
   }
 
   if (!worker) {
