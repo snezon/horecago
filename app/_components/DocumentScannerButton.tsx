@@ -14,14 +14,17 @@ interface Props {
 }
 
 /**
- * Предобработка фото с телефона на canvas: уменьшает 12Мп кадр до 1600px
- * и повышает контрастность — ускоряет OCR в 4–5 раз и улучшает точность.
+ * Предобработка фото с телефона: сохраняет ЦВЕТ (важно для красной серии/номера
+ * паспорта РФ!), уменьшает 12Мп кадр до 2000px и сжимает в JPEG. PDF передаёт как есть.
  */
-async function preprocessImageForOcr(file: File): Promise<Blob> {
-  if (typeof window === "undefined") return file;
+async function prepareDocumentFile(file: File): Promise<{ blob: Blob; fileName: string }> {
+  if (typeof window === "undefined") return { blob: file, fileName: file.name || "doc.jpg" };
+  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+    return { blob: file, fileName: file.name || "doc.pdf" };
+  }
   try {
     const bitmap = await createImageBitmap(file);
-    const maxDim = 1600;
+    const maxDim = 2000;
     const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -30,17 +33,17 @@ async function preprocessImageForOcr(file: File): Promise<Blob> {
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
+    if (!ctx) return { blob: file, fileName: file.name || "doc.jpg" };
 
-    ctx.filter = "grayscale(100%) contrast(135%)";
     ctx.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
 
-    return await new Promise<Blob>((resolve) => {
-      canvas.toBlob((blob) => resolve(blob ?? file), "image/jpeg", 0.9);
+    const blob = await new Promise<Blob>((resolve) => {
+      canvas.toBlob((b) => resolve(b ?? file), "image/jpeg", 0.92);
     });
+    return { blob, fileName: "doc.jpg" };
   } catch {
-    return file;
+    return { blob: file, fileName: file.name || "doc.jpg" };
   }
 }
 
@@ -61,14 +64,16 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
     setScanningKind(kind);
     setError(null);
     setSummary(null);
-    setProgressText(kind === "MED_BOOK" ? "Готовим фото медкнижки…" : "Готовим фото паспорта…");
+    setProgressText(
+      kind === "MED_BOOK" ? "Распознаём медкнижку…" : "Распознаём паспорт…",
+    );
 
     try {
-      const prepared = await preprocessImageForOcr(file);
+      const { blob, fileName } = await prepareDocumentFile(file);
 
-      // 1) Пробуем серверный Vision AI (если подключён GEMINI_API_KEY)
+      // 1) Серверный пайплайн Yandex Cloud Vision OCR + YandexGPT (152-ФЗ, РФ)
       const fd = new FormData();
-      fd.set("file", prepared, "doc.jpg");
+      fd.set("file", blob, fileName);
       fd.set("kind", kind);
       const apiRes = await fetch("/api/integrations/scan-document", {
         method: "POST",
@@ -80,19 +85,25 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
           mode?: string;
           fields?: ScannedDocumentFields;
         };
-        if (data.mode === "cloud_vision" && data.fields) {
-          onScanned(data.fields);
-          setSummary(
-            data.fields.detectedLabels.length > 0
-              ? data.fields.detectedLabels
-              : ["Документ распознан — проверьте поля ниже"],
-          );
+        if ((data.mode === "yandex_ocr" || data.mode === "cloud_vision") && data.fields) {
+          if (data.fields.detectedLabels.length > 0) {
+            onScanned(data.fields);
+            setSummary(data.fields.detectedLabels);
+          } else {
+            setError(
+              "Не удалось прочитать данные с фото — попробуйте снимок ровнее при хорошем освещении без бликов.",
+            );
+          }
           return;
         }
+      } else if (apiRes.status === 429 || apiRes.status === 400) {
+        const errData = (await apiRes.json().catch(() => ({}))) as { error?: string };
+        setError(errData.error ?? "Не удалось обработать файл.");
+        return;
       }
 
-      // 2) Локальное распознавание прямо на телефоне через Tesseract.js (152-ФЗ friendly)
-      setProgressText("Загружаем OCR-модуль…");
+      // 2) Резервное локальное распознавание на устройстве (только если облачный OCR не настроен)
+      setProgressText("Загружаем резервный OCR-модуль…");
       const { createWorker } = await import("tesseract.js");
       const worker = await createWorker(["rus", "eng"], 1, {
         logger: (m) => {
@@ -105,7 +116,7 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
       try {
         const {
           data: { text },
-        } = await worker.recognize(prepared);
+        } = await worker.recognize(blob);
         const parsed = parseRussianDocumentText(text, kind);
         onScanned(parsed);
         if (parsed.detectedLabels.length > 0) {
@@ -127,14 +138,16 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
   };
 
   return (
-    <div className={`rounded-[18px] bg-[#EEF2FF]/65 border border-[#5250F7]/15 ${compact ? "p-3" : "p-3.5"} space-y-2.5`}>
+    <div
+      className={`rounded-[18px] bg-[#EEF2FF]/65 border border-[#5250F7]/15 ${compact ? "p-3" : "p-3.5"} space-y-2.5`}
+    >
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111111]">
           <Camera className="w-3.5 h-3.5 text-[#5250F7]" />
-          <span>Скан документов камерой телефона</span>
+          <span>Автозаполнение по фото документа</span>
         </div>
         <span className="text-[10px] font-light text-black/50">
-          распознавание на устройстве (152-ФЗ)
+          Yandex OCR · 152-ФЗ (РФ)
         </span>
       </div>
 
@@ -142,16 +155,14 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
         <input
           ref={passportRef}
           type="file"
-          accept="image/*"
-          capture="environment"
+          accept="image/*,.pdf"
           className="hidden"
           onChange={(e) => handleFile(e, "PASSPORT")}
         />
         <input
           ref={medBookRef}
           type="file"
-          accept="image/*"
-          capture="environment"
+          accept="image/*,.pdf"
           className="hidden"
           onChange={(e) => handleFile(e, "MED_BOOK")}
         />
@@ -195,7 +206,9 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
       {summary && summary.length > 0 && (
         <div className="flex items-start gap-1.5 text-[11px] text-[#3F6212] bg-[#ECFCCB] rounded-xl px-2.5 py-2">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>Подставлено: {summary.join(" · ")}</span>
+          <span>
+            Распознано: {summary.join(" · ")}. Проверьте поля ниже перед сохранением.
+          </span>
         </div>
       )}
 
