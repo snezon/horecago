@@ -208,14 +208,13 @@ export async function lookupWorkerFromDatabases(params: {
           ? "PENDING"
           : "NONE";
     const isTop = scopedClearances.some((c) => c.listStatus === "TOP");
-    const ratings = includeSensitive
-      ? [
-          ...dbWorker.applications
-            .map((a) => a.supervisorRating)
-            .filter((x): x is number => typeof x === "number" && x > 0),
-          ...dbWorker.reviewsReceived.map((r) => r.rating),
-        ]
+    const reviewRatings = includeSensitive ? dbWorker.reviewsReceived.map((r) => r.rating) : [];
+    const supervisorRatings = includeSensitive
+      ? dbWorker.applications
+          .map((a) => a.supervisorRating)
+          .filter((x): x is number => typeof x === "number" && x > 0)
       : [];
+    const ratings = reviewRatings.length > 0 ? reviewRatings : supervisorRatings;
     const avgRating =
       ratings.length > 0
         ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10

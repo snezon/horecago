@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prisma, resetDb } from "./helpers/db";
+import { createOrg } from "@/lib/domain/orgs";
 
 const cookieStore = new Map<string, string>();
 
@@ -14,7 +15,7 @@ vi.mock("next/headers", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
-    throw new Error(`неожиданный redirect на ${to}`);
+    throw new Error(`REDIRECT:${to}`);
   },
 }));
 
@@ -27,10 +28,12 @@ async function makeShift(windowMin: number, decideAt: Date | null) {
   const hr = await prisma.user.create({
     data: { email: "hotel@example.com", role: "HR" },
   });
+  const org = await createOrg({ type: "CLIENT", name: "Отель Клин", ownerUserId: hr.id });
   cookieStore.set("horeca_session", "тестовая-сессия");
   await prisma.session.create({
     data: {
       userId: hr.id,
+      activeOrgId: org.id,
       token: "тестовая-сессия",
       expiresAt: new Date(Date.now() + 86400_000),
     },
@@ -39,6 +42,7 @@ async function makeShift(windowMin: number, decideAt: Date | null) {
   return prisma.shift.create({
     data: {
       hrId: hr.id,
+      orgId: org.id,
       positionId: position.id,
       title: "Администратор в ресторан",
       description: "Опыт от 3 лет",
@@ -52,6 +56,12 @@ async function makeShift(windowMin: number, decideAt: Date | null) {
       autoHireWindowMin: windowMin,
       autoHireDecideAt: decideAt,
     },
+  });
+}
+
+async function runSaved(shiftId: string, fn: () => Promise<void>) {
+  await fn().catch((e: Error) => {
+    if (e.message !== `REDIRECT:/hr/shifts/${shiftId}?saved=1`) throw e;
   });
 }
 
@@ -84,7 +94,7 @@ describe("updateShift: окно авто-найма", () => {
     // время «+3 часа» — выглядело как будто кнопка не работает.
     const shift = await makeShift(180, new Date(CREATED_AT.getTime() + 180 * 60_000));
 
-    await updateShift(formFor(shift.id, 720));
+    await runSaved(shift.id, () => updateShift(formFor(shift.id, 720)));
 
     const after = await prisma.shift.findUnique({ where: { id: shift.id } });
     expect(after!.autoHireWindowMin).toBe(720);
@@ -96,7 +106,7 @@ describe("updateShift: окно авто-найма", () => {
   it("правка без смены окна срок решения не отодвигает", async () => {
     const shift = await makeShift(180, new Date(CREATED_AT.getTime() + 180 * 60_000));
 
-    await updateShift(formFor(shift.id, 180));
+    await runSaved(shift.id, () => updateShift(formFor(shift.id, 180)));
 
     const after = await prisma.shift.findUnique({ where: { id: shift.id } });
     expect(after!.autoHireDecideAt!.getTime()).toBe(
@@ -109,7 +119,7 @@ describe("updateShift: окно авто-найма", () => {
     const fd = formFor(shift.id, 180);
     fd.delete("autoHire");
 
-    await updateShift(fd);
+    await runSaved(shift.id, () => updateShift(fd));
 
     const after = await prisma.shift.findUnique({ where: { id: shift.id } });
     expect(after!.autoHireDecideAt).toBeNull();

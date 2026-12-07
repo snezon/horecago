@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { isAllowedShiftFile } from "@/lib/domain/shift-files";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { appUrl } from "@/lib/app-url";
+import { safeParseFormData } from "@/lib/validation/primitives";
 
 const MAX_SHIFT_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -31,7 +32,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const form = await req.formData();
+  const parsedForm = await safeParseFormData(req);
+  if (!parsedForm.ok) return parsedForm.response;
+  const form = parsedForm.formData;
   const shiftId = String(form.get("shiftId") ?? "").trim();
 
   // Владение проверяем запросом по активному отелю, а не доверием к форме.

@@ -300,11 +300,13 @@ export async function createPositionAction(formData: FormData) {
 export async function upsertPositionGrade(formData: FormData) {
   const { ctx } = await requireTeamAccess();
   const positionId = Number(formData.get("positionId"));
-  const name = String(formData.get("name") ?? "").trim();
-  const serviceName = String(formData.get("serviceName") ?? "").trim() || null;
-  const baseHourlyRate = Math.max(100, Number(formData.get("baseHourlyRate") ?? 500));
-  const urgentMultiplier = Math.max(1, Number(formData.get("urgentMultiplier") ?? 2.5));
-  if (!positionId || !name) return;
+  const name = String(formData.get("name") ?? "").trim().slice(0, 80);
+  const serviceName = String(formData.get("serviceName") ?? "").trim().slice(0, 120) || null;
+  const rawRate = Number(formData.get("baseHourlyRate") ?? 500);
+  const baseHourlyRate = Number.isFinite(rawRate) ? Math.min(50_000, Math.max(100, Math.round(rawRate))) : 500;
+  const rawMult = Number(String(formData.get("urgentMultiplier") ?? "2.5").replace(",", "."));
+  const urgentMultiplier = Number.isFinite(rawMult) ? Math.min(5, Math.max(1, rawMult)) : 2.5;
+  if (!Number.isInteger(positionId) || positionId <= 0 || !name) return;
 
   await prisma.positionGrade.upsert({
     where: { orgId_positionId_name: { orgId: ctx.org.id, positionId, name } },
@@ -336,10 +338,14 @@ export async function linkAgencyToHotel(formData: FormData) {
   const agencyOrgId = String(formData.get("agencyOrgId") ?? "");
   const contractNumber = String(formData.get("contractNumber") ?? "").trim() || null;
   const contractDate = String(formData.get("contractDate") ?? "").trim() || null;
-  const commissionPct = Math.max(0, Math.min(30, Number(formData.get("commissionPct") ?? 3)));
-  const vatRate = Number(formData.get("vatRate") ?? 22);
-  const paymentDays = Math.max(1, Number(formData.get("paymentDays") ?? 14));
-  const priority = Math.max(1, Number(formData.get("priority") ?? 1));
+  const rawComm = Number(String(formData.get("commissionPct") ?? "3").replace(",", "."));
+  const commissionPct = Number.isFinite(rawComm) ? Math.max(0, Math.min(30, rawComm)) : 3;
+  const rawVat = Number(formData.get("vatRate") ?? 22);
+  const vatRate = [0, 5, 7, 10, 20, 22].includes(rawVat) ? rawVat : 22;
+  const rawPayDays = Number(formData.get("paymentDays") ?? 14);
+  const paymentDays = Number.isFinite(rawPayDays) ? Math.min(90, Math.max(1, Math.round(rawPayDays))) : 14;
+  const rawPriority = Number(formData.get("priority") ?? 1);
+  const priority = Number.isFinite(rawPriority) ? Math.min(100, Math.max(1, Math.round(rawPriority))) : 1;
   if (!agencyOrgId) return;
 
   await prisma.hotelAgencyLink.upsert({

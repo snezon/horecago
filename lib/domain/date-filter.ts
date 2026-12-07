@@ -49,7 +49,7 @@ export function availableDays(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, { count, date }]) => ({
       key,
-      label: relativeDate(date),
+      label: relativeDate(date, now),
       count,
     }));
 }

@@ -306,12 +306,12 @@ export async function recommendWorkersForShift(params: {
         : "NONE";
     const isTop = clearances.some((c) => c.listStatus === "TOP");
 
-    const scores = [
-      ...w.applications
-        .map((a) => a.supervisorRating)
-        .filter((x): x is number => typeof x === "number" && x > 0),
-      ...w.reviewsReceived.map((r) => r.rating),
-    ];
+    // Не суммируем supervisorRating + reviewsReceived дважды (confirmCheckoutAndRate пишет в оба поля)
+    const reviewRatings = w.reviewsReceived.map((r) => r.rating);
+    const supervisorRatings = w.applications
+      .map((a) => a.supervisorRating)
+      .filter((x): x is number => typeof x === "number" && x > 0);
+    const scores = reviewRatings.length > 0 ? reviewRatings : supervisorRatings;
     const avgRating =
       scores.length > 0
         ? Math.round((scores.reduce((s, x) => s + x, 0) / scores.length) * 10) / 10

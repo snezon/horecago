@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { prisma, resetDb } from "./helpers/db";
+import { createOrg } from "@/lib/domain/orgs";
 
 const cookieStore = new Map<string, string>();
 
@@ -24,16 +25,18 @@ async function signInAsHr() {
   const hr = await prisma.user.create({
     data: { email: "hotel@example.com", role: "HR" },
   });
+  const org = await createOrg({ type: "CLIENT", name: "Отель Клин", ownerUserId: hr.id });
   cookieStore.set("horeca_session", "тестовая-сессия");
   await prisma.session.create({
     data: {
       userId: hr.id,
+      activeOrgId: org.id,
       token: "тестовая-сессия",
       expiresAt: new Date(Date.now() + 86400_000),
     },
   });
   const position = await prisma.position.create({ data: { name: "Официант" } });
-  return { hr, position };
+  return { hr, org, position };
 }
 
 function baseForm(positionId: number) {

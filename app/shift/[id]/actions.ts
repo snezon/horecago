@@ -7,7 +7,9 @@ import { prisma } from "@/lib/db";
 import { autoHireOnApplication } from "@/lib/domain/auto-hire";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
+import { ensurePendingClearance } from "@/lib/domain/clearances";
 import { checkWorkerEligibility } from "@/lib/domain/vms";
+import { logNonCriticalError } from "@/lib/guards";
 
 export async function applyToShift(formData: FormData) {
   const user = await requireUser();
@@ -35,7 +37,7 @@ export async function applyToShift(formData: FormData) {
   // Финальный блок СБ (REJECTED) или Чёрный список отеля запрещают отклик
   if (shift.orgId) {
     const elig = await checkWorkerEligibility(shift.orgId, user.id);
-    if (!elig.allowed) return;
+    if (!elig.allowed) redirect(`/shift/${shiftId}?error=blocked`);
   }
 
   // Повторное нажатие не должно порождать второе письмо заказчику, поэтому
@@ -71,25 +73,12 @@ export async function applyToShift(formData: FormData) {
   if (!existing) {
     await notifyNewApplication(application.id);
     if (shift.orgId) {
-      const existingClearance = await prisma.workerOrgClearance.findUnique({
-        where: { orgId_workerId: { orgId: shift.orgId, workerId: user.id } },
-        select: { sbStatus: true },
-      });
-      if (!existingClearance) {
-        await prisma.workerOrgClearance.create({
-          data: { orgId: shift.orgId, workerId: user.id, sbStatus: "PENDING", listStatus: "NONE" },
-        });
-      } else if (existingClearance.sbStatus === "REVISION") {
-        await prisma.workerOrgClearance.update({
-          where: { orgId_workerId: { orgId: shift.orgId, workerId: user.id } },
-          data: { sbStatus: "PENDING", sbReason: null },
-        });
-      }
+      await ensurePendingClearance(shift.orgId, user.id);
       await notifySecurityPending({
         orgId: shift.orgId,
         workerId: user.id,
         shiftTitle: shift.title,
-      }).catch(() => {});
+      }).catch((err) => logNonCriticalError("shift.apply.notifySecurity", err));
     }
   }
 

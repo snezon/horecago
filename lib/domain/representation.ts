@@ -172,25 +172,25 @@ export async function revokeRepresentation(
   workerUserId: string,
   agencyId: string,
 ) {
-  await prisma.representation.updateMany({
-    where: { workerId: workerUserId, agencyId },
-    data: { status: "REVOKED", revokedAt: new Date() },
-  });
-
-  // Отзыв закрывает и приглашение, иначе связь восстановится при следующем
-  // входе: acceptPendingInvites подхватит оставшееся PENDING-приглашение и
-  // activateRepresentation перезапишет REVOKED обратно в ACTIVE. Принятые
-  // (ACCEPTED) приглашения не трогаем — они уже часть истории.
-  const user = await prisma.user.findUnique({
-    where: { id: workerUserId },
-    select: { email: true },
-  });
-  if (user) {
-    await prisma.agencyInvite.updateMany({
-      where: { agencyId, email: user.email, status: "PENDING" },
-      data: { status: "CANCELLED" },
+  await prisma.$transaction(async (tx) => {
+    await tx.representation.updateMany({
+      where: { workerId: workerUserId, agencyId },
+      data: { status: "REVOKED", revokedAt: new Date() },
     });
-  }
+
+    // Отзыв закрывает и приглашение, иначе связь восстановится при следующем
+    // входе. Принятые (ACCEPTED) приглашения не трогаем — они уже часть истории.
+    const user = await tx.user.findUnique({
+      where: { id: workerUserId },
+      select: { email: true },
+    });
+    if (user) {
+      await tx.agencyInvite.updateMany({
+        where: { agencyId, email: user.email, status: "PENDING" },
+        data: { status: "CANCELLED" },
+      });
+    }
+  });
 }
 
 export async function activeAgencyIds(workerUserId: string) {

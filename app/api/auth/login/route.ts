@@ -5,6 +5,7 @@ import { attemptPasswordLogin } from "@/lib/domain/password-auth";
 import { requestJoinByCode } from "@/lib/domain/workspace";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 import { safeRelativePath } from "@/lib/safe-redirect";
+import { safeParseJson } from "@/lib/validation/primitives";
 
 export async function POST(req: NextRequest) {
   const rl = checkRateLimit({
@@ -16,7 +17,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "locked" }, { status: 429 });
   }
 
-  const { email, role, password, joinCode, joinNote, next } = await req.json();
+  const parsedBody = await safeParseJson<{
+    email?: unknown;
+    role?: unknown;
+    password?: unknown;
+    joinCode?: unknown;
+    joinNote?: unknown;
+    next?: unknown;
+  }>(req);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { email, role, password, joinCode, joinNote, next } = parsedBody.data;
   if (!email || typeof email !== "string") {
     return NextResponse.json({ error: "Email required" }, { status: 400 });
   }

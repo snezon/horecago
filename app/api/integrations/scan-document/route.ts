@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import type { ScanDocKind } from "@/lib/domain/document-ocr";
 import { scanRussianDocumentWithYandex } from "@/lib/domain/yandex-ocr";
+import { safeParseFormData } from "@/lib/validation/primitives";
 
 const MAX_SCAN_BYTES = 10 * 1024 * 1024;
 
@@ -35,7 +36,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ mode: "client_ocr" });
   }
 
-  const form = await req.formData();
+  const parsedForm = await safeParseFormData(req);
+  if (!parsedForm.ok) return parsedForm.response;
+  const form = parsedForm.formData;
   const file = form.get("file");
   const kindRaw = String(form.get("kind") ?? "AUTO");
   const kind: ScanDocKind =

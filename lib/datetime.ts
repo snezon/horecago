@@ -12,8 +12,8 @@ function pad(n: number) {
 }
 
 /** "Сегодня" / "Завтра" / "Чт, 7 мая" */
-export function relativeDate(d: Date): string {
-  const today = startOfDay(new Date());
+export function relativeDate(d: Date, now: Date = new Date()): string {
+  const today = startOfDay(now);
   const target = startOfDay(d);
   const diffDays = Math.round((target.getTime() - today.getTime()) / 86400_000);
 
@@ -47,11 +47,11 @@ function timeOf(d: Date): string {
  * Без второй даты смена длиной 36 часов выглядела как обычная дневная, и
  * настоящую длину не видел ни заказчик, ни соискатель.
  */
-export function shiftLabel(start: Date, end: Date): string {
+export function shiftLabel(start: Date, end: Date, now: Date = new Date()): string {
   if (sameDay(start, end)) {
-    return `${relativeDate(start)}, ${timeRange(start, end)}`;
+    return `${relativeDate(start, now)}, ${timeRange(start, end)}`;
   }
-  return `${relativeDate(start)}, ${timeOf(start)} → ${relativeDate(end)}, ${timeOf(end)}`;
+  return `${relativeDate(start, now)}, ${timeOf(start)} → ${relativeDate(end, now)}, ${timeOf(end)}`;
 }
 
 /** Для <input type="datetime-local"> — возвращает "YYYY-MM-DDTHH:mm" */

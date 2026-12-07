@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { parseBrunoXlsx } from "@/lib/domain/bruno";
+import { safeParseFormData } from "@/lib/validation/primitives";
 
 function normalizeName(s: string): string {
   return s.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
@@ -31,7 +32,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
 
-  const formData = await req.formData();
+  const parsedForm = await safeParseFormData(req);
+  if (!parsedForm.ok) return parsedForm.response;
+  const formData = parsedForm.formData;
   const file = formData.get("file");
   const applyClean = String(formData.get("applyClean") ?? "") === "1";
 

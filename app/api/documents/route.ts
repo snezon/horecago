@@ -8,6 +8,7 @@ import { hasConsent } from "@/lib/domain/consent";
 import { canUploadFor } from "@/lib/domain/documents";
 import { parseLocalDateInput } from "@/lib/datetime";
 import { appUrl } from "@/lib/app-url";
+import { safeParseFormData } from "@/lib/validation/primitives";
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const ALLOWED_DOC_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]);
@@ -30,7 +31,9 @@ export async function POST(req: NextRequest) {
   }
   const basePath = user.role === "AGENCY" ? "/agency/workers" : "/profile";
 
-  const form = await req.formData();
+  const parsedForm = await safeParseFormData(req);
+  if (!parsedForm.ok) return parsedForm.response;
+  const form = parsedForm.formData;
   const workerIdRaw = form.get("workerId");
   const workerId =
     workerIdRaw && String(workerIdRaw).trim() ? String(workerIdRaw).trim() : user.id;

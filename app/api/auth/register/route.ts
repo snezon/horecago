@@ -3,6 +3,7 @@ import { createSession } from "@/lib/auth";
 import { registerWithPassword } from "@/lib/domain/registration";
 import { requestJoinByCode, normalizeJoinCode } from "@/lib/domain/workspace";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
+import { safeParseJson } from "@/lib/validation/primitives";
 import { prisma } from "@/lib/db";
 
 export async function POST(req: NextRequest) {
@@ -18,7 +19,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { email, password, role, joinCode, joinNote } = await req.json();
+  const parsedBody = await safeParseJson<{
+    email?: unknown;
+    password?: unknown;
+    role?: unknown;
+    joinCode?: unknown;
+    joinNote?: unknown;
+  }>(req);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { email, password, role, joinCode, joinNote } = parsedBody.data;
   if (!email || typeof email !== "string") {
     return NextResponse.json({ error: "Email required" }, { status: 400 });
   }

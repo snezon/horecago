@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson } from "@/lib/validation/primitives";
 
 const DEMO_DOMAIN = "demo.horecago.test";
 
@@ -11,7 +12,9 @@ export async function POST(req: NextRequest) {
     return new Response("Not found", { status: 404 });
   }
 
-  const { email } = await req.json();
+  const parsedBody = await safeParseJson<{ email?: unknown }>(req);
+  if (!parsedBody.ok) return parsedBody.response;
+  const { email } = parsedBody.data;
   if (typeof email !== "string" || !email.endsWith(`@${DEMO_DOMAIN}`)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

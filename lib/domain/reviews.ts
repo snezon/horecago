@@ -34,6 +34,7 @@ export async function leaveReview(
   rating: number,
   text: string | null,
   now: Date = new Date(),
+  targetWorkerId?: string,
 ): Promise<LeaveResult> {
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) return "BAD_RATING";
 
@@ -52,7 +53,9 @@ export async function leaveReview(
     isEmployer = Boolean(member);
   }
   const application = isEmployer
-    ? shift.applications[0]
+    ? targetWorkerId
+      ? shift.applications.find((a) => a.workerId === targetWorkerId)
+      : shift.applications[0]
     : shift.applications.find((a) => a.workerId === authorId);
   if (!application) return "NOT_PARTICIPANT";
 
@@ -63,42 +66,57 @@ export async function leaveReview(
     return "TOO_LATE";
   }
 
-  const already = await prisma.review.findUnique({
-    where: {
-      shiftId_authorId_subjectId: {
-        shiftId,
-        authorId,
-        subjectId: isEmployer ? application.workerId : shift.hrId,
-      },
-    },
-  });
-  if (already) return "DUPLICATE";
-
   const subjectId = isEmployer ? application.workerId : shift.hrId;
+  const workerId = application.workerId;
   const publishNow = blindOver(shift.shiftEnd, now);
 
-  await prisma.review.create({
-    data: {
-      shiftId,
-      authorId,
-      subjectId,
-      authorRole: isEmployer ? "HR" : "WORKER",
-      rating,
-      text: text?.trim() || null,
-      publishedAt: publishNow ? now : null,
-    },
-  });
-
-  // Обе стороны высказались — прятать больше нечего.
-  const count = await prisma.review.count({ where: { shiftId } });
-  if (count >= 2) {
-    await prisma.review.updateMany({
-      where: { shiftId, publishedAt: null },
-      data: { publishedAt: now },
+  return prisma.$transaction(async (tx) => {
+    const already = await tx.review.findUnique({
+      where: {
+        shiftId_authorId_subjectId: {
+          shiftId,
+          authorId,
+          subjectId,
+        },
+      },
     });
-  }
+    if (already) return "DUPLICATE";
 
-  return "OK";
+    await tx.review.create({
+      data: {
+        shiftId,
+        authorId,
+        subjectId,
+        authorRole: isEmployer ? "HR" : "WORKER",
+        rating,
+        text: text?.trim() || null,
+        publishedAt: publishNow ? now : null,
+      },
+    });
+
+    // Попарная слепота для смен с headcount > 1: раскрываем отзывы по паре (отель ↔ конкретный работник),
+    // когда обе стороны по этому работнику высказались.
+    const pairReviews = await tx.review.findMany({
+      where: {
+        shiftId,
+        OR: [
+          { authorRole: "WORKER", authorId: workerId },
+          { authorRole: "HR", subjectId: workerId },
+        ],
+      },
+      select: { id: true, authorRole: true },
+    });
+    const hasWorkerSide = pairReviews.some((r) => r.authorRole === "WORKER");
+    const hasHrSide = pairReviews.some((r) => r.authorRole === "HR");
+    if (hasWorkerSide && hasHrSide) {
+      await tx.review.updateMany({
+        where: { id: { in: pairReviews.map((r) => r.id) }, publishedAt: null },
+        data: { publishedAt: now },
+      });
+    }
+
+    return "OK";
+  });
 }
 
 /**

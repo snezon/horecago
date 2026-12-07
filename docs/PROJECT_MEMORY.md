@@ -1,6 +1,6 @@
 # Horeca.tech — Память проекта и журнал внедрённых изменений
 
-Актуально на: **07.12.2026** (ветка `feat/vms-pilot`, последний функциональный коммит `330d324`, всё задеплоено на `https://horecago.tech`).
+Актуально на: **07.12.2026** (ветка `feat/vms-pilot`, завершены **Этап 1** и **Этап 2** архитектурной стабилизации, `78/78` тестов / `491/491` зелёные, задеплоено на `https://horecago.tech`).
 
 ---
 
@@ -70,6 +70,10 @@
 
 ---
 
-## 3. Проверенные тестовые аккаунты на проде (без паролей)
+## 3. Архитектурная стабилизация (07.12.2026)
+- **Этап 1 (`2ef4dff`):** исправлены все 7 системных багов сохранения форм (`RequisitesForm`, `CheckinRow` `step="any"`, `ShiftScheduleAndPay`, модалки `AgencyShiftsBoard`/`AgencyWorkersBoard`, очистка полей профиля, понижение `ADMIN`), закрыты P0-уязвимости (email-верификация админа, запрет самоапгрейда `PREMIUM`, эскалация `MANAGER → ADMIN`, атомарный `consumeMagicLink`, fail-closed вебхуки/SMTP, защита `PAID` в импорте Bruno, `lib/csv.ts`, `lib/safe-redirect.ts`) и P0 по 152-ФЗ (маскировка ПДн в `geo-matching.ts`, запрет авто-восстановления `REVOKED`, защита `ShiftFile`/`worker-lookup`, бэкап `uploads/` + `PRAGMA integrity_check`).
+- **Этап 2:** установлен `zod`, созданы `lib/validation/primitives.ts`, `lib/guards.ts`, `lib/domain/clearances.ts`; обёрнуты в `prisma.$transaction` найм/снятие (`hiring.ts`), инвайты (`workspace.ts`), отзыв представительства (`representation.ts`), слияние должностей с сохранением `PositionGrade` (`positions.ts`), чекин (`checkin/actions.ts`), попарная слепота отзывов (`reviews.ts`); CRUD сотрудников вынесен из `app/agency/shifts/actions.ts` в `app/agency/workers/actions.ts`; все 11 API-роутов JSON/FormData защищены от 500 при битом теле; починены все устаревшие тесты + добавлен `tests/phase1-phase2-security-domain.test.ts` (**491/491 зелёные**).
+
+## 4. Проверенные тестовые аккаунты на проде (без паролей)
 - HR-агентство: `bigimo.ru@ya.ru` (`Рекрут Тест агентство`, orgId `cmxbmtwzx00008jy36fe57bhn`).
 - Исполнитель: `snezon@ya.ru` (`Снежана`, `+79269468011`).

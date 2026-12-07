@@ -21,7 +21,7 @@ import {
   remindPendingWorker,
   removeAgencyWorker,
   updateAgencyWorker,
-} from "../shifts/actions";
+} from "./actions";
 import { sendWorkerInvites } from "../actions";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";

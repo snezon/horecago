@@ -32,7 +32,7 @@ function daysAhead(date: Date, now: Date): number {
  * день — последний, который человек держит в голове словами, а не датой.
  */
 export function dayLabel(date: Date, now: Date = new Date()): string {
-  return daysAhead(date, now) === 2 ? "Послезавтра" : relativeDate(date);
+  return daysAhead(date, now) === 2 ? "Послезавтра" : relativeDate(date, now);
 }
 
 export interface DayGroup<T> {

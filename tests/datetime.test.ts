@@ -34,9 +34,10 @@ describe("parseLocalDateInput", () => {
 describe("shiftLabel", () => {
   const at = (y: number, m: number, d: number, h: number, min = 0) =>
     new Date(y, m - 1, d, h, min);
+  const NOW = at(2026, 9, 21, 10);
 
   it("смену внутри одних суток пишет одной датой", () => {
-    expect(shiftLabel(at(2026, 9, 23, 9), at(2026, 9, 23, 21))).toBe(
+    expect(shiftLabel(at(2026, 9, 23, 9), at(2026, 9, 23, 21), NOW)).toBe(
       "Ср, 23 сен, 09:00–21:00",
     );
   });

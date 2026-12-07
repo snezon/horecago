@@ -7,6 +7,7 @@ import {
   parseUpdXml,
   reconcileUpdWithTimesheet,
 } from "@/lib/domain/diadoc-upd";
+import { safeParseFormData } from "@/lib/validation/primitives";
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -17,7 +18,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
 
-  const formData = await req.formData();
+  const parsedForm = await safeParseFormData(req);
+  if (!parsedForm.ok) return parsedForm.response;
+  const formData = parsedForm.formData;
   const file = formData.get("file");
   const fromStr = String(formData.get("from") ?? "");
   const toStr = String(formData.get("to") ?? "");

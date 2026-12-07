@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { parseLocalDateInput } from "@/lib/datetime";
 import { normalizeDigits, runCandidateVerification } from "@/lib/domain/verification";
 import { notifySecurityRejectedToAgency } from "@/lib/domain/operational-alerts";
 
@@ -38,7 +39,7 @@ export async function saveAndVerifyCandidate(formData: FormData) {
   const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
   const medBookNumber = String(formData.get("medBookNumber") ?? "").trim().slice(0, 40) || null;
   const medExpiresRaw = String(formData.get("medBookExpiresAt") ?? "").trim();
-  const medBookExpiresAt = medExpiresRaw ? new Date(`${medExpiresRaw}T00:00:00`) : null;
+  const medBookExpiresAt = medExpiresRaw ? parseLocalDateInput(medExpiresRaw) : null;
 
   await prisma.workerProfile.upsert({
     where: { userId: workerId },

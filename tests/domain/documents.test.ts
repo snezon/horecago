@@ -22,14 +22,16 @@ async function makeWorkerWithDoc(email = "w@example.com") {
 }
 
 async function makeHr(email: string) {
-  return prisma.user.create({ data: { email, role: "HR" } });
+  const hr = await prisma.user.create({ data: { email, role: "HR" } });
+  const org = await createOrg({ type: "CLIENT", name: `Отель ${email}`, ownerUserId: hr.id });
+  return { ...hr, orgId: org.id };
 }
 
-async function makeShiftWithApplication(hrId: string, workerId: string) {
-  const position = await prisma.position.create({ data: { name: `Позиция ${hrId}` } });
+async function makeShiftWithApplication(hr: { id: string; orgId: string }, workerId: string) {
+  const position = await prisma.position.create({ data: { name: `Позиция ${hr.id}` } });
   const shift = await prisma.shift.create({
     data: {
-      hrId, positionId: position.id, title: "Смена", description: "",
+      hrId: hr.id, orgId: hr.orgId, positionId: position.id, title: "Смена", description: "",
       payment: 3000, address: "Москва", headcount: 1,
       shiftStart: new Date("2026-10-01T08:00:00"),
       shiftEnd: new Date("2026-10-01T20:00:00"),
@@ -50,14 +52,14 @@ describe("canViewDocumentUrl", () => {
   it("заказчик видит документ кандидата, откликнувшегося на его смену", async () => {
     const worker = await makeWorkerWithDoc();
     const hr = await makeHr("hr@example.com");
-    await makeShiftWithApplication(hr.id, worker.id);
+    await makeShiftWithApplication(hr, worker.id);
     expect(await canViewDocumentUrl(hr.id, URL)).toBe(true);
   });
 
   it("посторонний заказчик документ не видит", async () => {
     const worker = await makeWorkerWithDoc();
     const hr = await makeHr("hr@example.com");
-    await makeShiftWithApplication(hr.id, worker.id);
+    await makeShiftWithApplication(hr, worker.id);
     const stranger = await makeHr("stranger@example.com");
     expect(await canViewDocumentUrl(stranger.id, URL)).toBe(false);
   });
@@ -151,14 +153,14 @@ describe("canViewWorkerDocuments", () => {
   it("заказчик с откликом этого работника на свою смену — видит", async () => {
     const worker = await makeWorkerWithDoc();
     const hr = await makeHr("hr@example.com");
-    await makeShiftWithApplication(hr.id, worker.id);
+    await makeShiftWithApplication(hr, worker.id);
     expect(await canViewWorkerDocuments(hr.id, worker.id)).toBe(true);
   });
 
   it("посторонний заказчик — не видит", async () => {
     const worker = await makeWorkerWithDoc();
     const hr = await makeHr("hr@example.com");
-    await makeShiftWithApplication(hr.id, worker.id);
+    await makeShiftWithApplication(hr, worker.id);
     const stranger = await makeHr("stranger@example.com");
     expect(await canViewWorkerDocuments(stranger.id, worker.id)).toBe(false);
   });

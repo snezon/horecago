@@ -16,54 +16,60 @@ export async function hireApplication(
   expectOrgId?: string,
 ): Promise<HireResult> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const application = await prisma.application.findUnique({
-      where: { id: applicationId },
-      include: { shift: true },
-    });
-    if (!application) return "NOT_FOUND";
-    if (expectOrgId) {
-      if (application.shift.orgId !== expectOrgId) return "NOT_FOUND";
-    } else if (expectHrId && application.shift.hrId !== expectHrId) {
-      return "NOT_FOUND";
-    }
-    if (application.status === "HIRED") return "ALREADY";
-    if (application.status !== "PENDING") return "NOT_FOUND";
-
-    const shift = application.shift;
-    if (shift.status === "CLOSED" || shift.hiredCount >= shift.headcount) {
-      return "NO_SEATS";
-    }
-
-    const nextCount = shift.hiredCount + 1;
-    const claimed = await prisma.shift.updateMany({
-      where: { id: shift.id, hiredCount: shift.hiredCount, status: "OPEN" },
-      data: {
-        hiredCount: nextCount,
-        status: nextCount >= shift.headcount ? "CLOSED" : "OPEN",
-      },
-    });
-
-    if (claimed.count === 0) continue; // счётчик увели — перечитываем и пробуем снова
-
-    const marked = await prisma.application.updateMany({
-      where: { id: applicationId, status: "PENDING" },
-      data: { status: "HIRED" },
-    });
-
-    if (marked.count === 0) {
-      // Отклик увели параллельно — возвращаем место обратно. Уменьшение на
-      // единицу без условия безопасно только потому, что мы только что сами
-      // это место заняли (см. claimed выше) и hiredCount правит исключительно
-      // hireApplication — откатываем гарантированно своё занятие, а не чужое.
-      // Второй писатель счётчика — releaseHire ниже; он тоже уменьшает ровно
-      // своё, уже выигранное, место, поэтому допущение сохраняется.
-      await prisma.shift.updateMany({
-        where: { id: shift.id },
-        data: { hiredCount: { decrement: 1 }, status: "OPEN" },
+    const res = await prisma.$transaction(async (tx): Promise<HireResult | "RETRY"> => {
+      const application = await tx.application.findUnique({
+        where: { id: applicationId },
+        include: { shift: true },
       });
-      return "ALREADY";
-    }
-    return "HIRED";
+      if (!application) return "NOT_FOUND";
+      if (expectOrgId) {
+        if (application.shift.orgId !== expectOrgId) return "NOT_FOUND";
+      } else if (expectHrId && application.shift.hrId !== expectHrId) {
+        return "NOT_FOUND";
+      }
+      if (application.status === "HIRED") return "ALREADY";
+      if (application.status !== "PENDING") return "NOT_FOUND";
+
+      const shift = application.shift;
+      if (shift.status === "CLOSED" || shift.hiredCount >= shift.headcount) {
+        return "NO_SEATS";
+      }
+
+      const nextCount = shift.hiredCount + 1;
+      // Защита от гонки как по hiredCount, так и по headcount (если HR параллельно уменьшил места)
+      const claimed = await tx.shift.updateMany({
+        where: {
+          id: shift.id,
+          hiredCount: shift.hiredCount,
+          headcount: shift.headcount,
+          status: "OPEN",
+        },
+        data: {
+          hiredCount: nextCount,
+          status: nextCount >= shift.headcount ? "CLOSED" : "OPEN",
+        },
+      });
+      if (claimed.count === 0) return "RETRY";
+
+      const marked = await tx.application.updateMany({
+        where: { id: applicationId, status: "PENDING" },
+        data: { status: "HIRED" },
+      });
+      if (marked.count === 0) {
+        // Откатываем в рамках транзакции — если отклик увели параллельно
+        await tx.shift.updateMany({
+          where: { id: shift.id },
+          data: {
+            hiredCount: { decrement: 1 },
+            ...(shift.hiredCount < shift.headcount ? { status: "OPEN" } : {}),
+          },
+        });
+        return "ALREADY";
+      }
+      return "HIRED";
+    });
+
+    if (res !== "RETRY") return res;
   }
   return "NO_SEATS";
 }
@@ -83,8 +89,6 @@ export async function syncShiftStatus(shiftId: string): Promise<SyncStatusResult
   let shift = await prisma.shift.findUnique({ where: { id: shiftId } });
   if (!shift) return "NOT_FOUND";
   if (shift.status === "REQUESTED") return "REQUESTED";
-  // Закрытая вручную смена (когда набрано меньше headcount) не переоткрывается автоматически.
-  if (shift.status === "CLOSED" && shift.hiredCount < shift.headcount) return "CLOSED";
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const nextStatus = shift.hiredCount >= shift.headcount ? "CLOSED" : "OPEN";
@@ -118,27 +122,33 @@ export async function releaseHire(
   expectHrId: string,
   expectOrgId?: string,
 ): Promise<ReleaseResult> {
-  const application = await prisma.application.findUnique({
-    where: { id: applicationId },
-    include: { shift: true },
-  });
-  if (!application) return "NOT_FOUND";
-  if (expectOrgId) {
-    if (application.shift.orgId !== expectOrgId) return "NOT_FOUND";
-  } else if (application.shift.hrId !== expectHrId) {
-    return "NOT_FOUND";
-  }
-  if (application.status !== "HIRED") return "NOT_HIRED";
+  return prisma.$transaction(async (tx) => {
+    const application = await tx.application.findUnique({
+      where: { id: applicationId },
+      include: { shift: true },
+    });
+    if (!application) return "NOT_FOUND";
+    if (expectOrgId) {
+      if (application.shift.orgId !== expectOrgId) return "NOT_FOUND";
+    } else if (application.shift.hrId !== expectHrId) {
+      return "NOT_FOUND";
+    }
+    if (application.status !== "HIRED") return "NOT_HIRED";
 
-  const taken = await prisma.application.updateMany({
-    where: { id: applicationId, status: "HIRED" },
-    data: { status: "REJECTED" },
-  });
-  if (taken.count === 0) return "NOT_HIRED";
+    const taken = await tx.application.updateMany({
+      where: { id: applicationId, status: "HIRED" },
+      data: { status: "REJECTED" },
+    });
+    if (taken.count === 0) return "NOT_HIRED";
 
-  await prisma.shift.updateMany({
-    where: { id: application.shiftId },
-    data: { hiredCount: { decrement: 1 }, status: "OPEN" },
+    const nextCount = Math.max(0, application.shift.hiredCount - 1);
+    await tx.shift.update({
+      where: { id: application.shiftId },
+      data: {
+        hiredCount: nextCount,
+        ...(nextCount < application.shift.headcount ? { status: "OPEN" } : {}),
+      },
+    });
+    return "RELEASED";
   });
-  return "RELEASED";
 }

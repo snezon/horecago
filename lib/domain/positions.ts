@@ -20,32 +20,55 @@ export async function mergePosition(
 ): Promise<MergeResult> {
   if (fromId === intoId) throw new Error("Позиция не может заменять саму себя");
 
-  const shifts = await prisma.shift.updateMany({
-    where: { positionId: fromId },
-    data: { positionId: intoId },
-  });
-
-  const skills = await prisma.workerSkill.findMany({ where: { positionId: fromId } });
-  const already = await prisma.workerSkill.findMany({
-    where: { positionId: intoId, workerId: { in: skills.map((s) => s.workerId) } },
-  });
-  const alreadyIds = new Set(already.map((s) => s.workerId));
-
-  const moved = skills.filter((s) => !alreadyIds.has(s.workerId));
-  for (const skill of moved) {
-    await prisma.workerSkill.update({
-      where: { workerId_positionId: { workerId: skill.workerId, positionId: fromId } },
+  return prisma.$transaction(async (tx) => {
+    const shifts = await tx.shift.updateMany({
+      where: { positionId: fromId },
       data: { positionId: intoId },
     });
-  }
-  await prisma.workerSkill.deleteMany({ where: { positionId: fromId } });
-  await prisma.position.delete({ where: { id: fromId } });
 
-  return {
-    shifts: shifts.count,
-    skills: moved.length,
-    duplicates: skills.length - moved.length,
-  };
+    // Переносим тарифные сетки (PositionGrade) отелей, чтобы каскадное удаление Position их не стёрло
+    const fromGrades = await tx.positionGrade.findMany({ where: { positionId: fromId } });
+    for (const g of fromGrades) {
+      const targetGrade = await tx.positionGrade.findUnique({
+        where: { orgId_positionId_name: { orgId: g.orgId, positionId: intoId, name: g.name } },
+        select: { id: true },
+      });
+      if (targetGrade) {
+        await tx.shift.updateMany({
+          where: { gradeId: g.id },
+          data: { gradeId: targetGrade.id },
+        });
+        await tx.positionGrade.delete({ where: { id: g.id } });
+      } else {
+        await tx.positionGrade.update({
+          where: { id: g.id },
+          data: { positionId: intoId },
+        });
+      }
+    }
+
+    const skills = await tx.workerSkill.findMany({ where: { positionId: fromId } });
+    const already = await tx.workerSkill.findMany({
+      where: { positionId: intoId, workerId: { in: skills.map((s) => s.workerId) } },
+    });
+    const alreadyIds = new Set(already.map((s) => s.workerId));
+
+    const moved = skills.filter((s) => !alreadyIds.has(s.workerId));
+    for (const skill of moved) {
+      await tx.workerSkill.update({
+        where: { workerId_positionId: { workerId: skill.workerId, positionId: fromId } },
+        data: { positionId: intoId },
+      });
+    }
+    await tx.workerSkill.deleteMany({ where: { positionId: fromId } });
+    await tx.position.delete({ where: { id: fromId } });
+
+    return {
+      shifts: shifts.count,
+      skills: moved.length,
+      duplicates: skills.length - moved.length,
+    };
+  });
 }
 
 /**
