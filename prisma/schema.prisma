@@ -48,6 +48,9 @@ model User {
   clearances        WorkerOrgClearance[]
   candidateChecks   CandidateCheck[]
   joinRequests      OrgJoinRequest[]
+
+  @@index([role])
+  @@index([phone])
 }
 
 model Org {
@@ -180,6 +183,7 @@ model WorkerOrgClearance {
   @@unique([orgId, workerId])
   @@index([orgId, sbStatus])
   @@index([orgId, listStatus])
+  @@index([workerId])
 }
 
 /// Результат автопроверки кандидата (паспорт, ИНН/НПД через Jump/ФНС, медкнижка, открытые риски).
@@ -252,6 +256,9 @@ model WorkerProfile {
   metroStations    WorkerMetro[]
 
   @@index([cityKey])
+  @@index([inn])
+  @@index([photoUrl])
+  @@index([medBookExpiresAt])
 }
 
 /// Станции работника по одной строке на станцию: поиск «кто рядом с Тверской»
@@ -282,6 +289,7 @@ model WorkerSkill {
   position   Position      @relation(fields: [positionId], references: [id], onDelete: Cascade)
 
   @@id([workerId, positionId])
+  @@index([positionId])
 }
 
 model Document {
@@ -294,6 +302,10 @@ model Document {
   uploadedById String?   // id пользователя, который загрузил файл (сам работник или сотрудник агентства); без связи — документ переживает удаление загрузившего
   createdAt    DateTime  @default(now())
   worker       WorkerProfile @relation(fields: [workerId], references: [userId], onDelete: Cascade)
+
+  @@index([url])
+  @@index([workerId])
+  @@index([kind, expiresAt])
 }
 
 model Shift {
@@ -355,9 +367,13 @@ model Shift {
   reviews      Review[]
 
   @@index([shiftStart])
+  @@index([shiftEnd])
+  @@index([hrId])
+  @@index([positionId])
   @@index([status, shiftStart])
   @@index([cityKey])
   @@index([orgId, shiftStart])
+  @@index([orgId, status, shiftStart])
   @@index([visibility, status, shiftStart])
   @@index([autoHire, autoHireDoneAt, autoHireDecideAt])
 }
@@ -396,6 +412,9 @@ model Application {
 
   @@unique([shiftId, workerId])
   @@index([agencyId, status])
+  @@index([workerId, status])
+  @@index([workerId, outcome])
+  @@index([status, shiftId])
 }
 
 model MagicLink {
@@ -407,6 +426,9 @@ model MagicLink {
   expiresAt DateTime
   used      Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([expiresAt])
 }
 
 model Representation {
@@ -423,6 +445,7 @@ model Representation {
 
   @@unique([workerId, agencyId])
   @@index([agencyId, status])
+  @@index([workerId, status])
 }
 
 model AgencyInvite {
@@ -451,6 +474,9 @@ model Session {
   createdAt   DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 /// Заявка сотрудника на присоединение к организации по короткому коду (`Org.joinCode`).
@@ -501,6 +527,7 @@ model ShiftFile {
   shift        Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
 
   @@index([shiftId])
+  @@index([url])
 }
 
 model Notification {
@@ -511,11 +538,13 @@ model Notification {
   body      String
   url       String
   readAt    DateTime?
+  dedupeKey String?   @unique
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+  @@index([userId, kind, createdAt])
 }
 
 model PushSubscription {
@@ -551,6 +580,7 @@ model Review {
 
   @@unique([shiftId, authorId, subjectId])
   @@index([subjectId, publishedAt])
+  @@index([publishedAt])
 }
 
 model EmailDelivery {
@@ -568,4 +598,21 @@ model EmailDelivery {
 
   @@index([email])
   @@index([status])
+}
+
+/// Журнал доступа и выгрузки персональных данных (152-ФЗ):
+/// фиксирует просмотр сканов паспортов/медкнижек и выгрузку списков СБ.
+model PiiAuditLog {
+  id             String   @id @default(cuid())
+  actorUserId    String
+  targetWorkerId String?
+  orgId          String?
+  action         String   // "VIEW_DOCUMENT" | "EXPORT_SB" | "WORKER_LOOKUP"
+  resource       String
+  ip             String?
+  createdAt      DateTime @default(now())
+
+  @@index([actorUserId, createdAt])
+  @@index([targetWorkerId, createdAt])
+  @@index([action, createdAt])
 }

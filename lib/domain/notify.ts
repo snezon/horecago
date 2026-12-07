@@ -36,6 +36,8 @@ export interface NotificationInput {
   url: string;
   buttonText?: string;
   skipEmail?: boolean;
+  /** Опциональный уникальный ключ идемпотентности (для кронов/алертов). */
+  dedupeKey?: string;
 }
 
 function isSyntheticEmail(email: string): boolean {
@@ -109,15 +111,24 @@ export async function notify(
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return { saved: false, emailed: false, pushed: 0, telegram: false, max: false };
 
-  await prisma.notification.create({
-    data: {
-      userId,
-      kind: input.kind,
-      title: input.title,
-      body: input.body,
-      url: input.url,
-    },
-  });
+  try {
+    await prisma.notification.create({
+      data: {
+        userId,
+        kind: input.kind,
+        title: input.title,
+        body: input.body,
+        url: input.url,
+        ...(input.dedupeKey ? { dedupeKey: input.dedupeKey } : {}),
+      },
+    });
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (input.dedupeKey && code === "P2002") {
+      return { saved: false, emailed: false, pushed: 0, telegram: false, max: false };
+    }
+    throw err;
+  }
 
   const [pushed, messenger] = await Promise.all([
     sendPushToUser(userId, {

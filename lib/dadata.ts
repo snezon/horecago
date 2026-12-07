@@ -41,10 +41,20 @@ async function ask(url: string, body: unknown): Promise<any | null> {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (process.env.NODE_ENV !== "test") {
+        console.warn("[dadata] non-2xx response", { url, status: res.status });
+      }
+      return null;
+    }
     return await res.json();
-  } catch {
-    // Сеть, таймаут, битый JSON — всё это повод молча уйти на свой справочник.
+  } catch (err) {
+    if (process.env.NODE_ENV !== "test") {
+      console.warn("[dadata] request failed, falling back to offline catalog", {
+        url,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
     return null;
   } finally {
     clearTimeout(timer);

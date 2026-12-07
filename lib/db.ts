@@ -24,6 +24,12 @@ if (!globalForPrisma.pragmasApplied) {
   prisma.$queryRawUnsafe("PRAGMA journal_mode=WAL;").catch((e) => {
     console.error("Не удалось включить WAL:", e);
   });
+  prisma.$queryRawUnsafe("PRAGMA synchronous=NORMAL;").catch((e) => {
+    console.error("Не удалось задать synchronous=NORMAL:", e);
+  });
+  prisma.$queryRawUnsafe("PRAGMA foreign_keys=ON;").catch((e) => {
+    console.error("Не удалось включить foreign_keys:", e);
+  });
   // При конкурентной записи (условные updateMany в найме) база может быть занята
   // долю секунды — ждём вместо мгновенной ошибки SQLITE_BUSY.
   prisma.$queryRawUnsafe("PRAGMA busy_timeout=5000;").catch((e) => {

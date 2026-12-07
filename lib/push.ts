@@ -1,6 +1,8 @@
 import webpush from "web-push";
 import { prisma } from "@/lib/db";
 
+let configuredVapidKey: string | null = null;
+
 /**
  * Ключи задаются один раз (`npx web-push generate-vapid-keys`). Без них пуши
  * выключены целиком — как почта без SMTP_HOST: разработка не должна требовать
@@ -11,7 +13,11 @@ function configure(): boolean {
   const privateKey = process.env.VAPID_PRIVATE_KEY;
   const subject = process.env.VAPID_SUBJECT ?? "mailto:noreply@horecago.tech";
   if (!publicKey || !privateKey) return false;
-  webpush.setVapidDetails(subject, publicKey, privateKey);
+  const fingerprint = `${subject}|${publicKey}|${privateKey}`;
+  if (configuredVapidKey !== fingerprint) {
+    webpush.setVapidDetails(subject, publicKey, privateKey);
+    configuredVapidKey = fingerprint;
+  }
   return true;
 }
 
@@ -47,6 +53,7 @@ export async function sendPushToUser(
           keys: { p256dh: sub.p256dh, auth: sub.auth },
         },
         body,
+        { timeout: 5000 },
       );
       delivered += 1;
     } catch (e) {

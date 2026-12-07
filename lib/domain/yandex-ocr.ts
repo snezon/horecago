@@ -144,7 +144,14 @@ async function extractFieldsWithYandexGpt(params: {
       signal: AbortSignal.timeout(12_000),
     });
 
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      console.warn("[yandex-ocr] YandexGPT non-2xx response", {
+        status: res.status,
+        body: errBody.slice(0, 200),
+      });
+      return null;
+    }
     const data = (await res.json()) as {
       result?: { alternatives?: Array<{ message?: { text?: string } }> };
     };
@@ -152,7 +159,10 @@ async function extractFieldsWithYandexGpt(params: {
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return null;
     return JSON.parse(jsonMatch[0]) as Partial<ScannedDocumentFields>;
-  } catch {
+  } catch (err) {
+    console.warn("[yandex-ocr] YandexGPT extraction failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
     return null;
   }
 }

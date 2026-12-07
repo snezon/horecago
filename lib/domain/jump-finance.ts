@@ -106,7 +106,9 @@ export async function checkLiveFnsNpd(inn: string): Promise<{
   }
 
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    // Дата запроса к ФНС НПД должна соответствовать московскому дню (UTC+3)
+    const msk = new Date(Date.now() + 3 * 3_600_000);
+    const today = msk.toISOString().slice(0, 10);
     const res = await fetch("https://statusnpd.nalog.ru/api/v1/tracker/taxpayer_status", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -114,6 +116,7 @@ export async function checkLiveFnsNpd(inn: string): Promise<{
       signal: AbortSignal.timeout(5500),
     });
     if (!res.ok) {
+      console.warn("[jump-finance] FNS NPD non-2xx", { status: res.status });
       return { status: "UNKNOWN", message: `ФНС НПД ответил кодом ${res.status}`, live: false };
     }
     const json = (await res.json()) as { status?: boolean; message?: string };
@@ -269,7 +272,11 @@ export async function lookupContractorInJump(params: {
 
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
-        lastHttpErr = `Jump.Finance HTTP ${res.status}: ${errText.slice(0, 120)}`;
+        console.error("[jump-finance] lookup HTTP error", {
+          status: res.status,
+          body: errText.slice(0, 200),
+        });
+        lastHttpErr = `Сервис Jump.Finance временно недоступен (код ${res.status})`;
         continue;
       }
 
@@ -332,6 +339,9 @@ export async function lookupContractorInJump(params: {
       message: `Найден в Jump.Finance (ID #${item.id})`,
     };
   } catch (e) {
+    console.error("[jump-finance] lookup network error", {
+      error: e instanceof Error ? e.message : String(e),
+    });
     return {
       mode: "LIVE",
       found: false,
@@ -345,7 +355,7 @@ export async function lookupContractorInJump(params: {
       homeAddress: null,
       city: null,
       npdStatus: "UNKNOWN",
-      message: `Ошибка связи с Jump.Finance: ${e instanceof Error ? e.message : "network"}`,
+      message: "Ошибка связи с Jump.Finance, попробуйте позже",
     };
   }
 }
@@ -436,12 +446,16 @@ export async function syncContractorToJump(
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
+      console.error("[jump-finance] sync HTTP error", {
+        status: res.status,
+        body: errText.slice(0, 200),
+      });
       return {
         mode: "LIVE",
         ok: false,
         contractorId: null,
         npdStatus: fns.status,
-        message: `Jump.Finance HTTP ${res.status}: ${errText.slice(0, 140)}`,
+        message: `Ошибка синхронизации с Jump.Finance (код ${res.status})`,
       };
     }
 
@@ -469,12 +483,15 @@ export async function syncContractorToJump(
         : "Ответ Jump.Finance без ID исполнителя",
     };
   } catch (e) {
+    console.error("[jump-finance] sync network error", {
+      error: e instanceof Error ? e.message : String(e),
+    });
     return {
       mode: "LIVE",
       ok: false,
       contractorId: null,
       npdStatus: "UNKNOWN",
-      message: `Ошибка связи с Jump.Finance: ${e instanceof Error ? e.message : "network"}`,
+      message: "Ошибка связи с Jump.Finance, попробуйте позже",
     };
   }
 }

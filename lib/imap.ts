@@ -26,6 +26,8 @@ function config() {
  * отчёты остались бы навсегда: один непонятный файл засорял бы журнал каждую
  * минуту до скончания века.
  */
+const MAX_UNSEEN_BATCH = 50;
+
 export async function fetchUnseen(
   handle: (message: RawMessage) => Promise<void>,
 ): Promise<number> {
@@ -37,6 +39,9 @@ export async function fetchUnseen(
     port: conf.port,
     secure: true,
     auth: { user: conf.user, pass: conf.pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
     logger: false,
   });
 
@@ -45,22 +50,25 @@ export async function fetchUnseen(
     await client.connect();
     const lock = await client.getMailboxLock("INBOX");
     try {
-      // Сначала вычитываем всё, и только потом обрабатываем: imapflow не даёт
-      // выполнять другие команды, пока идёт перебор результатов fetch, —
-      // пометка «прочитано» прямо в цикле заводит соединение в тупик.
+      // Сначала вычитываем пачку (до MAX_UNSEEN_BATCH), и только потом обрабатываем:
+      // imapflow не даёт выполнять другие команды, пока идёт перебор результатов fetch.
       const messages: RawMessage[] = [];
       for await (const message of client.fetch({ seen: false }, { source: true, uid: true })) {
         messages.push({
           uid: message.uid,
           source: message.source?.toString("utf-8") ?? "",
         });
+        if (messages.length >= MAX_UNSEEN_BATCH) break;
       }
 
       for (const message of messages) {
         try {
           await handle(message);
         } catch (e) {
-          console.error("Отчёт о недоставке не разобран:", message.uid, e);
+          console.error("[imap] Отчёт о недоставке не разобран:", {
+            uid: message.uid,
+            error: e instanceof Error ? e.message : String(e),
+          });
         }
         await client.messageFlagsAdd({ uid: String(message.uid) }, ["\\Seen"], { uid: true });
         seen += 1;
@@ -70,7 +78,11 @@ export async function fetchUnseen(
     }
   } catch (e) {
     // Недоступный ящик не должен ронять ни крон, ни экран входа.
-    console.error("IMAP недоступен:", e);
+    console.error("[imap] IMAP недоступен:", {
+      host: conf.host,
+      port: conf.port,
+      error: e instanceof Error ? e.message : String(e),
+    });
   } finally {
     await client.logout().catch(() => undefined);
   }

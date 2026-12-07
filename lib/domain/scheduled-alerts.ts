@@ -19,8 +19,39 @@ function fmtDateRu(d: Date): string {
   });
 }
 
+function mskYmd(d: Date): string {
+  const msk = new Date(d.getTime() + 3 * 3_600_000);
+  const y = msk.getUTCFullYear();
+  const m = String(msk.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(msk.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function daysUntil(target: Date, now: Date): number {
   return Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 86_400_000));
+}
+
+/**
+ * Удаляет просроченные сессии и старые просроченные magic-ссылки (>7 дней).
+ * Вызывается ежедневно в `POST /api/cron/daily-digest`.
+ */
+export async function cleanupExpiredAuthRecords(now: Date = new Date()): Promise<{
+  cleanedSessions: number;
+  cleanedMagicLinks: number;
+}> {
+  const magicCutoff = new Date(now.getTime() - 7 * 86_400_000);
+  const [sessions, magicLinks] = await Promise.all([
+    prisma.session.deleteMany({
+      where: { expiresAt: { lt: now } },
+    }),
+    prisma.magicLink.deleteMany({
+      where: { expiresAt: { lt: magicCutoff } },
+    }),
+  ]);
+  return {
+    cleanedSessions: sessions.count,
+    cleanedMagicLinks: magicLinks.count,
+  };
 }
 
 /**
@@ -61,28 +92,42 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
   });
 
   for (const app of upcomingApps) {
-    const shiftUrl = `/shift/${app.shiftId}`;
-    const already = await prisma.notification.findFirst({
-      where: { userId: app.workerId, kind: "SHIFT_REMINDER", url: shiftUrl },
-      select: { id: true },
-    });
-    if (already) continue;
+    try {
+      const shiftUrl = `/shift/${app.shiftId}`;
+      const dedupeKey = `SHIFT_REMINDER:${app.workerId}:${app.shiftId}`;
+      const already = await prisma.notification.findFirst({
+        where: {
+          OR: [
+            { dedupeKey },
+            { userId: app.workerId, kind: "SHIFT_REMINDER", url: shiftUrl },
+          ],
+        },
+        select: { id: true },
+      });
+      if (already) continue;
 
-    const hotelName = app.shift.org?.name || app.shift.hr.hrProfile?.hotelName || "Отель";
-    const res = await notify(app.workerId, {
-      kind: "SHIFT_REMINDER",
-      title: `⏰ Скоро смена: ${app.shift.title}`,
-      body: [
-        `Напоминание: через 2–3 часа начинается ваша смена в «${hotelName}» (${app.shift.position.name}).`,
-        `Время: ${shiftLabel(app.shift.shiftStart, app.shift.shiftEnd)}`,
-        `Адрес: ${app.shift.address}`,
-        "Не забудьте паспорт и медкнижку (если требуется). Если задерживаетесь — предупредите заранее.",
-      ].join("\n"),
-      url: shiftUrl,
-      buttonText: "Открыть детали смены",
-      skipEmail: true,
-    });
-    if (res.saved) remindersSent += 1;
+      const hotelName = app.shift.org?.name || app.shift.hr.hrProfile?.hotelName || "Отель";
+      const res = await notify(app.workerId, {
+        kind: "SHIFT_REMINDER",
+        title: `⏰ Скоро смена: ${app.shift.title}`,
+        body: [
+          `Напоминание: через 2–3 часа начинается ваша смена в «${hotelName}» (${app.shift.position.name}).`,
+          `Время: ${shiftLabel(app.shift.shiftStart, app.shift.shiftEnd)}`,
+          `Адрес: ${app.shift.address}`,
+          "Не забудьте паспорт и медкнижку (если требуется). Если задерживаетесь — предупредите заранее.",
+        ].join("\n"),
+        url: shiftUrl,
+        buttonText: "Открыть детали смены",
+        skipEmail: true,
+        dedupeKey,
+      });
+      if (res.saved) remindersSent += 1;
+    } catch (err) {
+      console.error("[cron:shift-alerts] SHIFT_REMINDER failed", {
+        applicationId: app.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   // 2. Неукомплектованные смены за 2–12 часов до старта → HR / Owner отеля
@@ -114,25 +159,40 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
     const missing = shift.headcount - shift.hiredCount;
 
     for (const m of hrTargets) {
-      const already = await prisma.notification.findFirst({
-        where: { userId: m.userId, kind: "SHIFT_UNDERSTAFFED", url: shiftUrl },
-        select: { id: true },
-      });
-      if (already) continue;
+      try {
+        const dedupeKey = `SHIFT_UNDERSTAFFED:${m.userId}:${shift.id}`;
+        const already = await prisma.notification.findFirst({
+          where: {
+            OR: [
+              { dedupeKey },
+              { userId: m.userId, kind: "SHIFT_UNDERSTAFFED", url: shiftUrl },
+            ],
+          },
+          select: { id: true },
+        });
+        if (already) continue;
 
-      const res = await notify(m.userId, {
-        kind: "SHIFT_UNDERSTAFFED",
-        title: `🔥 Недобор на смену (${shift.hiredCount}/${shift.headcount}): ${shift.title}`,
-        body: [
-          `До начала смены «${shift.title}» (${shift.position.name}) осталось ~${hoursLeft} ч, не хватает ещё ${missing} чел.`,
-          `Когда: ${shiftLabel(shift.shiftStart, shift.shiftEnd)}`,
-          "Проверьте новых кандидатов или пригласите исполнителей рядом.",
-        ].join("\n"),
-        url: shiftUrl,
-        buttonText: "Подобрать кандидатов",
-        skipEmail: true,
-      });
-      if (res.saved) understaffedSent += 1;
+        const res = await notify(m.userId, {
+          kind: "SHIFT_UNDERSTAFFED",
+          title: `🔥 Недобор на смену (${shift.hiredCount}/${shift.headcount}): ${shift.title}`,
+          body: [
+            `До начала смены «${shift.title}» (${shift.position.name}) осталось ~${hoursLeft} ч, не хватает ещё ${missing} чел.`,
+            `Когда: ${shiftLabel(shift.shiftStart, shift.shiftEnd)}`,
+            "Проверьте новых кандидатов или пригласите исполнителей рядом.",
+          ].join("\n"),
+          url: shiftUrl,
+          buttonText: "Подобрать кандидатов",
+          skipEmail: true,
+          dedupeKey,
+        });
+        if (res.saved) understaffedSent += 1;
+      } catch (err) {
+        console.error("[cron:shift-alerts] SHIFT_UNDERSTAFFED failed", {
+          shiftId: shift.id,
+          userId: m.userId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   }
 
@@ -169,61 +229,69 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
     unclosedByOrg.set(app.shift.orgId, list);
   }
 
-  const twentyFourHoursAgo = new Date(now.getTime() - 24 * 3_600_000);
+  const dayKey = mskYmd(now);
   for (const [orgId, apps] of Array.from(unclosedByOrg.entries())) {
-    const members = await prisma.membership.findMany({
-      where: { orgId },
-      select: { userId: true, role: true, permissions: true, department: true },
-    });
-    const checkinMembers = members.filter(
-      (m) =>
-        m.role === "OWNER" ||
-        m.role === "SUPERVISOR" ||
-        parsePermissions(m.permissions).includes("CHECKIN"),
-    );
+    try {
+      const members = await prisma.membership.findMany({
+        where: { orgId },
+        select: { userId: true, role: true, permissions: true, department: true },
+      });
+      const checkinMembers = members.filter(
+        (m) =>
+          m.role === "OWNER" ||
+          m.role === "SUPERVISOR" ||
+          parsePermissions(m.permissions).includes("CHECKIN"),
+      );
+      const hotelName = apps[0]?.shift.org?.name || "Отель";
 
-    for (const m of checkinMembers) {
-      const relevant =
-        m.role === "SUPERVISOR" && m.department
-          ? apps.filter(
+      for (const m of checkinMembers) {
+        try {
+          const relevant =
+            m.role === "SUPERVISOR" && m.department
+              ? apps.filter(
+                  (a) =>
+                    (a.shift.department?.name ?? "").toLowerCase() ===
+                    m.department!.trim().toLowerCase(),
+                )
+              : apps;
+          if (relevant.length === 0) continue;
+
+          const dedupeKey = `FORGOT_CHECKOUT:${m.userId}:${orgId}:${dayKey}`;
+          const sampleWorker = relevant[0]!.worker.name?.trim() || relevant[0]!.worker.email;
+          const listLines = relevant
+            .slice(0, 5)
+            .map(
               (a) =>
-                (a.shift.department?.name ?? "").toLowerCase() ===
-                m.department!.trim().toLowerCase(),
-            )
-          : apps;
-      if (relevant.length === 0) continue;
+                `• ${a.worker.name?.trim() || a.worker.email} — ${a.shift.title} (окончание ${fmtHm(a.shift.shiftEnd)})`,
+            );
 
-      const sampleWorker = relevant[0]!.worker.name?.trim() || relevant[0]!.worker.email;
-      const already = await prisma.notification.findFirst({
-        where: {
-          userId: m.userId,
-          kind: "FORGOT_CHECKOUT",
-          createdAt: { gte: twentyFourHoursAgo },
-        },
-        select: { id: true },
+          const res = await notify(m.userId, {
+            kind: "FORGOT_CHECKOUT",
+            title: `🔔 Незакрытые смены в чекине (${relevant.length}) — ${hotelName}`,
+            body: [
+              `Отель «${hotelName}»: смена уже закончилась более 2 часов назад, но выход не закрыт (${sampleWorker}${relevant.length > 1 ? ` и ещё ${relevant.length - 1}` : ""}):`,
+              ...listLines,
+              "Подтвердите фактические часы в разделе «Чекин», чтобы не было аномалий в табеле.",
+            ].join("\n"),
+            url: "/hr/checkin?step=close",
+            buttonText: "Закрыть смены",
+            skipEmail: true,
+            dedupeKey,
+          });
+          if (res.saved) forgotCheckoutSent += 1;
+        } catch (err) {
+          console.error("[cron:shift-alerts] FORGOT_CHECKOUT notify failed", {
+            orgId,
+            userId: m.userId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    } catch (err) {
+      console.error("[cron:shift-alerts] FORGOT_CHECKOUT org failed", {
+        orgId,
+        error: err instanceof Error ? err.message : String(err),
       });
-      if (already) continue;
-
-      const listLines = relevant
-        .slice(0, 5)
-        .map(
-          (a) =>
-            `• ${a.worker.name?.trim() || a.worker.email} — ${a.shift.title} (окончание ${fmtHm(a.shift.shiftEnd)})`,
-        );
-
-      const res = await notify(m.userId, {
-        kind: "FORGOT_CHECKOUT",
-        title: `🔔 Незакрытые смены в чекине (${relevant.length})`,
-        body: [
-          `Смена уже закончилась более 2 часов назад, но выход не закрыт (${sampleWorker}${relevant.length > 1 ? ` и ещё ${relevant.length - 1}` : ""}):`,
-          ...listLines,
-          "Подтвердите фактические часы в разделе «Чекин», чтобы не было аномалий в табеле.",
-        ].join("\n"),
-        url: "/hr/checkin?step=close",
-        buttonText: "Закрыть смены",
-        skipEmail: true,
-      });
-      if (res.saved) forgotCheckoutSent += 1;
     }
   }
 
@@ -280,65 +348,73 @@ export async function runDailyDigest(now: Date = new Date()): Promise<{
     byOrg.set(app.shift.orgId, arr);
   }
 
+  const dayKey = mskYmd(now);
   for (const [orgId, apps] of Array.from(byOrg.entries())) {
-    const members = await prisma.membership.findMany({
-      where: { orgId },
-      select: { userId: true, role: true, permissions: true, department: true },
-    });
-    const targets = members.filter(
-      (m) =>
-        m.role === "OWNER" ||
-        m.role === "SUPERVISOR" ||
-        parsePermissions(m.permissions).includes("CHECKIN") ||
-        parsePermissions(m.permissions).includes("AGENCIES"),
-    );
+    try {
+      const members = await prisma.membership.findMany({
+        where: { orgId },
+        select: { userId: true, role: true, permissions: true, department: true },
+      });
+      const targets = members.filter(
+        (m) =>
+          m.role === "OWNER" ||
+          m.role === "SUPERVISOR" ||
+          parsePermissions(m.permissions).includes("CHECKIN") ||
+          parsePermissions(m.permissions).includes("AGENCIES"),
+      );
 
-    for (const m of targets) {
-      const relevant =
-        m.role === "SUPERVISOR" && m.department
-          ? apps.filter(
+      for (const m of targets) {
+        try {
+          const relevant =
+            m.role === "SUPERVISOR" && m.department
+              ? apps.filter(
+                  (a) =>
+                    (a.shift.department?.name ?? "").toLowerCase() ===
+                    m.department!.trim().toLowerCase(),
+                )
+              : apps;
+          if (relevant.length === 0) continue;
+
+          const hotelName = relevant[0]!.shift.org?.name || "Отель";
+          const dedupeKey = `MORNING_DIGEST:${m.userId}:${orgId}:${dayKey}`;
+          const scope = m.role === "SUPERVISOR" && m.department ? `${hotelName} · ${m.department}` : hotelName;
+          const lines = relevant
+            .slice(0, 12)
+            .map(
               (a) =>
-                (a.shift.department?.name ?? "").toLowerCase() ===
-                m.department!.trim().toLowerCase(),
-            )
-          : apps;
-      if (relevant.length === 0) continue;
+                `• ${fmtHm(a.shift.shiftStart)}–${fmtHm(a.shift.shiftEnd)} — ${a.worker.name?.trim() || a.worker.email} (${a.shift.position.name})`,
+            );
+          if (relevant.length > 12) {
+            lines.push(`…и ещё ${relevant.length - 12} чел.`);
+          }
 
-      const already = await prisma.notification.findFirst({
-        where: {
-          userId: m.userId,
-          kind: "MORNING_DIGEST",
-          title: { contains: todayLabel },
-        },
-        select: { id: true },
-      });
-      if (already) continue;
-
-      const hotelName = relevant[0]!.shift.org?.name || "Отель";
-      const scope = m.role === "SUPERVISOR" && m.department ? `${hotelName} · ${m.department}` : hotelName;
-      const lines = relevant
-        .slice(0, 12)
-        .map(
-          (a) =>
-            `• ${fmtHm(a.shift.shiftStart)}–${fmtHm(a.shift.shiftEnd)} — ${a.worker.name?.trim() || a.worker.email} (${a.shift.position.name})`,
-        );
-      if (relevant.length > 12) {
-        lines.push(`…и ещё ${relevant.length - 12} чел.`);
+          const res = await notify(m.userId, {
+            kind: "MORNING_DIGEST",
+            title: `☀️ Сегодня на смене (${todayLabel}): ${relevant.length} чел. — ${scope}`,
+            body: [
+              `Ожидаем выход персонала (${scope}):`,
+              ...lines,
+              "Отмечайте приход в 1 клик в разделе «Чекин».",
+            ].join("\n"),
+            url: "/hr/checkin?step=arrival",
+            buttonText: "Открыть чекин",
+            skipEmail: true,
+            dedupeKey,
+          });
+          if (res.saved) morningDigestsSent += 1;
+        } catch (err) {
+          console.error("[cron:daily-digest] MORNING_DIGEST notify failed", {
+            orgId,
+            userId: m.userId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
-
-      const res = await notify(m.userId, {
-        kind: "MORNING_DIGEST",
-        title: `☀️ Сегодня на смене (${todayLabel}): ${relevant.length} чел. — ${scope}`,
-        body: [
-          `Ожидаем выход персонала (${scope}):`,
-          ...lines,
-          "Отмечайте приход в 1 клик в разделе «Чекин».",
-        ].join("\n"),
-        url: "/hr/checkin?step=arrival",
-        buttonText: "Открыть чекин",
-        skipEmail: true,
+    } catch (err) {
+      console.error("[cron:daily-digest] MORNING_DIGEST org failed", {
+        orgId,
+        error: err instanceof Error ? err.message : String(err),
       });
-      if (res.saved) morningDigestsSent += 1;
     }
   }
 
@@ -418,64 +494,70 @@ export async function runDailyDigest(now: Date = new Date()): Promise<{
   }
 
   for (const item of Array.from(expiringByWorker.values())) {
-    const days = daysUntil(item.expiresAt, now);
-    const expLabel = fmtDateRu(item.expiresAt);
+    try {
+      const days = daysUntil(item.expiresAt, now);
+      const expLabel = fmtDateRu(item.expiresAt);
+      const expIso = mskYmd(item.expiresAt);
 
-    // Работнику
-    const workerAlready = await prisma.notification.findFirst({
-      where: {
-        userId: item.workerId,
-        kind: "MEDBOOK_EXPIRING",
-        createdAt: { gte: fourteenDaysAgo },
-      },
-      select: { id: true },
-    });
-    if (!workerAlready) {
-      const res = await notify(item.workerId, {
-        kind: "MEDBOOK_EXPIRING",
-        title: `🩺 Медкнижка истекает через ${days} дн. (${expLabel})`,
-        body: [
-          `Срок действия вашей медкнижки (ЛМК) заканчивается ${expLabel}.`,
-          "Продлите медкнижку заранее и обновите дату/скан в профиле, чтобы не потерять доступ к сменам.",
-        ].join("\n"),
-        url: "/profile",
-        buttonText: "Обновить в профиле",
+      // Работнику
+      const workerDedupeKey = `MEDBOOK_EXPIRING:worker:${item.workerId}:${expIso}`;
+      const workerAlready = await prisma.notification.findFirst({
+        where: {
+          OR: [
+            { dedupeKey: workerDedupeKey },
+            {
+              userId: item.workerId,
+              kind: "MEDBOOK_EXPIRING",
+              createdAt: { gte: fourteenDaysAgo },
+            },
+          ],
+        },
+        select: { id: true },
       });
-      if (res.saved) medBookAlertsSent += 1;
-    }
-
-    // Активным HR-агентствам этого работника
-    if (item.agencyIds.length > 0) {
-      const agencyMembers = await prisma.membership.findMany({
-        where: { orgId: { in: item.agencyIds } },
-        select: { userId: true },
-      });
-      const uniqueAgencyUsers = Array.from(new Set(agencyMembers.map((m) => m.userId)));
-      for (const uid of uniqueAgencyUsers) {
-        const agAlready = await prisma.notification.findFirst({
-          where: {
-            userId: uid,
-            kind: "MEDBOOK_EXPIRING",
-            createdAt: { gte: fourteenDaysAgo },
-            body: { contains: item.workerName },
-          },
-          select: { id: true },
-        });
-        if (agAlready) continue;
-
-        const res = await notify(uid, {
+      if (!workerAlready) {
+        const res = await notify(item.workerId, {
           kind: "MEDBOOK_EXPIRING",
-          title: `🩺 Истекает ЛМК у сотрудника: ${item.workerName}`,
+          title: `🩺 Медкнижка истекает через ${days} дн. (${expLabel})`,
           body: [
-            `У сотрудника ${item.workerName} медкнижка (ЛМК) истекает ${expLabel} (через ${days} дн.).`,
-            "Напомните о продлении и обновите карточку в базе агентства, чтобы смены не сорвались.",
+            `Срок действия вашей медкнижки (ЛМК) заканчивается ${expLabel}.`,
+            "Продлите медкнижку заранее и обновите дату/скан в профиле, чтобы не потерять доступ к сменам.",
           ].join("\n"),
-          url: "/agency/workers",
-          buttonText: "Открыть базу сотрудников",
-          skipEmail: true,
+          url: "/profile",
+          buttonText: "Обновить в профиле",
+          dedupeKey: workerDedupeKey,
         });
         if (res.saved) medBookAlertsSent += 1;
       }
+
+      // Активным HR-агентствам этого работника
+      if (item.agencyIds.length > 0) {
+        const agencyMembers = await prisma.membership.findMany({
+          where: { orgId: { in: item.agencyIds } },
+          select: { userId: true },
+        });
+        const uniqueAgencyUsers = Array.from(new Set(agencyMembers.map((m) => m.userId)));
+        for (const uid of uniqueAgencyUsers) {
+          const agDedupeKey = `MEDBOOK_EXPIRING:agency:${uid}:${item.workerId}:${expIso}`;
+          const res = await notify(uid, {
+            kind: "MEDBOOK_EXPIRING",
+            title: `🩺 Истекает ЛМК у сотрудника: ${item.workerName}`,
+            body: [
+              `У сотрудника ${item.workerName} медкнижка (ЛМК) истекает ${expLabel} (через ${days} дн.).`,
+              "Напомните о продлении и обновите карточку в базе агентства, чтобы смены не сорвались.",
+            ].join("\n"),
+            url: "/agency/workers",
+            buttonText: "Открыть базу сотрудников",
+            skipEmail: true,
+            dedupeKey: agDedupeKey,
+          });
+          if (res.saved) medBookAlertsSent += 1;
+        }
+      }
+    } catch (err) {
+      console.error("[cron:daily-digest] MEDBOOK_EXPIRING failed", {
+        workerId: item.workerId,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 

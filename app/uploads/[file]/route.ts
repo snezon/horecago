@@ -2,7 +2,10 @@ import { NextRequest } from "next/server";
 import { readFile } from "fs/promises";
 import path from "path";
 import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { canViewDocumentUrl } from "@/lib/domain/documents";
+import { recordPiiAccess } from "@/lib/audit";
+import { clientIpOf } from "@/lib/rate-limit";
 
 const INLINE_IMAGE_MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -13,7 +16,7 @@ const INLINE_IMAGE_MIME: Record<string, string> = {
   ".heif": "image/heif",
 };
 
-export async function GET(_req: NextRequest, { params }: { params: { file: string } }) {
+export async function GET(req: NextRequest, { params }: { params: { file: string } }) {
   const user = await getCurrentUser();
   if (!user) return new Response("Unauthorized", { status: 401 });
 
@@ -22,8 +25,24 @@ export async function GET(_req: NextRequest, { params }: { params: { file: strin
     return new Response("Not found", { status: 404 });
   }
 
-  const allowed = await canViewDocumentUrl(user.id, `/uploads/${filename}`);
+  const url = `/uploads/${filename}`;
+  const allowed = await canViewDocumentUrl(user.id, url);
   if (!allowed) return new Response("Forbidden", { status: 403 });
+
+  // 152-ФЗ: логируем каждое открытие паспорта/медкнижки (Document) другим пользователем
+  const doc = await prisma.document.findFirst({
+    where: { url },
+    select: { workerId: true, kind: true },
+  });
+  if (doc && doc.workerId !== user.id) {
+    await recordPiiAccess({
+      actorUserId: user.id,
+      targetWorkerId: doc.workerId,
+      action: "VIEW_DOCUMENT",
+      resource: `${doc.kind}:${filename}`,
+      ip: clientIpOf(req),
+    });
+  }
 
   const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
   const filePath = path.join(uploadDir, filename);

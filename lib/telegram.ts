@@ -22,6 +22,7 @@ export async function sendTelegramNotification(
         text,
         disable_web_page_preview: true,
       }),
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!res.ok) {
@@ -72,6 +73,7 @@ export async function sendTelegramAttachment({
     const res = await fetch(`https://api.telegram.org/bot${cfg.token}/${method}`, {
       method: "POST",
       body: fd,
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!res.ok) {

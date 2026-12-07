@@ -42,28 +42,21 @@ export function previousCalendarMonth(now: Date = new Date()): { year: number; m
   return { year: y, month: m };
 }
 
-export async function buildHotelMonthlyReport(params: {
-  orgId: string;
+type TimesheetDetailRow = Awaited<ReturnType<typeof buildHotelTimesheet>>["details"][number];
+
+function summarizeTimesheetRows(params: {
+  org: { id: string; name: string };
   year: number;
-  month: number; // 1..12
+  month: number;
+  details: TimesheetDetailRow[];
   departmentFilter?: string | null;
-}): Promise<MonthlyReportSummary | null> {
-  const org = await prisma.org.findUnique({
-    where: { id: params.orgId },
-    select: { id: true, name: true },
-  });
-  if (!org) return null;
-
-  const from = new Date(params.year, params.month - 1, 1, 0, 0, 0);
-  const to = new Date(params.year, params.month, 0, 23, 59, 59);
-  const ts = await buildHotelTimesheet({ orgId: org.id, from, to });
-
+}): MonthlyReportSummary {
   const deptFilter = params.departmentFilter?.trim() || null;
   const rows = deptFilter
-    ? ts.details.filter(
+    ? params.details.filter(
         (d) => d.departmentName.toLowerCase() === deptFilter.toLowerCase(),
       )
-    : ts.details;
+    : params.details;
 
   const workedRows = rows.filter((r) => r.outcome !== "NO_SHOW" && r.actualHours > 0);
   const noShowCount = rows.filter((r) => r.outcome === "NO_SHOW").length;
@@ -102,8 +95,8 @@ export async function buildHotelMonthlyReport(params: {
   const monthName = RU_MONTHS[params.month - 1] ?? `Месяц ${params.month}`;
 
   return {
-    orgId: org.id,
-    orgName: org.name,
+    orgId: params.org.id,
+    orgName: params.org.name,
     year: params.year,
     month: params.month,
     monthLabel: `${monthName} ${params.year}`,
@@ -116,6 +109,31 @@ export async function buildHotelMonthlyReport(params: {
     totalWithVat: Math.round(totalWithVat),
     topDepartments,
   };
+}
+
+export async function buildHotelMonthlyReport(params: {
+  orgId: string;
+  year: number;
+  month: number; // 1..12
+  departmentFilter?: string | null;
+}): Promise<MonthlyReportSummary | null> {
+  const org = await prisma.org.findUnique({
+    where: { id: params.orgId },
+    select: { id: true, name: true },
+  });
+  if (!org) return null;
+
+  const from = new Date(params.year, params.month - 1, 1, 0, 0, 0);
+  const to = new Date(params.year, params.month, 0, 23, 59, 59);
+  const ts = await buildHotelTimesheet({ orgId: org.id, from, to });
+
+  return summarizeTimesheetRows({
+    org,
+    year: params.year,
+    month: params.month,
+    details: ts.details,
+    departmentFilter: params.departmentFilter,
+  });
 }
 
 export function formatMonthlyReportMessage(
@@ -172,14 +190,25 @@ export async function sendHotelMonthlyReport(params: {
   month: number;
   force?: boolean;
 }): Promise<{ sent: number; skipped: number; totalHours: number; totalWithVat: number }> {
-  const hotelReport = await buildHotelMonthlyReport({
-    orgId: params.orgId,
-    year: params.year,
-    month: params.month,
+  const org = await prisma.org.findUnique({
+    where: { id: params.orgId },
+    select: { id: true, name: true },
   });
-  if (!hotelReport) {
+  if (!org) {
     return { sent: 0, skipped: 0, totalHours: 0, totalWithVat: 0 };
   }
+
+  // Загружаем табель отеля ровно один раз и переиспользуем его в памяти для всех супервайзеров
+  const from = new Date(params.year, params.month - 1, 1, 0, 0, 0);
+  const to = new Date(params.year, params.month, 0, 23, 59, 59);
+  const ts = await buildHotelTimesheet({ orgId: org.id, from, to });
+
+  const hotelReport = summarizeTimesheetRows({
+    org,
+    year: params.year,
+    month: params.month,
+    details: ts.details,
+  });
 
   // При автоматической рассылке не спамим отели, у которых за месяц 0 смен и 0 часов
   if (!params.force && hotelReport.workerExitsCount === 0 && hotelReport.noShowCount === 0) {
@@ -191,80 +220,104 @@ export async function sendHotelMonthlyReport(params: {
     select: { userId: true, role: true, permissions: true, department: true },
   });
 
-  const fromStr = `${params.year}-${String(params.month).padStart(2, "0")}-01`;
+  const periodKey = `${params.year}-${String(params.month).padStart(2, "0")}`;
+  const fromStr = `${periodKey}-01`;
   const lastDay = new Date(params.year, params.month, 0).getDate();
-  const toStr = `${params.year}-${String(params.month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+  const toStr = `${periodKey}-${String(lastDay).padStart(2, "0")}`;
 
   let sent = 0;
   let skipped = 0;
 
   for (const m of members) {
-    const perms = parsePermissions(m.permissions);
-    const isRelevant =
-      m.role === "OWNER" ||
-      m.role === "SUPERVISOR" ||
-      perms.includes("TIMESHEET") ||
-      perms.includes("ANALYTICS") ||
-      perms.includes("AGENCIES") ||
-      perms.includes("CHECKIN") ||
-      perms.includes("SHIFTS");
+    try {
+      const perms = parsePermissions(m.permissions);
+      const isRelevant =
+        m.role === "OWNER" ||
+        m.role === "SUPERVISOR" ||
+        perms.includes("TIMESHEET") ||
+        perms.includes("ANALYTICS") ||
+        perms.includes("AGENCIES") ||
+        perms.includes("CHECKIN") ||
+        perms.includes("SHIFTS");
 
-    if (!isRelevant) continue;
+      if (!isRelevant) continue;
 
-    // Анти-дубль для cron: не шлём повторно за тот же месяц тому же пользователю
-    if (!params.force) {
-      const alreadySent = await prisma.notification.findFirst({
-        where: {
-          userId: m.userId,
-          kind: "MONTHLY_REPORT",
-          title: { contains: hotelReport.monthLabel },
-        },
-        select: { id: true },
-      });
-      if (alreadySent) {
-        skipped += 1;
-        continue;
+      const dedupeKey = !params.force
+        ? `MONTHLY_REPORT:${m.userId}:${params.orgId}:${periodKey}`
+        : undefined;
+
+      // Анти-дубль для cron с учётом конкретного отеля (HR с 2+ отелями получит отчёт по каждому)
+      if (!params.force) {
+        const alreadySent = await prisma.notification.findFirst({
+          where: {
+            OR: [
+              ...(dedupeKey ? [{ dedupeKey }] : []),
+              {
+                userId: m.userId,
+                kind: "MONTHLY_REPORT",
+                AND: [
+                  { title: { contains: hotelReport.monthLabel } },
+                  { title: { contains: hotelReport.orgName } },
+                ],
+              },
+            ],
+          },
+          select: { id: true },
+        });
+        if (alreadySent) {
+          skipped += 1;
+          continue;
+        }
       }
-    }
 
-    const isSupervisorWithDept =
-      m.role === "SUPERVISOR" && Boolean(m.department?.trim()) && !perms.includes("TIMESHEET");
+      const isSupervisorWithDept =
+        m.role === "SUPERVISOR" && Boolean(m.department?.trim()) && !perms.includes("TIMESHEET");
 
-    let targetReport = hotelReport;
-    if (isSupervisorWithDept) {
-      const deptReport = await buildHotelMonthlyReport({
-        orgId: params.orgId,
-        year: params.year,
-        month: params.month,
-        departmentFilter: m.department,
-      });
-      if (deptReport && (deptReport.workerExitsCount > 0 || deptReport.noShowCount > 0)) {
-        targetReport = deptReport;
+      let targetReport = hotelReport;
+      if (isSupervisorWithDept) {
+        const deptReport = summarizeTimesheetRows({
+          org,
+          year: params.year,
+          month: params.month,
+          details: ts.details,
+          departmentFilter: m.department,
+        });
+        if (deptReport.workerExitsCount > 0 || deptReport.noShowCount > 0) {
+          targetReport = deptReport;
+        }
       }
-    }
 
-    const { title, body } = formatMonthlyReportMessage(
-      targetReport,
-      isSupervisorWithDept ? hotelReport : null,
-    );
+      const { title, body } = formatMonthlyReportMessage(
+        targetReport,
+        isSupervisorWithDept ? hotelReport : null,
+      );
 
-    const targetUrl =
-      m.role === "OWNER" || perms.includes("TIMESHEET")
-        ? `/hr/timesheet?from=${fromStr}&to=${toStr}`
-        : "/hr/checkin";
-
-    const res = await notify(m.userId, {
-      kind: "MONTHLY_REPORT",
-      title,
-      body,
-      url: targetUrl,
-      buttonText:
+      const targetUrl =
         m.role === "OWNER" || perms.includes("TIMESHEET")
-          ? "Открыть табель за месяц"
-          : "Открыть кабинет",
-    });
+          ? `/hr/timesheet?from=${fromStr}&to=${toStr}`
+          : "/hr/checkin";
 
-    if (res.saved) sent += 1;
+      const res = await notify(m.userId, {
+        kind: "MONTHLY_REPORT",
+        title,
+        body,
+        url: targetUrl,
+        buttonText:
+          m.role === "OWNER" || perms.includes("TIMESHEET")
+            ? "Открыть табель за месяц"
+            : "Открыть кабинет",
+        dedupeKey,
+      });
+
+      if (res.saved) sent += 1;
+      else skipped += 1;
+    } catch (err) {
+      console.error("[cron:monthly-report] member notify failed", {
+        orgId: params.orgId,
+        userId: m.userId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   return {
@@ -296,14 +349,21 @@ export async function sendAllHotelsMonthlyReports(params?: {
   let skipped = 0;
 
   for (const org of orgs) {
-    const r = await sendHotelMonthlyReport({
-      orgId: org.id,
-      year,
-      month,
-      force: params?.force,
-    });
-    notificationsSent += r.sent;
-    skipped += r.skipped;
+    try {
+      const r = await sendHotelMonthlyReport({
+        orgId: org.id,
+        year,
+        month,
+        force: params?.force,
+      });
+      notificationsSent += r.sent;
+      skipped += r.skipped;
+    } catch (err) {
+      console.error("[cron:monthly-report] org report failed", {
+        orgId: org.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   return {

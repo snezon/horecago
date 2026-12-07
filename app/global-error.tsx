@@ -1,8 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
-import "./globals.css";
-
 export default function GlobalError({
   error,
   reset,
@@ -10,20 +7,27 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  useEffect(() => {
-    // Попадает в системный журнал (journalctl / логи процесса).
-    console.error(error);
-  }, [error]);
-
   return (
     <html lang="ru">
-      <body>
-        <div className="max-w-md mx-auto py-16 text-center">
-          <h1 className="text-2xl font-bold text-ink-900 mb-2">Что-то пошло не так</h1>
-          <p className="text-ink-500 mb-6">Мы уже знаем о проблеме. Попробуйте обновить страницу.</p>
-          <button onClick={() => reset()} className="btn-primary">
-            Обновить
-          </button>
+      <body className="bg-white text-[#111111] font-sans antialiased">
+        <div className="min-h-screen flex items-center justify-center px-4">
+          <div className="max-w-md w-full rounded-[24px] border border-black/[0.08] p-7 text-center space-y-4">
+            <h1 className="text-xl font-medium">Horeca.tech — временный сбой</h1>
+            <p className="text-sm text-black/60">
+              Обновите страницу или нажмите кнопку ниже. Если ошибка повторяется — напишите в
+              поддержку.
+            </p>
+            {error.digest && (
+              <p className="text-[11px] font-mono text-black/35">Код: {error.digest}</p>
+            )}
+            <button
+              type="button"
+              onClick={() => reset()}
+              className="rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs font-medium hover:bg-[#2A2A2A]"
+            >
+              Обновить страницу
+            </button>
+          </div>
         </div>
       </body>
     </html>

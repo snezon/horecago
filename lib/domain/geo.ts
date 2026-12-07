@@ -32,7 +32,9 @@ export function formatDistanceKm(km: number): string {
 
 /**
  * Офлайн-справочник ориентиров и районов ключевых HoReCa-городов РФ:
- * срабатывает мгновенно, если нет ключа DaData и Nominatim недоступен.
+ * срабатывает мгновенно, если нет ключа DaData или сеть недоступна.
+ * Зарубежные геокодеры (Nominatim/OSM) не используются ради строгого соблюдения
+ * ст. 12 152-ФЗ (отсутствие трансграничной передачи адресов физлиц).
  */
 const OFFLINE_LANDMARKS: Array<{
   tokens: string[];
@@ -86,97 +88,27 @@ export function searchOfflineAddresses(
 }
 
 /**
- * Подсказка адреса проживания:
+ * Подсказка адреса проживания (строго российский контур 152-ФЗ):
  * 1) DaData (если задан DADATA_API_KEY) — максимальная точность по РФ + метро + координаты
- * 2) OpenStreetMap Nominatim (бесплатный геокодер, работает без ключа)
- * 3) Офлайн-справочник ключевых районов/улиц (если сеть недоступна)
+ * 2) Офлайн-справочник ключевых районов/улиц (если ключ не задан или сеть недоступна)
  */
 export async function suggestRussianAddresses(
   query: string,
   city?: string,
   count = 6,
-): Promise<{ addresses: AddressSuggestion[]; source: "dadata" | "nominatim" | "offline" }> {
+): Promise<{ addresses: AddressSuggestion[]; source: "dadata" | "offline" }> {
   const trimmed = query.trim();
   if (trimmed.length < 2) {
     return { addresses: searchOfflineAddresses(trimmed, city, count), source: "offline" };
   }
 
-  // 1. DaData
+  // 1. DaData (РФ)
   const fromDadata = await suggestAddress(trimmed, city, count);
   if (fromDadata && fromDadata.length > 0) {
     return { addresses: fromDadata, source: "dadata" };
   }
 
-  // 2. Nominatim (OSM)
-  try {
-    const searchQuery =
-      city && !trimmed.toLowerCase().includes(city.toLowerCase())
-        ? `${city}, ${trimmed}`
-        : trimmed;
-    const url = new URL("https://nominatim.openstreetmap.org/search");
-    url.searchParams.set("q", searchQuery);
-    url.searchParams.set("format", "jsonv2");
-    url.searchParams.set("addressdetails", "1");
-    url.searchParams.set("countrycodes", "ru");
-    url.searchParams.set("accept-language", "ru");
-    url.searchParams.set("limit", String(count));
-
-    const res = await fetch(url.toString(), {
-      headers: {
-        "User-Agent": "HorecaTech-VMS/1.0 (noreply@horecago.tech)",
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(3500),
-    });
-
-    if (res.ok) {
-      const items = (await res.json()) as Array<{
-        display_name?: string;
-        lat?: string;
-        lon?: string;
-        address?: {
-          city?: string;
-          town?: string;
-          village?: string;
-          state?: string;
-          road?: string;
-          house_number?: string;
-          suburb?: string;
-        };
-      }>;
-      const mapped: AddressSuggestion[] = [];
-      for (const item of items) {
-        const addr = item.address ?? {};
-        const resolvedCity = addr.city || addr.town || addr.village || addr.state || city || null;
-        const shortParts = [
-          resolvedCity,
-          addr.road,
-          addr.house_number ? `д. ${addr.house_number}` : null,
-        ].filter(Boolean);
-        const value =
-          shortParts.length >= 2
-            ? shortParts.join(", ")
-            : (item.display_name ?? "").split(",").slice(0, 3).join(",").trim();
-        if (!value) continue;
-        const lat = Number(item.lat);
-        const lng = Number(item.lon);
-        mapped.push({
-          value,
-          city: resolvedCity,
-          metro: null,
-          lat: Number.isFinite(lat) ? lat : null,
-          lng: Number.isFinite(lng) ? lng : null,
-        });
-      }
-      if (mapped.length > 0) {
-        return { addresses: mapped, source: "nominatim" };
-      }
-    }
-  } catch {
-    // Молча переходим на офлайн-справочник
-  }
-
-  // 3. Офлайн-справочник
+  // 2. Офлайн-справочник ключевых адресов и метро РФ
   return {
     addresses: searchOfflineAddresses(trimmed, city, count),
     source: "offline",

@@ -1,11 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { runAutoHire } from "@/lib/domain/auto-hire";
 import { verifyCronRequest } from "@/lib/cron-auth";
+import { runCronTask } from "@/lib/cron-runner";
 
 export async function POST(req: NextRequest) {
   const denied = verifyCronRequest(req);
   if (denied) return denied;
 
-  const result = await runAutoHire(new Date());
-  return NextResponse.json(result);
+  return runCronTask("auto-hire", () => runAutoHire(new Date()));
 }

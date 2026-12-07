@@ -4,6 +4,8 @@ import { getHotelContext } from "@/lib/domain/permissions";
 import { loadHotelSecurityQueue } from "@/lib/services/hr-security";
 import { csvQuotedCell } from "@/lib/csv";
 import { safeDownloadFilename } from "@/lib/safe-redirect";
+import { recordPiiAccess } from "@/lib/audit";
+import { clientIpOf } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +92,14 @@ export async function GET(req: NextRequest) {
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
   const today = new Date().toISOString().slice(0, 10);
   const fileName = safeDownloadFilename(`sb-check-${tab.toLowerCase()}-${today}.csv`, "sb-check.csv");
+
+  await recordPiiAccess({
+    actorUserId: user.id,
+    orgId: ctx.org.id,
+    action: "EXPORT_SB",
+    resource: `${fileName} (rows=${rows.length})`,
+    ip: clientIpOf(req),
+  });
 
   return new NextResponse(body, {
     status: 200,

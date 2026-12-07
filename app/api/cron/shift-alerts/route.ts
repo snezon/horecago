@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { verifyCronRequest } from "@/lib/cron-auth";
+import { runCronTask } from "@/lib/cron-runner";
 import { runShiftAlerts } from "@/lib/domain/scheduled-alerts";
 
 /**
@@ -13,6 +14,8 @@ export async function POST(req: NextRequest) {
   const denied = verifyCronRequest(req);
   if (denied) return denied;
 
-  const result = await runShiftAlerts(new Date());
-  return NextResponse.json({ ok: true, ...result });
+  return runCronTask("shift-alerts", async () => {
+    const result = await runShiftAlerts(new Date());
+    return { ok: true, ...result };
+  });
 }
