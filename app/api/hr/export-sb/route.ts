@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { loadHotelSecurityQueue } from "@/lib/services/hr-security";
 import { csvQuotedCell } from "@/lib/csv";
 import { safeDownloadFilename } from "@/lib/safe-redirect";
 
@@ -16,7 +16,6 @@ const SB_STATUS_RU: Record<string, string> = {
 
 /**
  * Выгрузка списка кандидатов для ручной передачи в Службу безопасности отеля (CSV UTF-8 с BOM для Excel).
- * По умолчанию выгружает кандидатов со статусом PENDING (ещё не прошли проверку СБ).
  */
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
@@ -29,88 +28,14 @@ export async function GET(req: NextRequest) {
   }
 
   const tab = (req.nextUrl.searchParams.get("tab") || "PENDING").toUpperCase();
+  const { allRows } = await loadHotelSecurityQueue(ctx.org.id);
 
-  const [clearances, orgApplications] = await Promise.all([
-    prisma.workerOrgClearance.findMany({
-      where: { orgId: ctx.org.id },
-      include: {
-        worker: {
-          include: {
-            workerProfile: { include: { skills: { include: { position: true } } } },
-            representations: { where: { status: "ACTIVE" }, include: { agency: true } },
-          },
-        },
-      },
-      orderBy: { updatedAt: "desc" },
-    }),
-    prisma.application.findMany({
-      where: { shift: { orgId: ctx.org.id } },
-      include: {
-        agency: true,
-        shift: { select: { title: true, shiftStart: true } },
-        worker: {
-          include: {
-            workerProfile: { include: { skills: { include: { position: true } } } },
-            representations: { where: { status: "ACTIVE" }, include: { agency: true } },
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 400,
-    }),
-  ]);
-
-  const byWorker = new Map<
-    string,
-    {
-      worker: (typeof clearances)[number]["worker"];
-      sbStatus: string;
-      sbReason: string | null;
-      listStatus: string;
-      agencyNames: string[];
-      latestShift: string;
-    }
-  >();
-
-  for (const c of clearances) {
-    byWorker.set(c.workerId, {
-      worker: c.worker,
-      sbStatus: c.sbStatus,
-      sbReason: c.sbReason,
-      listStatus: c.listStatus,
-      agencyNames: c.worker.representations.map((r) => r.agency.name),
-      latestShift: "",
-    });
-  }
-
-  for (const app of orgApplications) {
-    const shiftLabel = `${app.shift.title} (${app.shift.shiftStart.toLocaleDateString("ru-RU")})`;
-    const existing = byWorker.get(app.workerId);
-    if (!existing) {
-      byWorker.set(app.workerId, {
-        worker: app.worker,
-        sbStatus: "PENDING",
-        sbReason: null,
-        listStatus: "NONE",
-        agencyNames: app.agency
-          ? [app.agency.name]
-          : app.worker.representations.map((r) => r.agency.name),
-        latestShift: shiftLabel,
-      });
-    } else {
-      if (!existing.latestShift) existing.latestShift = shiftLabel;
-      if (app.agency && !existing.agencyNames.includes(app.agency.name)) {
-        existing.agencyNames.push(app.agency.name);
-      }
-    }
-  }
-
-  const rows = Array.from(byWorker.values()).filter((r) => {
+  const rows = allRows.filter((r) => {
     if (tab === "ALL") return true;
     if (tab === "PENDING") return r.sbStatus === "PENDING";
     if (tab === "APPROVED") return r.sbStatus === "APPROVED";
     if (tab === "REVISION") return r.sbStatus === "REVISION";
-    if (tab === "REJECTED") return r.sbStatus === "REJECTED";
+    if (tab === "REJECTED") return r.sbStatus === "REJECTED" || r.listStatus === "BLACKLIST";
     if (tab === "TOP") return r.listStatus === "TOP";
     if (tab === "BLACKLIST") return r.listStatus === "BLACKLIST";
     return true;
@@ -162,7 +87,6 @@ export async function GET(req: NextRequest) {
     }),
   ];
 
-  // UTF-8 BOM + semicolon separator so Excel on macOS/Windows opens Cyrillic in clean columns immediately
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
   const today = new Date().toISOString().slice(0, 10);
   const fileName = safeDownloadFilename(`sb-check-${tab.toLowerCase()}-${today}.csv`, "sb-check.csv");

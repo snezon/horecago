@@ -9,6 +9,8 @@ import { PhoneInput } from "@/app/_components/PhoneInput";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { saveWorkerOnboarding } from "./actions";
 
+export const dynamic = "force-dynamic";
+
 export default async function WorkerOnboardingPage({
   searchParams,
 }: {

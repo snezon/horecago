@@ -1,6 +1,6 @@
 # Horeca.tech — Память проекта и журнал внедрённых изменений
 
-Актуально на: **07.12.2026** (ветка `feat/vms-pilot`, завершены **Этап 1** и **Этап 2** архитектурной стабилизации, `78/78` тестов / `491/491` зелёные, задеплоено на `https://horecago.tech`).
+Актуально на: **07.12.2026** (ветка `feat/vms-pilot`, завершены **Этапы 1, 2 и 3** архитектурной стабилизации, `78/78` тестов / `491/491` зелёные, задеплоено на `https://horecago.tech`).
 
 ---
 
@@ -72,7 +72,8 @@
 
 ## 3. Архитектурная стабилизация (07.12.2026)
 - **Этап 1 (`2ef4dff`):** исправлены все 7 системных багов сохранения форм (`RequisitesForm`, `CheckinRow` `step="any"`, `ShiftScheduleAndPay`, модалки `AgencyShiftsBoard`/`AgencyWorkersBoard`, очистка полей профиля, понижение `ADMIN`), закрыты P0-уязвимости (email-верификация админа, запрет самоапгрейда `PREMIUM`, эскалация `MANAGER → ADMIN`, атомарный `consumeMagicLink`, fail-closed вебхуки/SMTP, защита `PAID` в импорте Bruno, `lib/csv.ts`, `lib/safe-redirect.ts`) и P0 по 152-ФЗ (маскировка ПДн в `geo-matching.ts`, запрет авто-восстановления `REVOKED`, защита `ShiftFile`/`worker-lookup`, бэкап `uploads/` + `PRAGMA integrity_check`).
-- **Этап 2:** установлен `zod`, созданы `lib/validation/primitives.ts`, `lib/guards.ts`, `lib/domain/clearances.ts`; обёрнуты в `prisma.$transaction` найм/снятие (`hiring.ts`), инвайты (`workspace.ts`), отзыв представительства (`representation.ts`), слияние должностей с сохранением `PositionGrade` (`positions.ts`), чекин (`checkin/actions.ts`), попарная слепота отзывов (`reviews.ts`); CRUD сотрудников вынесен из `app/agency/shifts/actions.ts` в `app/agency/workers/actions.ts`; все 11 API-роутов JSON/FormData защищены от 500 при битом теле; починены все устаревшие тесты + добавлен `tests/phase1-phase2-security-domain.test.ts` (**491/491 зелёные**).
+- **Этап 2 (`c7d1b1a`):** установлен `zod`, созданы `lib/validation/primitives.ts`, `lib/guards.ts`, `lib/domain/clearances.ts`; обёрнуты в `prisma.$transaction` найм/снятие (`hiring.ts`), инвайты (`workspace.ts`), отзыв представительства (`representation.ts`), слияние должностей с сохранением `PositionGrade` (`positions.ts`), чекин (`checkin/actions.ts`), попарная слепота отзывов (`reviews.ts`); CRUD сотрудников вынесен из `app/agency/shifts/actions.ts` в `app/agency/workers/actions.ts`; все 11 API-роутов JSON/FormData защищены от 500 при битом теле; починены все устаревшие тесты + добавлен `tests/phase1-phase2-security-domain.test.ts` (**491/491 зелёные**).
+- **Этап 3:** созданы единые UI-примитивы `components/ui/{Modal,Banner,StatusBadge,ConfirmForm,UnderlineTabs}.tsx` и общие утилиты в `lib/format.ts` и `lib/datetime.ts`; унифицирована палитра `ink-*` и `accent-*` (индиго `#4F46E5`) в `tailwind.config.ts`; добавлен `force-dynamic` на все 12 динамических страниц; разбит монолит `AgencyWorkersBoard.tsx` (1 544 → 415 строк + 5 чистых модулей); вынесен `CreateAgencyShiftModal` и убраны дубли календаря из `AgencyShiftsBoard` и `hr/ShiftsBoard`; тяжёлые серверные запросы вынесены в `lib/services/{hr-security,agency-workers}.ts` (единый сервис для `/hr/security` и `/api/hr/export-sb`), ограничена выборка в `/hr/analytics`.
 
 ## 4. Проверенные тестовые аккаунты на проде (без паролей)
 - HR-агентство: `bigimo.ru@ya.ru` (`Рекрут Тест агентство`, orgId `cmxbmtwzx00008jy36fe57bhn`).

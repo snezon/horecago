@@ -13,7 +13,14 @@ import {
   Zap,
   Users,
 } from "lucide-react";
-import { formatRub } from "@/lib/datetime";
+import {
+  DAY_NAMES_SHORT,
+  addDays,
+  formatRub,
+  startOfWeekMonday,
+  timeRangeShort,
+  ymdKey,
+} from "@/lib/datetime";
 import { publishShiftToAgencies } from "./shifts/actions";
 
 export interface ShiftBoardItem {
@@ -52,37 +59,6 @@ interface Props {
 
 type TabKey = "open" | "in_progress" | "archive";
 type ViewMode = "table" | "schedule";
-
-const DAY_NAMES_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
-
-function startOfWeekMonday(d: Date): Date {
-  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const day = copy.getDay(); // 0 = Sun, 1 = Mon...
-  const diff = day === 0 ? -6 : 1 - day;
-  copy.setDate(copy.getDate() + diff);
-  return copy;
-}
-
-function addDays(d: Date, days: number): Date {
-  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  copy.setDate(copy.getDate() + days);
-  return copy;
-}
-
-function ymdKey(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function timeRangeShort(startIso: string, endIso: string): string {
-  const s = new Date(startIso);
-  const e = new Date(endIso);
-  const fmt = (d: Date) =>
-    d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  return `${fmt(s)}–${fmt(e)}`;
-}
 
 function statusPill(s: ShiftBoardItem): {
   label: string;

@@ -9,6 +9,8 @@ const TYPE_LABELS: Record<string, string> = {
   AGENCY: "Агентство",
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminOrgsPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");

@@ -4,6 +4,8 @@ import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { PhoneInput } from "@/app/_components/PhoneInput";
 import { saveHrOnboarding } from "./actions";
 
+export const dynamic = "force-dynamic";
+
 export default async function HROnboardingPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");

@@ -108,3 +108,29 @@ export function parseLocalDateInput(value: string): Date | null {
   }
   return date;
 }
+
+export const DAY_NAMES_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] as const;
+
+export function startOfWeekMonday(d: Date): Date {
+  const res = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = res.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  res.setDate(res.getDate() + diff);
+  return res;
+}
+
+export function addDays(d: Date, n: number): Date {
+  const res = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  res.setDate(res.getDate() + n);
+  return res;
+}
+
+export function ymdKey(d: Date): string {
+  return toDateInput(d);
+}
+
+export function timeRangeShort(startIso: string, endIso: string): string {
+  const s = new Date(startIso);
+  const e = new Date(endIso);
+  return `${pad(s.getHours())}:${pad(s.getMinutes())}–${pad(e.getHours())}:${pad(e.getMinutes())}`;
+}

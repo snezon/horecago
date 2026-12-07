@@ -21,3 +21,23 @@ export function parseCoord(raw: FormDataEntryValue | string | number | null | un
   const n = Number(s);
   return Number.isFinite(n) && n !== 0 ? n : null;
 }
+
+/** Форматирует паспорт РФ «4512 123456» из любой строки с цифрами. */
+export function formatPassportFull(raw: string | null | undefined): string {
+  const digits = (raw ?? "").replace(/\D/g, "").slice(0, 10);
+  if (digits.length <= 4) return digits;
+  return `${digits.slice(0, 4)} ${digits.slice(4)}`;
+}
+
+export const DOC_KIND_LABELS: Record<string, string> = {
+  PASSPORT: "Паспорт",
+  MED_BOOK: "Медкнижка",
+  OTHER: "Другое",
+};
+
+export const ROLE_LABELS: Record<string, string> = {
+  OWNER: "Владелец",
+  ADMIN: "Администратор",
+  MANAGER: "Менеджер / HR",
+  SUPERVISOR: "Супервайзер",
+};

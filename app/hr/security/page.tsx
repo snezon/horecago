@@ -13,19 +13,14 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { loadHotelSecurityQueue } from "@/lib/services/hr-security";
+import { DOC_KIND_LABELS } from "@/lib/format";
 import type { VerificationReportDetails } from "@/lib/domain/verification";
 import { saveAndVerifyCandidate } from "./actions";
 import { SecurityDecisionControls } from "./SecurityDecisionControls";
 
 export const dynamic = "force-dynamic";
-
-const DOC_LABELS: Record<string, string> = {
-  PASSPORT: "Паспорт",
-  MED_BOOK: "Медкнижка",
-  OTHER: "Другое",
-};
 
 export default async function SecurityQueuePage({
   searchParams,
@@ -39,97 +34,7 @@ export default async function SecurityQueuePage({
   if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
 
   const tab = searchParams.tab || "PENDING";
-
-  // Собираем всех работников, которые когда-либо подавались в этот отель или уже есть в WorkerOrgClearance
-  const [clearances, orgApplications] = await Promise.all([
-    prisma.workerOrgClearance.findMany({
-      where: { orgId: ctx.org.id },
-      include: {
-        worker: {
-          include: {
-            workerProfile: { include: { documents: true, skills: { include: { position: true } } } },
-            representations: { where: { status: "ACTIVE" }, include: { agency: true } },
-          },
-        },
-      },
-      orderBy: { updatedAt: "desc" },
-    }),
-    prisma.application.findMany({
-      where: {
-        shift: {
-          orgId: ctx.org.id,
-        },
-      },
-      include: {
-        agency: true,
-        worker: {
-          include: {
-            workerProfile: { include: { documents: true, skills: { include: { position: true } } } },
-            representations: { where: { status: "ACTIVE" }, include: { agency: true } },
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 300,
-    }),
-  ]);
-
-  const byWorker = new Map<
-    string,
-    {
-      worker: (typeof clearances)[number]["worker"];
-      sbStatus: string;
-      sbReason: string | null;
-      sbExpiresAt: Date | null;
-      listStatus: string;
-      gradeNote: string | null;
-      agencyNames: string[];
-    }
-  >();
-
-  for (const c of clearances) {
-    byWorker.set(c.workerId, {
-      worker: c.worker,
-      sbStatus: c.sbStatus,
-      sbReason: c.sbReason,
-      sbExpiresAt: c.sbExpiresAt,
-      listStatus: c.listStatus,
-      gradeNote: c.gradeNote,
-      agencyNames: c.worker.representations.map((r) => r.agency.name),
-    });
-  }
-
-  for (const app of orgApplications) {
-    const existing = byWorker.get(app.workerId);
-    if (!existing) {
-      byWorker.set(app.workerId, {
-        worker: app.worker,
-        sbStatus: "PENDING",
-        sbReason: null,
-        sbExpiresAt: null,
-        listStatus: "NONE",
-        gradeNote: null,
-        agencyNames: app.agency
-          ? [app.agency.name]
-          : app.worker.representations.map((r) => r.agency.name),
-      });
-    } else if (app.agency && !existing.agencyNames.includes(app.agency.name)) {
-      existing.agencyNames.push(app.agency.name);
-    }
-  }
-
-  const allRows = Array.from(byWorker.values());
-  const allWorkerIds = allRows.map((r) => r.worker.id);
-  const latestChecks = allWorkerIds.length
-    ? await prisma.candidateCheck.findMany({
-        where: { orgId: ctx.org.id, workerId: { in: allWorkerIds } },
-        orderBy: { createdAt: "desc" },
-      })
-    : [];
-  const checkByWorker = new Map<string, (typeof latestChecks)[number]>();
-  for (const ch of latestChecks) {
-    if (!checkByWorker.has(ch.workerId)) checkByWorker.set(ch.workerId, ch);
-  }
+  const { allRows, checkByWorker } = await loadHotelSecurityQueue(ctx.org.id);
   const counts = {
     PENDING: allRows.filter((r) => r.sbStatus === "PENDING").length,
     APPROVED: allRows.filter((r) => r.sbStatus === "APPROVED").length,
@@ -403,7 +308,7 @@ export default async function SecurityQueuePage({
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-ink-50 border border-ink-200 text-xs text-ink-700 hover:border-ink-400"
                       >
                         <FileText className="w-3.5 h-3.5 text-ink-400" />
-                        {DOC_LABELS[d.kind] ?? d.kind}
+                        {DOC_KIND_LABELS[d.kind] ?? d.kind}
                         {d.expiresAt && (
                           <span className="text-ink-400">до {d.expiresAt.toLocaleDateString("ru-RU")}</span>
                         )}

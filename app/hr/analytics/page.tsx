@@ -25,14 +25,17 @@ export default async function AnalyticsPage() {
         },
       },
       include: {
-        agency: true,
-        worker: true,
+        agency: { select: { id: true, name: true } },
+        worker: { select: { id: true, name: true, email: true } },
         shift: { include: { position: true, grade: true, department: true } },
       },
+      orderBy: { shift: { shiftStart: "desc" } },
+      take: 2000,
     }),
     prisma.workerOrgClearance.findMany({
       where: { orgId: ctx.org.id },
-      include: { worker: true },
+      include: { worker: { select: { id: true, name: true, email: true, phone: true } } },
+      take: 500,
     }),
   ]);
 

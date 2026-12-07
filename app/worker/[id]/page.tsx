@@ -28,6 +28,8 @@ const kindLabel: Record<string, string> = {
   OTHER: "Другое",
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function WorkerPage({
   params,
   searchParams,

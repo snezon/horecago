@@ -10,6 +10,8 @@ import { ReviewList } from "@/app/_components/ReviewList";
  * Страница работодателя. Контакты здесь не показываем: они и так открываются
  * после отклика, а эта страница нужна до него — посмотреть, к кому идёшь.
  */
+export const dynamic = "force-dynamic";
+
 export default async function EmployerPage({ params }: { params: { id: string } }) {
   const viewer = await getCurrentUser();
   if (!viewer) redirect("/login");

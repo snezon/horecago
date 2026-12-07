@@ -11,6 +11,8 @@ import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 import { repeatDefaults } from "@/lib/domain/repeat-shift";
 import { getHotelContext } from "@/lib/domain/permissions";
 
+export const dynamic = "force-dynamic";
+
 export default async function NewShiftPage({
   searchParams,
 }: {

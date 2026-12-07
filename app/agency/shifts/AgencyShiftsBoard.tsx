@@ -20,8 +20,16 @@ import {
   Star,
   Loader2,
 } from "lucide-react";
-import { formatRub } from "@/lib/datetime";
-import { createAgencyShift, submitAgencyCandidate } from "./actions";
+import {
+  DAY_NAMES_SHORT,
+  addDays,
+  formatRub,
+  startOfWeekMonday,
+  timeRangeShort,
+  ymdKey,
+} from "@/lib/datetime";
+import { submitAgencyCandidate } from "./actions";
+import { CreateAgencyShiftModal } from "./CreateAgencyShiftModal";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
 import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
@@ -101,37 +109,6 @@ interface Props {
 
 type TabKey = "active" | "in_progress" | "completed";
 type ViewMode = "table" | "schedule";
-
-const DAY_NAMES_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
-
-function startOfWeekMonday(d: Date): Date {
-  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const day = copy.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  copy.setDate(copy.getDate() + diff);
-  return copy;
-}
-
-function addDays(d: Date, days: number): Date {
-  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  copy.setDate(copy.getDate() + days);
-  return copy;
-}
-
-function ymdKey(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function timeRangeShort(startIso: string, endIso: string): string {
-  const s = new Date(startIso);
-  const e = new Date(endIso);
-  const fmt = (d: Date) =>
-    d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  return `${fmt(s)}–${fmt(e)}`;
-}
 
 function shiftStatusMeta(s: AgencyShiftItem): {
   label: string;
@@ -257,7 +234,7 @@ export function AgencyShiftsBoard({
   const [quickJumpId, setQuickJumpId] = useState("");
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [createHotelId, setCreateHotelId] = useState<string>(partnerHotels[0]?.id ?? "");
+  const [createDate, setCreateDate] = useState<string | null>(null);
 
   const openAssignModal = (shift: AgencyShiftItem) => {
     setAssignShiftId(shift.id);
@@ -415,9 +392,6 @@ export function AgencyShiftsBoard({
     return `${first.dayNum} ${first.monthShort} – ${last.dayNum} ${last.monthShort}`;
   }, [weekDays]);
 
-  const selectedCreateHotel =
-    partnerHotels.find((h) => h.id === createHotelId) ?? partnerHotels[0];
-
   return (
     <div className="space-y-6">
       {/* Шапка раздела */}
@@ -438,7 +412,7 @@ export function AgencyShiftsBoard({
           <button
             type="button"
             onClick={() => {
-              setCreateHotelId(partnerHotels[0]?.id ?? "");
+              setCreateDate(null);
               setCreateOpen(true);
             }}
             className="inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white px-5 py-2.5 text-sm font-medium hover:bg-[#2C2C2E] transition-colors shrink-0 self-start sm:self-auto"
@@ -854,8 +828,11 @@ export function AgencyShiftsBoard({
                     partnerHotels.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setCreateOpen(true)}
-                        title="Создать смену"
+                        onClick={() => {
+                          setCreateDate(day.key);
+                          setCreateOpen(true);
+                        }}
+                        title="Создать смену на этот день"
                         className="w-6 h-6 rounded-full bg-white text-black/45 hover:bg-[#111111] hover:text-white inline-flex items-center justify-center transition-colors shadow-sm"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -1361,180 +1338,19 @@ export function AgencyShiftsBoard({
           document.body,
         )}
 
-      {/* МОДАЛКА 2: Создание новой смены */}
-      {createOpen &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
-            onClick={() => setCreateOpen(false)}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div
-              className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-medium text-[#111111]">Новая смена</h2>
-                  <p className="text-xs font-light text-black/55 mt-1">
-                    Создайте смену для аккредитованного отеля — сразу сможете назначить сотрудников.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(false)}
-                  className="p-1.5 rounded-full text-black/45 hover:text-[#111111] hover:bg-black/[0.05]"
-                  aria-label="Закрыть"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form
-                action={createAgencyShift}
-                onSubmit={() => {
-                  submittingRef.current = true;
-                }}
-                className="space-y-4"
-              >
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">
-                      Отель-клиент *
-                    </label>
-                    <select
-                      name="clientOrgId"
-                      required
-                      value={createHotelId}
-                      onChange={(e) => setCreateHotelId(e.target.value)}
-                      className="input !text-sm"
-                    >
-                      {partnerHotels.map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">
-                      Подразделение (ЦФО)
-                    </label>
-                    <select name="departmentId" className="input !text-sm">
-                      <option value="">Без подразделения</option>
-                      {(selectedCreateHotel?.departments ?? []).map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">
-                      Должность *
-                    </label>
-                    <select name="positionId" required className="input !text-sm">
-                      {positions.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">
-                      Название смены *
-                    </label>
-                    <input
-                      name="title"
-                      required
-                      placeholder="Официанты · Завтрак"
-                      className="input !text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">Дата *</label>
-                    <input
-                      name="date"
-                      type="date"
-                      required
-                      defaultValue={tomorrowYmd}
-                      className="input !text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">Начало *</label>
-                    <input
-                      name="startTime"
-                      type="time"
-                      required
-                      defaultValue="09:00"
-                      className="input !text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">Конец *</label>
-                    <input
-                      name="endTime"
-                      type="time"
-                      required
-                      defaultValue="20:00"
-                      className="input !text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">
-                      Сколько человек *
-                    </label>
-                    <input
-                      name="headcount"
-                      type="number"
-                      min={1}
-                      max={50}
-                      required
-                      defaultValue={2}
-                      className="input !text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-black/65 mb-1.5">
-                      Ставка, ₽/час *
-                    </label>
-                    <input
-                      name="hourlyRate"
-                      type="number"
-                      min={100}
-                      step={1}
-                      required
-                      defaultValue={600}
-                      className="input !text-sm"
-                    />
-                  </div>
-                </div>
-
-                <SubmitButton
-                  pendingLabel="Создаём…"
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-55"
-                >
-                  <Plus className="w-4 h-4" />
-                  Создать смену
-                </SubmitButton>
-              </form>
-            </div>
-          </div>,
-          document.body,
-        )}
+      <CreateAgencyShiftModal
+        open={createOpen}
+        defaultDate={createDate ?? tomorrowYmd}
+        partnerHotels={partnerHotels}
+        positions={positions}
+        onClose={() => {
+          setCreateOpen(false);
+          setCreateDate(null);
+        }}
+        onSubmitting={() => {
+          submittingRef.current = true;
+        }}
+      />
     </div>
   );
 }

@@ -27,6 +27,8 @@ import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 import { PhoneInput } from "@/app/_components/PhoneInput";
 import { WelcomeChecklist } from "@/app/_components/WelcomeChecklist";
 
+export const dynamic = "force-dynamic";
+
 export default async function ProfilePage({
   searchParams,
 }: {

@@ -30,6 +30,8 @@ function requirementsLine(shift: {
   return parts.join(", ");
 }
 
+export const dynamic = "force-dynamic";
+
 export default async function ShiftPage({ params }: { params: { id: string } }) {
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
