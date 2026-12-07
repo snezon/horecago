@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ShiftWhenFields } from "./ShiftWhenFields";
 
 interface Props {
@@ -29,15 +29,27 @@ export function ShiftScheduleAndPay({
   const [hourlyRate, setHourlyRate] = useState<string>(
     defaultHourlyRate ? String(defaultHourlyRate) : "",
   );
+  // При редактировании существующей смены сохраняем её исходную сумму, пока пользователь
+  // сам не поменяет ставку или длительность — иначе ручная сумма молча перезапишется.
   const [manualPayment, setManualPayment] = useState<string>(
-    defaultPayment && !defaultHourlyRate ? String(defaultPayment) : "",
+    defaultPayment && defaultPayment > 0 ? String(defaultPayment) : "",
   );
   const [isManual, setIsManual] = useState<boolean>(
-    Boolean(defaultPayment && !defaultHourlyRate),
+    Boolean(defaultPayment && defaultPayment > 0),
   );
 
+  const initializedHoursRef = useRef(false);
   const handleHoursChange = useCallback((nextHours: number) => {
-    setHours(nextHours);
+    setHours((prev) => {
+      if (!initializedHoursRef.current) {
+        initializedHoursRef.current = true;
+        return nextHours;
+      }
+      if (prev !== nextHours && nextHours > 0) {
+        setIsManual(false);
+      }
+      return nextHours;
+    });
   }, []);
 
   const rateNum = Number(hourlyRate);

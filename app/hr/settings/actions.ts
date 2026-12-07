@@ -207,8 +207,16 @@ export async function updateMemberPermissions(formData: FormData) {
       : role === "SUPERVISOR"
         ? "SUPERVISOR"
         : "MANAGER";
+  // Если понижаем ADMIN → MANAGER/SUPERVISOR, отключённые чекбоксы не приходят в FormData:
+  // вместо обнуления прав выдаём базовый пресет выбранной роли.
+  const effectivePerms =
+    existingTarget.role === "ADMIN" && nextRole !== "ADMIN" && perms.length === 0
+      ? nextRole === "SUPERVISOR"
+        ? ROLE_PRESETS.SUPERVISOR.permissions
+        : ROLE_PRESETS.HR.permissions
+      : perms;
   const nextPerms =
-    nextRole === "ADMIN" ? serializePermissions(PERMISSIONS) : serializePermissions(perms);
+    nextRole === "ADMIN" ? serializePermissions(PERMISSIONS) : serializePermissions(effectivePerms);
 
   await prisma.membership.updateMany({
     where: { userId: targetUserId, orgId: ctx.org.id },
@@ -433,16 +441,24 @@ export async function createOrgInviteAction(formData: FormData) {
   const { user, ctx } = await requireTeamAccess();
   const presetKey = String(formData.get("preset") ?? "SUPERVISOR");
   const department = String(formData.get("department") ?? "").trim() || null;
-  const maxUses = Number(formData.get("maxUses") ?? 1);
+  const maxUsesRaw = Number(formData.get("maxUses") ?? 1);
+  const maxUses = Number.isFinite(maxUsesRaw) ? Math.min(100, Math.max(1, Math.round(maxUsesRaw))) : 1;
   const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
-  const inviteRole =
-    preset.role === "OWNER" && ctx.membership.role !== "OWNER" ? "MANAGER" : preset.role;
+  const isOwnerOrAdmin = ctx.membership.role === "OWNER" || ctx.membership.role === "ADMIN";
+  const canGrantPreset =
+    preset.role === "OWNER"
+      ? ctx.membership.role === "OWNER"
+      : preset.role === "ADMIN"
+        ? isOwnerOrAdmin
+        : true;
+  const inviteRole = canGrantPreset ? preset.role : "MANAGER";
+  const invitePerms = canGrantPreset ? preset.permissions : ROLE_PRESETS.HR.permissions;
 
   await createOrgInvite({
     orgId: ctx.org.id,
     createdById: user.id,
     role: inviteRole,
-    permissions: preset.permissions,
+    permissions: invitePerms,
     department,
     maxUses,
     ttlHours: 72,
@@ -470,8 +486,15 @@ export async function approveJoinRequestAction(formData: FormData) {
   if (!req) return;
 
   const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
-  const assignedRole =
-    preset.role === "OWNER" && ctx.membership.role !== "OWNER" ? "MANAGER" : preset.role;
+  const isOwnerOrAdmin = ctx.membership.role === "OWNER" || ctx.membership.role === "ADMIN";
+  const canGrantPreset =
+    preset.role === "OWNER"
+      ? ctx.membership.role === "OWNER"
+      : preset.role === "ADMIN"
+        ? isOwnerOrAdmin
+        : true;
+  const assignedRole = canGrantPreset ? preset.role : "MANAGER";
+  const assignedPerms = canGrantPreset ? preset.permissions : ROLE_PRESETS.HR.permissions;
   const targetUser = await prisma.user.findUnique({
     where: { id: req.userId },
     select: { role: true, workerProfile: { select: { userId: true } } },
@@ -482,14 +505,14 @@ export async function approveJoinRequestAction(formData: FormData) {
       where: { userId_orgId: { userId: req.userId, orgId: ctx.org.id } },
       update: {
         role: assignedRole,
-        permissions: serializePermissions(preset.permissions),
+        permissions: serializePermissions(assignedPerms),
         ...(req.note ? { department: req.note } : {}),
       },
       create: {
         userId: req.userId,
         orgId: ctx.org.id,
         role: assignedRole,
-        permissions: serializePermissions(preset.permissions),
+        permissions: serializePermissions(assignedPerms),
         department: req.note,
       },
     }),

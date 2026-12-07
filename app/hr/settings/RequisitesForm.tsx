@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
+import { SubmitButton } from "@/app/_components/SubmitButton";
 import { updateOrgRequisites } from "./actions";
 
 interface Props {
@@ -25,7 +26,6 @@ export function RequisitesForm({ org }: Props) {
   const [edoId, setEdoId] = useState(org.edoId ?? "");
   const [address, setAddress] = useState(org.address ?? "");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [submitting, setSubmitting] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -65,7 +65,6 @@ export function RequisitesForm({ org }: Props) {
       return;
     }
     setErrors({});
-    setSubmitting(true);
   }
 
   const clearError = (field: keyof FieldErrors) => {
@@ -187,14 +186,12 @@ export function RequisitesForm({ org }: Props) {
       </div>
 
       <div>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="btn-primary !py-2.5 !px-6"
+        <SubmitButton
+          pendingLabel="Сохраняем…"
+          className="btn-primary !py-2.5 !px-6 disabled:opacity-60"
         >
-          {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-          {submitting ? "Сохраняем…" : "Сохранить реквизиты"}
-        </button>
+          Сохранить реквизиты
+        </SubmitButton>
       </div>
     </form>
   );

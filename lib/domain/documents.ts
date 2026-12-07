@@ -50,6 +50,8 @@ export async function canViewWorkerDocuments(
       where: {
         workerId: workerUserId,
         shift: { orgId: { in: securityOrgIds } },
+        // 152-ФЗ: одностороннее приглашение HR без ответа работника не открывает доступ к паспорту
+        OR: [{ status: "HIRED" }, { initiator: { not: "HR" } }],
       },
       select: { id: true },
     }),
@@ -70,12 +72,47 @@ export async function canViewDocumentUrl(viewerUserId: string, url: string) {
     return canViewWorkerDocuments(viewerUserId, doc.workerId);
   }
 
-  // Фото профиля и вложения смен доступны авторизованным пользователям площадки
   const [photoOwner, shiftFile] = await Promise.all([
     prisma.workerProfile.findFirst({ where: { photoUrl: url }, select: { userId: true } }),
-    prisma.shiftFile.findFirst({ where: { url }, select: { id: true } }),
+    prisma.shiftFile.findFirst({
+      where: { url },
+      include: {
+        shift: { select: { id: true, orgId: true, hrId: true, status: true, visibility: true } },
+      },
+    }),
   ]);
-  return Boolean(photoOwner || shiftFile);
+  if (photoOwner) return true;
+  if (!shiftFile) return false;
+
+  const shift = shiftFile.shift;
+  if (shift.hrId === viewerUserId) return true;
+
+  const viewer = await prisma.user.findUnique({
+    where: { id: viewerUserId },
+    select: {
+      role: true,
+      memberships: { select: { orgId: true, org: { select: { type: true } } } },
+    },
+  });
+  if (!viewer) return false;
+
+  // Сотрудник отеля-владельца смены
+  if (shift.orgId && viewer.memberships.some((m) => m.orgId === shift.orgId)) {
+    return true;
+  }
+  // Аккредитованное/любое агентство для открытой смены
+  if (viewer.role === "AGENCY" && shift.status === "OPEN") {
+    return true;
+  }
+  // Исполнитель: открытая публичная смена или уже есть заявка на смену
+  if (shift.status === "OPEN" && shift.visibility === "PUBLIC") {
+    return true;
+  }
+  const hasApp = await prisma.application.findUnique({
+    where: { shiftId_workerId: { shiftId: shift.id, workerId: viewerUserId } },
+    select: { id: true },
+  });
+  return Boolean(hasApp);
 }
 
 /**

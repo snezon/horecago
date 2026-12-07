@@ -5,6 +5,7 @@ import { agencyIdsOf } from "@/lib/domain/access";
 import { prisma } from "@/lib/db";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import { generateUpdXml503 } from "@/lib/domain/diadoc-upd";
+import { safeDownloadFilename } from "@/lib/safe-redirect";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -112,10 +113,11 @@ export async function GET(req: Request) {
     summary,
   });
 
+  const safeUpdFilename = safeDownloadFilename(upd.filename, "upd.xml");
   return new NextResponse(new Uint8Array(upd.buffer), {
     headers: {
       "Content-Type": "application/xml; charset=windows-1251",
-      "Content-Disposition": `attachment; filename="${upd.filename}"`,
+      "Content-Disposition": `attachment; filename="${safeUpdFilename}"`,
     },
   });
 }

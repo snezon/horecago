@@ -67,7 +67,7 @@ export function ShiftFilters({
               name="from"
               type="number"
               min={0}
-              step={100}
+              step={1}
               className="input"
               defaultValue={values.payFrom}
               placeholder="3000"
@@ -79,7 +79,7 @@ export function ShiftFilters({
               name="to"
               type="number"
               min={0}
-              step={100}
+              step={1}
               className="input"
               defaultValue={values.payTo}
               placeholder="10000"

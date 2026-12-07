@@ -180,13 +180,11 @@ export async function runCandidateVerification(params: {
     : "FAIL";
 
   // 4. Внешние открытые реестры (SpectrumData / CheckPerson — ФССП, розыск, ГАС «Правосудие»)
-  const extProvider = (process.env.VERIFICATION_PROVIDER || "PRECHECK").toUpperCase();
-  const hasExtKey = Boolean(process.env.VERIFICATION_API_KEY?.trim());
+  // Никогда не возвращаем фиктивный "OK" без реального запроса к внешнему API!
   const openRisksCount = 0;
-  const openRegistriesStatus: "OK" | "WARN" | "FAIL" = hasExtKey ? "OK" : "WARN";
-  const openRegistriesMessage = hasExtKey
-    ? `Проверка по открытым реестрам (${extProvider}: ФССП, розыск МВД, ГАС Правосудие) выполнена`
-    : "Подключите VERIFICATION_API_KEY (SpectrumData / CheckPerson) для автопроверки ФССП, розыска МВД, патента и ГАС «Правосудие»";
+  const openRegistriesStatus: "OK" | "WARN" | "FAIL" = "WARN";
+  const openRegistriesMessage =
+    "Автопроверка открытых реестров (ФССП, розыск МВД, ГАС «Правосудие») не подключена — требуется ручная проверка СБ";
 
   // Итоговый светофор (152-ФЗ: HR видит только цвет, СБ видит детали)
   const hasFail =
@@ -211,7 +209,7 @@ export async function runCandidateVerification(params: {
   if (jumpRes?.contractorId) summaryParts.push(`Jump #${jumpRes.contractorId}`);
 
   const details: VerificationReportDetails = {
-    providerMode: hasExtKey || jumpRes?.mode === "LIVE" ? "LIVE_API" : "PRECHECK",
+    providerMode: jumpRes?.mode === "LIVE" ? "LIVE_API" : "PRECHECK",
     passport: { status: passportStatus, message: passportMessage },
     innAndJump: {
       status: innStatus,
@@ -241,7 +239,7 @@ export async function runCandidateVerification(params: {
     data: {
       workerId: worker.id,
       orgId: params.orgId,
-      provider: hasExtKey ? extProvider : jumpRes?.mode === "LIVE" ? "JUMP_FINANCE" : "PRECHECK",
+      provider: jumpRes?.mode === "LIVE" ? "JUMP_FINANCE" : "PRECHECK",
       trafficLight,
       passportValid: pCheck.valid,
       innValid: inn ? innOk : null,

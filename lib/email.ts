@@ -11,6 +11,9 @@ function getTransport(): Transporter | null {
     host,
     port: Number(process.env.SMTP_PORT ?? 465),
     secure: (process.env.SMTP_SECURE ?? "true") === "true",
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth: {
       user: process.env.SMTP_USER!,
       pass: process.env.SMTP_PASS!,
@@ -38,6 +41,10 @@ export async function sendEmail(
   const rawFrom = (process.env.SMTP_FROM ?? "noreply@horecago.tech").trim();
   const from = rawFrom.includes("<") ? rawFrom : `Horeca.tech <${rawFrom}>`;
   if (!transport) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("SMTP_HOST не задан в production — письмо не отправлено:", to);
+      return { ok: false, error: "SMTP not configured" };
+    }
     console.log("\n=== EMAIL (dev, no SMTP) ===");
     console.log(`From: ${from}`);
     console.log(`To: ${to}`);
@@ -51,10 +58,15 @@ export async function sendEmail(
     const messageId = info.messageId;
     if (!messageId) return { ok: true };
 
-    const delivery = await prisma.emailDelivery.create({
-      data: { messageId, email: to.toLowerCase().trim(), kind },
-    });
-    return { ok: true, deliveryId: delivery.id };
+    const delivery = await prisma.emailDelivery
+      .create({
+        data: { messageId, email: to.toLowerCase().trim(), kind },
+      })
+      .catch((err) => {
+        console.error("Не удалось записать EmailDelivery:", err);
+        return null;
+      });
+    return { ok: true, deliveryId: delivery?.id };
   } catch (e) {
     console.error("Не удалось отправить письмо:", to, e);
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

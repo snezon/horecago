@@ -40,7 +40,7 @@ export async function GET(
 
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
-    select: { id: true, orgId: true, hrId: true, address: true, city: true },
+    select: { id: true, orgId: true, hrId: true, status: true, address: true, city: true },
   });
   if (!shift) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -48,8 +48,17 @@ export async function GET(
 
   if (user.role === "AGENCY") {
     const [agencyId] = await agencyIdsOf(user.id);
-    if (!agencyId) {
+    if (!agencyId || shift.status !== "OPEN") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (shift.orgId) {
+      const link = await prisma.hotelAgencyLink.findUnique({
+        where: { clientOrgId_agencyOrgId: { clientOrgId: shift.orgId, agencyOrgId: agencyId } },
+        select: { active: true },
+      });
+      if (link && !link.active) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
 
     const recs = await recommendWorkersForShift({

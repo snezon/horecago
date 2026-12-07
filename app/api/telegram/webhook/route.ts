@@ -10,6 +10,9 @@ import { linkMessengerByToken } from "@/lib/domain/messenger-link";
  */
 export async function POST(req: NextRequest) {
   const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+  if (!expectedSecret && process.env.NODE_ENV === "production") {
+    return NextResponse.json({ ok: false, error: "webhook secret not configured" }, { status: 503 });
+  }
   if (expectedSecret) {
     const provided = req.headers.get("x-telegram-bot-api-secret-token") ?? "";
     const a = Buffer.from(provided);

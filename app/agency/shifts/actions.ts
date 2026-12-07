@@ -689,8 +689,11 @@ export async function updateAgencyWorker(formData: FormData) {
   const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
   const medBookNumber = String(formData.get("medBookNumber") ?? "").trim().slice(0, 40) || null;
   const hasMedBook = Boolean(formData.get("hasMedBook")) || Boolean(medBookNumber);
+  const rawNpdStatus = String(formData.get("npdStatus") ?? "").trim();
+  const jumpContractorIdInput =
+    String(formData.get("jumpContractorId") ?? "").trim().slice(0, 80) || undefined;
 
-  if (name.length < 2) {
+  if (name.length < 2 || phone.length < 7) {
     redirect("/agency/workers?error=missing_fields");
   }
 
@@ -702,8 +705,9 @@ export async function updateAgencyWorker(formData: FormData) {
     }
   }
 
-  let npdStatus: string | undefined;
-  let jumpContractorId: string | undefined;
+  let npdStatus: string | undefined =
+    rawNpdStatus === "ACTIVE" || rawNpdStatus === "INACTIVE" ? rawNpdStatus : undefined;
+  let jumpContractorId: string | undefined = jumpContractorIdInput;
   if (inn && validateRussianInn(inn)) {
     const jumpRes = await syncContractorToJump({
       fullName: name,

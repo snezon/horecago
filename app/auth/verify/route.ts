@@ -10,12 +10,7 @@ import {
 import { acceptPendingInvites } from "@/lib/domain/representation";
 import { redeemOrgInvite } from "@/lib/domain/workspace";
 import { appUrl } from "@/lib/app-url";
-
-function safeRelativePath(raw: string | null): string | null {
-  if (!raw) return null;
-  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
-  return raw;
-}
+import { safeRelativePath } from "@/lib/safe-redirect";
 
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get("token");

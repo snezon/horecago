@@ -4,12 +4,13 @@ import { redirect } from "next/navigation";
 import { requireUser, switchActiveWorkspace } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { markRead } from "@/lib/domain/notifications";
+import { safeRelativePath } from "@/lib/safe-redirect";
 
 export async function openNotification(formData: FormData) {
   const user = await requireUser();
   const id = String(formData.get("id") ?? "");
   const rawUrl = String(formData.get("url") || "/");
-  const safeUrl = rawUrl.startsWith("/") && !rawUrl.startsWith("//") ? rawUrl : "/";
+  const safeUrl = safeRelativePath(rawUrl) ?? "/";
   if (id) await markRead(user.id, id);
 
   // Если уведомление ведёт в кабинет отеля или агентства, а активна другая роль

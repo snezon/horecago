@@ -2,14 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { csvQuotedCell } from "@/lib/csv";
+import { safeDownloadFilename } from "@/lib/safe-redirect";
 
 export const dynamic = "force-dynamic";
-
-function csvCell(v: string | null | undefined): string {
-  const raw = String(v ?? "").replace(/\r?\n/g, " ").trim();
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
 
 const SB_STATUS_RU: Record<string, string> = {
   PENDING: "На проверке СБ",
@@ -136,7 +132,7 @@ export async function GET(req: NextRequest) {
   ];
 
   const lines = [
-    header.map(csvCell).join(";"),
+    header.map(csvQuotedCell).join(";"),
     ...rows.map((r) => {
       const wp = r.worker.workerProfile;
       const passport =
@@ -161,7 +157,7 @@ export async function GET(req: NextRequest) {
         SB_STATUS_RU[r.sbStatus] ?? r.sbStatus,
         r.sbReason ?? "",
       ]
-        .map(csvCell)
+        .map(csvQuotedCell)
         .join(";");
     }),
   ];
@@ -169,7 +165,7 @@ export async function GET(req: NextRequest) {
   // UTF-8 BOM + semicolon separator so Excel on macOS/Windows opens Cyrillic in clean columns immediately
   const body = `\uFEFF${lines.join("\r\n")}\r\n`;
   const today = new Date().toISOString().slice(0, 10);
-  const fileName = `sb-check-${tab.toLowerCase()}-${today}.csv`;
+  const fileName = safeDownloadFilename(`sb-check-${tab.toLowerCase()}-${today}.csv`, "sb-check.csv");
 
   return new NextResponse(body, {
     status: 200,

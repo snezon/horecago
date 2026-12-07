@@ -5,6 +5,7 @@ import { agencyIdsOf } from "@/lib/domain/access";
 import { prisma } from "@/lib/db";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import { generateTimesheetCsvFor1C } from "@/lib/domain/diadoc-upd";
+import { safeDownloadFilename } from "@/lib/safe-redirect";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -60,19 +61,28 @@ export async function GET(req: Request) {
   }
 
   const now = new Date();
-  const from = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
-  const to = toStr ? new Date(`${toStr}T23:59:59`) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const parsedFrom = fromStr ? new Date(`${fromStr}T00:00:00`) : null;
+  const parsedTo = toStr ? new Date(`${toStr}T23:59:59`) : null;
+  const from =
+    parsedFrom && !Number.isNaN(parsedFrom.getTime())
+      ? parsedFrom
+      : new Date(now.getFullYear(), now.getMonth(), 1);
+  const to =
+    parsedTo && !Number.isNaN(parsedTo.getTime())
+      ? parsedTo
+      : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
 
   const ts = await buildHotelTimesheet({ orgId: targetOrgId, from, to, agencyId: targetAgencyId });
   const csv = generateTimesheetCsvFor1C(ts.details);
 
-  const fileFrom = fromStr || from.toISOString().slice(0, 10);
-  const fileTo = toStr || to.toISOString().slice(0, 10);
+  const fileFrom = from.toISOString().slice(0, 10);
+  const fileTo = to.toISOString().slice(0, 10);
+  const filename = safeDownloadFilename(`tabel-1c-${fileFrom}_${fileTo}.csv`, "tabel-1c.csv");
 
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="tabel-1c-${fileFrom}_${fileTo}.csv"`,
+      "Content-Disposition": `attachment; filename="${filename}"`,
     },
   });
 }

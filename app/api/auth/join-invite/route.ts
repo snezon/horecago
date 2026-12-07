@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       magicSent: true,
       message: `Мы отправили ссылку для входа на ${email}. Перейдите по ней — вы сразу попадёте в «${invite.org.name}».`,
-      url: process.env.SMTP_HOST ? undefined : url,
+      url: process.env.NODE_ENV === "development" && !process.env.SMTP_HOST ? url : undefined,
     });
   }
 
@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       magicSent: true,
       message: `Аккаунт с почтой ${email} уже существует без пароля. Мы отправили ссылку для входа на вашу почту — перейдите по ней, чтобы сразу подключиться к «${invite.org.name}» (пароль потом можно задать в Профиле).`,
-      url: process.env.SMTP_HOST ? undefined : url,
+      url: process.env.NODE_ENV === "development" && !process.env.SMTP_HOST ? url : undefined,
     });
   }
 

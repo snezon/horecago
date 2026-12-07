@@ -34,6 +34,5 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({
     status: "BOUNCED",
     reason: explainBounce(row.failureCode ?? "", row.failureText ?? ""),
-    raw: row.failureText,
   });
 }

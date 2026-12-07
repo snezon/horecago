@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
+import { SubmitButton } from "@/app/_components/SubmitButton";
 import { findSimilarPositions } from "@/lib/domain/position-match";
 import { createPositionAction } from "./actions";
 
@@ -11,6 +12,13 @@ export function PositionCatalogForm({
   positions: { id: number; name: string }[];
 }) {
   const [name, setName] = useState("");
+  const submittedRef = useRef(false);
+  useEffect(() => {
+    if (submittedRef.current) {
+      submittedRef.current = false;
+      setName("");
+    }
+  }, [positions.length]);
   const trimmed = name.trim();
   const exactMatch = positions.find(
     (p) => p.name.trim().toLowerCase() === trimmed.toLowerCase(),
@@ -19,7 +27,13 @@ export function PositionCatalogForm({
 
   return (
     <div className="space-y-3">
-      <form action={createPositionAction} className="flex gap-2 flex-wrap">
+      <form
+        action={createPositionAction}
+        onSubmit={() => {
+          submittedRef.current = true;
+        }}
+        className="flex gap-2 flex-wrap"
+      >
         <input
           name="name"
           value={name}
@@ -30,13 +44,13 @@ export function PositionCatalogForm({
           placeholder="Новая должность (напр. Флорист, Декоратор)"
           className="input flex-1 min-w-[200px]"
         />
-        <button
-          type="submit"
+        <SubmitButton
           disabled={Boolean(exactMatch) || trimmed.length < 2}
-          className="btn-primary !py-2 !px-4 text-sm"
+          pendingLabel="Добавляем…"
+          className="btn-primary !py-2 !px-4 text-sm disabled:opacity-50"
         >
           Добавить должность
-        </button>
+        </SubmitButton>
       </form>
 
       {exactMatch && (

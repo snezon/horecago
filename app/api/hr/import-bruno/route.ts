@@ -101,7 +101,9 @@ export async function POST(req: Request) {
           outcomeAt: new Date(),
           supervisorConfirmedAt: new Date(),
           supervisorNote: `Импорт Bruno (${row.startTime}–${row.endTime}, ${row.startLocation})`,
-          ...(match.payoutChannel === "JUMP_DIRECT" ? { payoutStatus: "READY" } : {}),
+          ...(match.payoutChannel === "JUMP_DIRECT" && match.payoutStatus !== "PAID"
+            ? { payoutStatus: "READY" }
+            : {}),
         },
       });
       applied = true;

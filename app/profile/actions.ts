@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { createMagicLink } from "@/lib/auth-token";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { isAdmin } from "@/lib/domain/access";
 import { recordConsent } from "@/lib/domain/consent";
 import { revokeRepresentation } from "@/lib/domain/representation";
 
@@ -37,6 +38,10 @@ export async function updateUserEmail(formData: FormData) {
   }
   if (nextEmail === user.email.toLowerCase()) {
     redirect("/profile?emailStatus=same#email-section");
+  }
+  // Нельзя захватить адрес из ADMIN_EMAILS без подтверждения владельца платформы
+  if (isAdmin(nextEmail) && !(isAdmin(user.email) && Boolean(user.emailVerifiedAt))) {
+    redirect("/profile?emailStatus=taken#email-section");
   }
 
   const existing = await prisma.user.findUnique({
@@ -68,10 +73,15 @@ export async function updateOrgPlan(formData: FormData) {
     redirect("/profile");
   }
 
-  const nextPlan = String(formData.get("plan")) === "PREMIUM" ? "PREMIUM" : "FREE";
+  const requested = String(formData.get("plan")) === "PREMIUM" ? "PREMIUM" : "FREE";
+  // Самостоятельный апгрейд до PREMIUM без биллинга запрещён (только администратор платформы)
+  const isPlatformAdmin = isAdmin(user.email) && Boolean(user.emailVerifiedAt);
+  if (requested === "PREMIUM" && !isPlatformAdmin) {
+    redirect("/profile?saved=tariff#tariff-section");
+  }
   await prisma.org.update({
     where: { id: ctx.org.id },
-    data: { plan: nextPlan },
+    data: { plan: requested },
   });
 
   revalidatePath("/profile");

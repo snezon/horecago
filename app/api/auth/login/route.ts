@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { attemptPasswordLogin } from "@/lib/domain/password-auth";
 import { requestJoinByCode } from "@/lib/domain/workspace";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
+import { safeRelativePath } from "@/lib/safe-redirect";
 
 export async function POST(req: NextRequest) {
   const rl = checkRateLimit({
@@ -69,20 +70,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "role" }, { status: 400 });
   }
 
-  const safeNext =
-    typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
-      ? next
-      : null;
+  const safeNext = safeRelativePath(typeof next === "string" ? next : null);
   const { url, delivery } = await createMagicLink(email, validRole, undefined, undefined, safeNext);
   if (!delivery.ok) {
     return NextResponse.json({ error: "mail" }, { status: 502 });
   }
-  // deliveryId — неугадываемый ключ записи о доставке, по нему экран входа
-  // узнаёт, что письмо отбили. Это НЕ ссылка входа: её тут не отдаём никогда.
-  // In dev (no SMTP): return URL so it shows in UI; in prod hide it.
+  const exposeDevUrl = process.env.NODE_ENV === "development" && !process.env.SMTP_HOST;
   return NextResponse.json({
     ok: true,
-    url: process.env.SMTP_HOST ? undefined : url,
+    url: exposeDevUrl ? url : undefined,
     deliveryId: delivery.deliveryId,
   });
 }

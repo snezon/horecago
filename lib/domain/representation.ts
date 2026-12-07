@@ -116,6 +116,24 @@ export async function acceptPendingInvites(userId: string, email: string) {
       continue;
     }
 
+    // 152-ФЗ: если работник ранее явно отозвал согласие (REVOKED), не восстанавливаем
+    // доступ молча при обычном входе — переводим запрос в PENDING для явного подтверждения в /profile.
+    const existingRep = await prisma.representation.findUnique({
+      where: { workerId_agencyId: { workerId: userId, agencyId: invite.agencyId } },
+      select: { status: true },
+    });
+    if (existingRep?.status === "REVOKED") {
+      await prisma.representation.update({
+        where: { workerId_agencyId: { workerId: userId, agencyId: invite.agencyId } },
+        data: { status: "PENDING" },
+      });
+      await prisma.agencyInvite.update({
+        where: { id: invite.id },
+        data: { status: "ACCEPTED", acceptedAt: new Date() },
+      });
+      continue;
+    }
+
     await activateRepresentation(userId, invite.agencyId);
     await prisma.agencyInvite.update({
       where: { id: invite.id },

@@ -21,12 +21,18 @@ function escapeHtml(text: string): string {
 }
 
 function getLinkSecret(): string {
-  return (
+  const envSecret =
+    process.env.MESSENGER_LINK_SECRET?.trim() ||
     process.env.SESSION_SECRET?.trim() ||
     process.env.TELEGRAM_WEBHOOK_SECRET?.trim() ||
-    process.env.TELEGRAM_MINIAPP_BOT_TOKEN?.trim() ||
-    "horecago-messenger-link-dev-secret"
-  );
+    process.env.TELEGRAM_MINIAPP_BOT_TOKEN?.trim();
+  if (envSecret && envSecret !== "change-me") {
+    return envSecret;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("MESSENGER_LINK_SECRET / SESSION_SECRET must be set in production");
+  }
+  return "horecago-messenger-link-dev-secret";
 }
 
 /**

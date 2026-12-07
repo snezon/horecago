@@ -300,14 +300,16 @@ export function AgencyWorkersBoard({
   useEffect(() => {
     if (submittingRef.current) {
       submittingRef.current = false;
-      setAddOpen(false);
-      setEditingWorkerId(null);
-      setSelectedPending(null);
+      if (!bannerError) {
+        setAddOpen(false);
+        setEditingWorkerId(null);
+        setSelectedPending(null);
+      }
     }
     if (initialTab) {
       setTab(initialTab);
     }
-  }, [renderedAt, initialTab]);
+  }, [renderedAt, initialTab, bannerError]);
 
   useEffect(() => {
     if (!addOpen && !selectedWorker && !selectedPending) return;
@@ -660,7 +662,10 @@ export function AgencyWorkersBoard({
                   >
                     <button
                       type="button"
-                      onClick={() => openEditWorker(w)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditWorker(w);
+                      }}
                       className="flex items-center gap-3 min-w-0 text-left group"
                       title="Открыть и редактировать карточку сотрудника"
                     >

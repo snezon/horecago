@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import type { AgencyTimesheetSummary, TimesheetDetailRow } from "./vms";
+import { csvCell } from "@/lib/csv";
 
 function escapeXml(value: string): string {
   return value
@@ -401,14 +402,6 @@ export function reconcileUpdWithTimesheet(
     status: exact ? "EXACT_MATCH" : "DISCREPANCY",
     lineChecks,
   };
-}
-
-function csvCell(val: string | number | null | undefined): string {
-  const s = val == null ? "" : String(val);
-  if (s.includes(";") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
 }
 
 /**

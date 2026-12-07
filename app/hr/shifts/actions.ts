@@ -13,9 +13,8 @@ import { resolveStations } from "@/lib/domain/metro";
 import { cityKeyOf } from "@/lib/domain/city";
 import { buildHourlyRange, buildDailyRange, type ShiftKind } from "@/lib/domain/shift-time";
 import { getHotelContext, parsePermissions } from "@/lib/domain/permissions";
-import { isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
+import { checkWorkerEligibility, isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
 import { geocodeAddress } from "@/lib/domain/geo";
-import { createNotification } from "@/lib/domain/notifications";
 import { notify } from "@/lib/domain/notify";
 import { shiftLabel } from "@/lib/datetime";
 
@@ -99,8 +98,18 @@ export async function createShift(formData: FormData) {
     const fallbackPos = await prisma.position.findFirst({ orderBy: { id: "asc" } });
     if (fallbackPos) positionId = fallbackPos.id;
   }
-  const headcount = Math.max(1, Number(formData.get("headcount") ?? 1));
+  const rawHeadcount = Number(formData.get("headcount") ?? 1);
+  const headcount = Number.isFinite(rawHeadcount)
+    ? Math.min(200, Math.max(1, Math.round(rawHeadcount)))
+    : 1;
   let departmentId = String(formData.get("departmentId") ?? "").trim() || null;
+  if (departmentId) {
+    const ownedDept = await prisma.department.findFirst({
+      where: { id: departmentId, orgId: ctx.org.id },
+      select: { id: true },
+    });
+    departmentId = ownedDept?.id ?? null;
+  }
   const departmentName = String(formData.get("departmentName") ?? "").trim().slice(0, 100);
   if (!departmentId && departmentName) {
     const dept = await prisma.department.upsert({
@@ -112,6 +121,13 @@ export async function createShift(formData: FormData) {
   }
 
   let gradeId = String(formData.get("gradeId") ?? "").trim() || null;
+  if (gradeId) {
+    const ownedGrade = await prisma.positionGrade.findFirst({
+      where: { id: gradeId, orgId: ctx.org.id },
+      select: { id: true },
+    });
+    gradeId = ownedGrade?.id ?? null;
+  }
   const gradeName = String(formData.get("gradeName") ?? "").trim().slice(0, 80);
   const visibility =
     String(formData.get("visibility") ?? "PUBLIC") === "AGENCIES_ONLY"
@@ -144,7 +160,9 @@ export async function createShift(formData: FormData) {
     }
   }
   if (!hourlyRate && gradeId) {
-    const grade = await prisma.positionGrade.findUnique({ where: { id: gradeId } });
+    const grade = await prisma.positionGrade.findFirst({
+      where: { id: gradeId, orgId: ctx.org.id },
+    });
     if (grade) {
       hourlyRate = isUrgent
         ? Math.round(grade.baseHourlyRate * grade.urgentMultiplier)
@@ -350,7 +368,10 @@ export async function updateShift(formData: FormData) {
   const hourlyRate = hourlyRateRaw === "" ? null : Number(hourlyRateRaw) || v.hourlyRate;
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim() || v.address;
-  const headcount = Math.max(Math.max(1, v.hiredCount), Number(formData.get("headcount") ?? v.headcount));
+  const rawEditHeadcount = Number(formData.get("headcount") ?? v.headcount);
+  const headcount = Number.isFinite(rawEditHeadcount)
+    ? Math.min(200, Math.max(Math.max(1, v.hiredCount), Math.round(rawEditHeadcount)))
+    : Math.max(1, v.hiredCount, v.headcount);
   const visibility = ctx.can("AGENCIES")
     ? formData.get("visibility") === "PUBLIC"
       ? "PUBLIC"
@@ -361,6 +382,13 @@ export async function updateShift(formData: FormData) {
 
   const when = parseWhen(formData);
   const shiftStart = Number.isNaN(when.shiftStart.getTime()) ? v.shiftStart : when.shiftStart;
+  if (
+    !Number.isNaN(when.shiftStart.getTime()) &&
+    !Number.isNaN(when.shiftEnd.getTime()) &&
+    when.shiftEnd.getTime() <= shiftStart.getTime()
+  ) {
+    redirect(`/hr/shifts/${id}?error=invalid_time`);
+  }
   const shiftEnd =
     Number.isNaN(when.shiftEnd.getTime()) || when.shiftEnd.getTime() <= shiftStart.getTime()
       ? v.shiftEnd
@@ -404,7 +432,16 @@ export async function updateShift(formData: FormData) {
   } else {
     const departmentIdRaw = formData.get("departmentId");
     if (departmentIdRaw !== null) {
-      departmentId = String(departmentIdRaw).trim() || null;
+      const candidateDeptId = String(departmentIdRaw).trim() || null;
+      if (candidateDeptId) {
+        const ownedDept = await prisma.department.findFirst({
+          where: { id: candidateDeptId, orgId: ctx.org.id },
+          select: { id: true },
+        });
+        departmentId = ownedDept?.id ?? null;
+      } else {
+        departmentId = null;
+      }
     }
   }
 
@@ -436,7 +473,16 @@ export async function updateShift(formData: FormData) {
   } else {
     const gradeIdRaw = formData.get("gradeId");
     if (gradeIdRaw !== null) {
-      gradeId = String(gradeIdRaw).trim() || null;
+      const candidateGradeId = String(gradeIdRaw).trim() || null;
+      if (candidateGradeId) {
+        const ownedGrade = await prisma.positionGrade.findFirst({
+          where: { id: candidateGradeId, orgId: ctx.org.id },
+          select: { id: true },
+        });
+        gradeId = ownedGrade?.id ?? null;
+      } else {
+        gradeId = null;
+      }
     }
   }
 
@@ -498,6 +544,7 @@ export async function updateShift(formData: FormData) {
 
 export async function hireApplicant(formData: FormData) {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("AGENCIES")) return;
   const appId = String(formData.get("appId"));
@@ -514,6 +561,7 @@ export async function hireApplicant(formData: FormData) {
 
 export async function rejectApplicant(formData: FormData) {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("AGENCIES")) return;
   const appId = String(formData.get("appId"));
@@ -523,21 +571,27 @@ export async function rejectApplicant(formData: FormData) {
   });
   const allowed = app && app.shift.orgId === ctx.org.id;
   if (!allowed || !app) return;
-  if (app.status !== "PENDING") return;
-  await prisma.application.update({ where: { id: appId }, data: { status: "REJECTED" } });
+  // Атомарная проверка status: "PENDING" — не перезаписывает параллельный HIRED
+  await prisma.application.updateMany({
+    where: { id: appId, status: "PENDING" },
+    data: { status: "REJECTED" },
+  });
   revalidatePath(`/hr/shifts/${app.shiftId}`);
 }
 
 export async function releaseApplicant(formData: FormData) {
   const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("AGENCIES")) return;
   const appId = String(formData.get("appId"));
   const app = await prisma.application.findUnique({ where: { id: appId } });
   if (!app) return;
 
-  await releaseHire(appId, user.id, ctx.org.id);
-  await notifyHireReleased(appId);
+  const res = await releaseHire(appId, user.id, ctx.org.id);
+  if (res === "RELEASED") {
+    await notifyHireReleased(appId);
+  }
   revalidatePath(`/hr/shifts/${app.shiftId}`);
 }
 
@@ -556,10 +610,20 @@ export async function inviteRecommendedWorker(formData: FormData) {
   const source = String(formData.get("source") ?? "SELF_REGISTERED");
   if (!shiftId || !workerId) return;
 
-  const shift = await prisma.shift.findFirst({
-    where: { id: shiftId, orgId: ctx.org.id, status: "OPEN" },
-  });
-  if (!shift) return;
+  const [shift, targetWorker] = await Promise.all([
+    prisma.shift.findFirst({
+      where: { id: shiftId, orgId: ctx.org.id, status: "OPEN" },
+    }),
+    prisma.user.findFirst({
+      where: { id: workerId, role: "WORKER" },
+      select: { id: true },
+    }),
+  ]);
+  if (!shift || !targetWorker) return;
+
+  // Проверяем допуск СБ и ЧС отеля — нельзя пригласить заблокированного исполнителя
+  const elig = await checkWorkerEligibility(ctx.org.id, workerId);
+  if (!elig.allowed) return;
 
   // Если кандидат привязан к аккредитованному агентству этого отеля — подхватываем agencyId
   let agencyId: string | null = null;
@@ -604,27 +668,16 @@ export async function inviteRecommendedWorker(formData: FormData) {
     },
   });
 
-  if (shift.orgId) {
-    await prisma.workerOrgClearance.upsert({
-      where: { orgId_workerId: { orgId: shift.orgId, workerId } },
-      update: {},
-      create: {
-        orgId: shift.orgId,
-        workerId,
-        sbStatus: "PENDING",
-        listStatus: "NONE",
-      },
-    });
-  }
+  // 152-ФЗ: НЕ создаём WorkerOrgClearance до согласия исполнителя на смену,
+  // чтобы отель не получал доступ к паспорту/сканам по одному клику «Пригласить».
 
-  await createNotification({
-    userId: workerId,
-    kind: "NEW_APPLICATION",
-    title: `Приглашение на смену от ${ctx.org.name}`,
+  await notify(workerId, {
+    kind: "SHIFT_INVITED",
+    title: `Приглашение на смену от «${ctx.org.name}»`,
     body: `${shift.title} — откройте смену, чтобы принять или отклонить приглашение.`,
     url: `/shift/${shift.id}`,
+    buttonText: "Открыть смену",
   }).catch(() => {});
 
   revalidatePath(`/hr/shifts/${shift.id}`);
-  revalidatePath("/hr/security");
 }

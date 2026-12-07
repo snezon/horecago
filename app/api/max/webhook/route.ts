@@ -9,6 +9,9 @@ import { linkMessengerByToken } from "@/lib/domain/messenger-link";
  */
 export async function POST(req: NextRequest) {
   const expectedSecret = process.env.MAX_WEBHOOK_SECRET?.trim();
+  if (!expectedSecret && process.env.NODE_ENV === "production") {
+    return NextResponse.json({ ok: false, error: "webhook secret not configured" }, { status: 503 });
+  }
   if (expectedSecret) {
     const provided = req.headers.get("x-max-bot-api-secret") ?? "";
     const a = Buffer.from(provided);

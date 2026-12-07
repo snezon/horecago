@@ -287,6 +287,7 @@ export default async function AgencyShiftsPage({
         }))}
         positions={positions.map((p) => ({ id: p.id, name: p.name }))}
         nowIso={now.toISOString()}
+        renderedAt={Date.now()}
         bannerOk={bannerOk}
         bannerError={bannerError}
       />

@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -89,11 +90,11 @@ export async function saveWorkerOnboarding(formData: FormData) {
       homeAddress,
       homeLat: homeAddress ? homeLat : null,
       homeLng: homeAddress ? homeLng : null,
-      ...(inn ? { inn } : {}),
-      ...(birthDate ? { birthDate } : {}),
-      ...(passportSeries ? { passportSeries } : {}),
-      ...(passportNumber ? { passportNumber } : {}),
-      ...(medBookNumber ? { medBookNumber } : {}),
+      inn,
+      birthDate,
+      passportSeries,
+      passportNumber,
+      medBookNumber,
       ...(npdStatus ? { npdStatus } : {}),
       ...(jumpContractorId ? { jumpContractorId } : {}),
       metro,
@@ -137,6 +138,9 @@ export async function saveWorkerOnboarding(formData: FormData) {
   if (consentTicked) {
     await recordConsent(user.id);
   }
+
+  revalidatePath("/profile");
+  revalidatePath("/feed");
 
   // Из профиля остаёмся на /profile с подтверждением.
   // При онбординге (в т.ч. из Mini App) без фото ведём в профиль загрузить фото и задать пароль.

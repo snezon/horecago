@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Star, AlertCircle } from "lucide-react";
+import { SubmitButton } from "@/app/_components/SubmitButton";
 import { checkInWorker, markWorkerNoShow, confirmCheckoutAndRate } from "./actions";
 
 export interface CheckinItemProps {
@@ -285,15 +286,21 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
             <>
               <form action={markWorkerNoShow}>
                 <input type="hidden" name="appId" value={item.id} />
-                <button className="text-xs font-light text-black/45 hover:text-[#E11D48] px-2 py-1.5 transition-colors">
+                <SubmitButton
+                  pendingLabel="…"
+                  className="text-xs font-light text-black/45 hover:text-[#E11D48] px-2 py-1.5 transition-colors disabled:opacity-50"
+                >
                   Не вышел
-                </button>
+                </SubmitButton>
               </form>
               <form action={checkInWorker}>
                 <input type="hidden" name="appId" value={item.id} />
-                <button className="px-5 py-2 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-xs font-medium transition-all active:scale-[0.98]">
+                <SubmitButton
+                  pendingLabel="…"
+                  className="px-5 py-2 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-xs font-medium transition-all active:scale-[0.98] disabled:opacity-55"
+                >
                   Пришёл
-                </button>
+                </SubmitButton>
               </form>
             </>
           )}
@@ -335,7 +342,10 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
       {/* Раскрываемая панель оценки и подтверждения часов */}
       {expanded && (
         <form
-          action={confirmCheckoutAndRate}
+          action={async (fd) => {
+            await confirmCheckoutAndRate(fd);
+            setExpanded(false);
+          }}
           className="px-5 py-4 bg-[#F8F8FA] border-t border-black/[0.05] flex flex-wrap items-center justify-between gap-4"
         >
           <input type="hidden" name="appId" value={item.id} />
@@ -349,7 +359,7 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
               <input
                 name="actualHours"
                 type="number"
-                step="0.5"
+                step="any"
                 min="0"
                 max="240"
                 value={hoursVal}
@@ -409,9 +419,12 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
             />
           </div>
 
-          <button className="px-6 py-2 rounded-full bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-medium transition-all">
+          <SubmitButton
+            pendingLabel="Сохраняем…"
+            className="px-6 py-2 rounded-full bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-medium transition-all disabled:opacity-55"
+          >
             Подтвердить в табель
-          </button>
+          </SubmitButton>
         </form>
       )}
     </li>

@@ -65,7 +65,7 @@ export async function createMagicLink(
     footnote: "Если вы не запрашивали это письмо — просто проигнорируйте его.",
   });
   const delivery = await sendEmail(email, subject, html, text, "login");
-  if (!process.env.SMTP_HOST) {
+  if (!process.env.SMTP_HOST && process.env.NODE_ENV !== "production") {
     console.log("\n=== MAGIC LINK ===");
     console.log(`To: ${email}`);
     console.log(`URL: ${url}`);
@@ -79,14 +79,20 @@ type ConsumeResult =
   | { link: null; reason: "expired" | "used" | "unknown" };
 
 /**
- * Отличает «ссылки такой нет / истекла» от «уже использована» — на странице
- * входа это два разных сообщения, а не одна общая пустота.
+ * Атомарно погашает magic-link (защита от повторного использования при параллельных запросах)
+ * и отличает «не найден / истёк» от «уже использован».
  */
 export async function consumeMagicLink(token: string): Promise<ConsumeResult> {
+  const now = new Date();
+  const claimed = await prisma.magicLink.updateMany({
+    where: { token, used: false, expiresAt: { gt: now } },
+    data: { used: true },
+  });
   const link = await prisma.magicLink.findUnique({ where: { token } });
+  if (claimed.count === 1 && link) {
+    return { link, reason: null };
+  }
   if (!link) return { link: null, reason: "unknown" };
   if (link.used) return { link: null, reason: "used" };
-  if (link.expiresAt < new Date()) return { link: null, reason: "expired" };
-  await prisma.magicLink.update({ where: { token }, data: { used: true } });
-  return { link, reason: null };
+  return { link: null, reason: "expired" };
 }

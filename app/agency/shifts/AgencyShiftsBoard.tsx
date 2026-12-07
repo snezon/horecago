@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -25,6 +25,7 @@ import { createAgencyShift, submitAgencyCandidate } from "./actions";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
 import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
+import { SubmitButton } from "@/app/_components/SubmitButton";
 import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
 import type { ScannedDocumentFields } from "@/lib/domain/document-ocr";
 import type { RecommendedCandidate } from "@/lib/domain/geo-matching";
@@ -93,6 +94,7 @@ interface Props {
   workers: AgencyWorkerOption[];
   positions: PositionOption[];
   nowIso: string;
+  renderedAt?: number;
   bannerOk?: string;
   bannerError?: string;
 }
@@ -218,6 +220,7 @@ export function AgencyShiftsBoard({
   workers,
   positions,
   nowIso,
+  renderedAt,
   bannerOk,
   bannerError,
 }: Props) {
@@ -227,7 +230,12 @@ export function AgencyShiftsBoard({
   const [weekOffset, setWeekOffset] = useState<number>(0);
 
   // Модалки: подача кандидата / просмотр состава / создание смены
-  const [assignShift, setAssignShift] = useState<AgencyShiftItem | null>(null);
+  const [assignShiftId, setAssignShiftId] = useState<string | null>(null);
+  const assignShift = useMemo(
+    () => (assignShiftId ? shifts.find((s) => s.id === assignShiftId) ?? null : null),
+    [shifts, assignShiftId],
+  );
+  const submittingRef = useRef(false);
   const [candidateMode, setCandidateMode] = useState<"agency" | "self_reg" | "quick">("agency");
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>("");
   const [recsLoading, setRecsLoading] = useState(false);
@@ -252,7 +260,7 @@ export function AgencyShiftsBoard({
   const [createHotelId, setCreateHotelId] = useState<string>(partnerHotels[0]?.id ?? "");
 
   const openAssignModal = (shift: AgencyShiftItem) => {
-    setAssignShift(shift);
+    setAssignShiftId(shift.id);
     setCandidateMode("agency");
     setSelectedCandidateId("");
     setAgencyRecs([]);
@@ -270,6 +278,15 @@ export function AgencyShiftsBoard({
     setQuickNpdStatus("");
     setQuickJumpId("");
   };
+
+  useEffect(() => {
+    if (!submittingRef.current) return;
+    submittingRef.current = false;
+    if (!bannerError) {
+      setAssignShiftId(null);
+      setCreateOpen(false);
+    }
+  }, [renderedAt, bannerError]);
 
   useEffect(() => {
     if (!assignShift) return;
@@ -333,7 +350,7 @@ export function AgencyShiftsBoard({
     if (!assignShift && !createOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setAssignShift(null);
+        setAssignShiftId(null);
         setCreateOpen(false);
       }
     };
@@ -959,7 +976,7 @@ export function AgencyShiftsBoard({
         createPortal(
           <div
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
-            onClick={() => setAssignShift(null)}
+            onClick={() => setAssignShiftId(null)}
             role="dialog"
             aria-modal="true"
           >
@@ -984,7 +1001,7 @@ export function AgencyShiftsBoard({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setAssignShift(null)}
+                  onClick={() => setAssignShiftId(null)}
                   className="p-1.5 rounded-full text-black/45 hover:text-[#111111] hover:bg-black/[0.05]"
                   aria-label="Закрыть"
                 >
@@ -1031,7 +1048,13 @@ export function AgencyShiftsBoard({
               {assignShift.bucket === "active" &&
                 assignShift.status === "OPEN" &&
                 assignShift.hiredCount < assignShift.headcount && (
-                  <form action={submitAgencyCandidate} className="space-y-4">
+                  <form
+                    action={submitAgencyCandidate}
+                    onSubmit={() => {
+                      submittingRef.current = true;
+                    }}
+                    className="space-y-4"
+                  >
                     <input type="hidden" name="shiftId" value={assignShift.id} />
 
                     <div className="flex items-center gap-5 border-b border-black/[0.08] overflow-x-auto">
@@ -1321,16 +1344,16 @@ export function AgencyShiftsBoard({
                       </div>
                     </div>
 
-                    <button
-                      type="submit"
+                    <SubmitButton
                       disabled={candidateMode !== "quick" && !selectedCandidateId}
+                      pendingLabel="Отправляем…"
                       className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Send className="w-3.5 h-3.5" />
                       {candidateMode === "self_reg"
                         ? "Добавить в пул и подать в отель"
                         : "Отправить кандидата в отель"}
-                    </button>
+                    </SubmitButton>
                   </form>
                 )}
             </div>
@@ -1369,7 +1392,13 @@ export function AgencyShiftsBoard({
                 </button>
               </div>
 
-              <form action={createAgencyShift} className="space-y-4">
+              <form
+                action={createAgencyShift}
+                onSubmit={() => {
+                  submittingRef.current = true;
+                }}
+                className="space-y-4"
+              >
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-black/65 mb-1.5">
@@ -1494,13 +1523,13 @@ export function AgencyShiftsBoard({
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+                <SubmitButton
+                  pendingLabel="Создаём…"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-55"
                 >
                   <Plus className="w-4 h-4" />
                   Создать смену
-                </button>
+                </SubmitButton>
               </form>
             </div>
           </div>,

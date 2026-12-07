@@ -357,13 +357,19 @@ export async function recommendWorkersForShift(params: {
     });
 
     const displayName = w.name || w.email;
+    // 152-ФЗ: скрываем точный телефон и домашний адрес для всех не-откликнувшихся кандидатов
+    // (агентство видит контакты только СВОИХ активных сотрудников; отель — только район/метро и маску).
+    const exposeContacts = Boolean(params.agencyId && matchingAgencyRep);
+    const phoneDigits = (w.phone ?? "").replace(/\D/g, "");
+    const maskedPhone = phoneDigits.length >= 4 ? `+7 *** ***-**-${phoneDigits.slice(-2)}` : null;
+    const publicArea = [p?.city, p?.metro ? `м. ${p.metro}` : null].filter(Boolean).join(", ");
     const item: RecommendedCandidate = {
       id: w.id,
       name: displayName,
       initials: initialsOf(displayName),
-      phone: w.phone,
+      phone: exposeContacts ? w.phone : maskedPhone,
       city: p?.city ?? null,
-      homeAddress: p?.homeAddress ?? null,
+      homeAddress: exposeContacts ? (p?.homeAddress ?? null) : (publicArea || null),
       metro: p?.metro ?? null,
       positions: positionNames,
       hasMedBook: Boolean(p?.hasMedBook || p?.medBookNumber),

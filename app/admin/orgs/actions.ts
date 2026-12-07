@@ -7,7 +7,7 @@ import { isAdmin } from "@/lib/domain/access";
 
 export async function setOrgVerified(formData: FormData) {
   const user = await requireUser();
-  if (!isAdmin(user.email)) return;
+  if (!user.emailVerifiedAt || !isAdmin(user.email)) return;
 
   const orgId = String(formData.get("orgId"));
   const verified = String(formData.get("verified")) === "true";
