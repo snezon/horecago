@@ -90,7 +90,7 @@ describe("upsertClientOrgForUser", () => {
     const org = await upsertClientOrgForUser(user.id, "Отель Прибой");
 
     expect(org.type).toBe("CLIENT");
-    expect(org.verified).toBe(true);
+    expect(org.verified).toBe(false);
 
     const membership = await prisma.membership.findUnique({
       where: { userId_orgId: { userId: user.id, orgId: org.id } },

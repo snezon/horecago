@@ -4,20 +4,23 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { unlink } from "fs/promises";
 import path from "path";
-import { requireUser } from "@/lib/auth";
+import { getCurrentSession, requireUser } from "@/lib/auth";
 import { createMagicLink } from "@/lib/auth-token";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { isAdmin } from "@/lib/domain/access";
 import { recordConsent } from "@/lib/domain/consent";
 import { revokeRepresentation } from "@/lib/domain/representation";
+import { isSyntheticEmail, normalizePhone } from "@/lib/format";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function saveStaffProfile(formData: FormData) {
   const user = await requireUser();
   if (user.role !== "HR" && user.role !== "AGENCY") redirect("/");
 
   const name = String(formData.get("name") ?? "").trim().slice(0, 120);
-  const phone = String(formData.get("phone") ?? "").trim().slice(0, 40) || null;
+  const rawPhone = String(formData.get("phone") ?? "").trim().slice(0, 40);
+  const phone = rawPhone ? normalizePhone(rawPhone) || null : null;
   if (!name) redirect("/profile");
 
   await prisma.user.update({
@@ -31,9 +34,19 @@ export async function saveStaffProfile(formData: FormData) {
 
 export async function updateUserEmail(formData: FormData) {
   const user = await requireUser();
+  const session = await getCurrentSession();
+  const rl = checkRateLimit({
+    key: `email-change:${user.id}`,
+    windowMs: 60 * 60_000,
+    max: 5,
+  });
+  if (!rl.allowed) {
+    redirect("/profile?emailStatus=invalid#email-section");
+  }
+
   const nextEmail = String(formData.get("email") ?? "").trim().toLowerCase();
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail) || isSyntheticEmail(nextEmail)) {
     redirect("/profile?emailStatus=invalid#email-section");
   }
   if (nextEmail === user.email.toLowerCase()) {
@@ -52,10 +65,18 @@ export async function updateUserEmail(formData: FormData) {
     redirect("/profile?emailStatus=taken#email-section");
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { email: nextEmail, emailVerifiedAt: null },
-  });
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { email: nextEmail, emailVerifiedAt: null },
+    }),
+    prisma.session.deleteMany({
+      where: {
+        userId: user.id,
+        ...(session?.token ? { token: { not: session.token } } : {}),
+      },
+    }),
+  ]);
 
   const magicRole =
     user.role === "AGENCY" ? "AGENCY" : user.role === "HR" ? "CLIENT" : "WORKER";
@@ -77,7 +98,7 @@ export async function updateOrgPlan(formData: FormData) {
   // Самостоятельный апгрейд до PREMIUM без биллинга запрещён (только администратор платформы)
   const isPlatformAdmin = isAdmin(user.email) && Boolean(user.emailVerifiedAt);
   if (requested === "PREMIUM" && !isPlatformAdmin) {
-    redirect("/profile?saved=tariff#tariff-section");
+    redirect("/profile?saved=tariff_request#tariff-section");
   }
   await prisma.org.update({
     where: { id: ctx.org.id },
@@ -115,13 +136,23 @@ export async function acceptAgencyRepresentation(formData: FormData) {
   const agencyId = String(formData.get("agencyId") ?? "").trim();
   if (!agencyId) return;
 
-  await Promise.all([
-    recordConsent(user.id),
-    prisma.representation.updateMany({
+  const updated = await prisma.$transaction(async (tx) => {
+    const res = await tx.representation.updateMany({
       where: { workerId: user.id, agencyId, status: "PENDING" },
-      data: { status: "ACTIVE", activatedAt: new Date() },
-    }),
-  ]);
+      data: { status: "ACTIVE", activatedAt: new Date(), revokedAt: null },
+    });
+    if (res.count > 0) {
+      await tx.agencyInvite.updateMany({
+        where: { agencyId, email: user.email.toLowerCase(), status: "PENDING" },
+        data: { status: "ACCEPTED", acceptedAt: new Date() },
+      });
+    }
+    return res.count;
+  });
+
+  if (updated > 0) {
+    await recordConsent(user.id);
+  }
 
   revalidatePath("/profile");
   revalidatePath("/agency/workers");
@@ -135,10 +166,7 @@ export async function declineAgencyRepresentation(formData: FormData) {
   const agencyId = String(formData.get("agencyId") ?? "").trim();
   if (!agencyId) return;
 
-  await prisma.representation.updateMany({
-    where: { workerId: user.id, agencyId, status: "PENDING" },
-    data: { status: "REVOKED", revokedAt: new Date() },
-  });
+  await revokeRepresentation(user.id, agencyId);
 
   revalidatePath("/profile");
   revalidatePath("/agency/workers");

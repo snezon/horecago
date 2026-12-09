@@ -55,7 +55,7 @@ describe("inviteWorker: повторное приглашение существ
     const user = await prisma.user.create({
       data: { email: "cancelled@example.com", role: "WORKER" },
     });
-    const accepted = await acceptPendingInvites(user.id, "cancelled@example.com");
+    const accepted = await acceptPendingInvites(user.id, "cancelled@example.com", agency.id);
     expect(accepted).toBe(1);
   });
 
@@ -80,7 +80,7 @@ describe("inviteWorker: повторное приглашение существ
     const user = await prisma.user.create({
       data: { email: "expired@example.com", role: "WORKER" },
     });
-    const accepted = await acceptPendingInvites(user.id, "expired@example.com");
+    const accepted = await acceptPendingInvites(user.id, "expired@example.com", agency.id);
     expect(accepted).toBe(1);
   });
 
@@ -107,7 +107,7 @@ describe("inviteWorker: повторное приглашение существ
 describe("acceptPendingInvites", () => {
   beforeEach(resetDb);
 
-  it("активирует представительство при входе, даже если ссылка была другой", async () => {
+  it("при обычном входе без ссылки агентства создаёт PENDING (152-ФЗ), а по ссылке агентства активирует", async () => {
     const agency = await makeAgency("Кадры3");
     await inviteWorker(agency.id, "late@example.com");
 
@@ -115,8 +115,16 @@ describe("acceptPendingInvites", () => {
       data: { email: "late@example.com", role: "WORKER" },
     });
 
-    const accepted = await acceptPendingInvites(user.id, "late@example.com");
+    // Обычный вход (explicitAgencyId не передан) -> не активирует молча, ставит PENDING
+    const silentAccepted = await acceptPendingInvites(user.id, "late@example.com");
+    expect(silentAccepted).toBe(0);
+    const pendingRep = await prisma.representation.findUnique({
+      where: { workerId_agencyId: { workerId: user.id, agencyId: agency.id } },
+    });
+    expect(pendingRep?.status).toBe("PENDING");
 
+    // Явный переход по ссылке агентства -> активирует
+    const accepted = await acceptPendingInvites(user.id, "late@example.com", agency.id);
     expect(accepted).toBe(1);
     const rep = await prisma.representation.findUnique({
       where: { workerId_agencyId: { workerId: user.id, agencyId: agency.id } },
@@ -197,7 +205,7 @@ describe("acceptPendingInvites", () => {
       },
     });
 
-    const accepted = await acceptPendingInvites(user.id, "fresh@example.com");
+    const accepted = await acceptPendingInvites(user.id, "fresh@example.com", agency.id);
 
     expect(accepted).toBe(1);
     const rep = await prisma.representation.findUnique({
@@ -227,7 +235,7 @@ describe("acceptPendingInvites", () => {
         },
       });
 
-      const accepted = await acceptPendingInvites(user.id, "boundary@example.com");
+      const accepted = await acceptPendingInvites(user.id, "boundary@example.com", agency.id);
 
       expect(accepted).toBe(1);
       const rep = await prisma.representation.findUnique({

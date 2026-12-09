@@ -12,7 +12,7 @@ import { formatMetroSelection } from "@/lib/domain/metro-input";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { normalizeDigits, validateRussianInn } from "@/lib/domain/verification";
 import { syncContractorToJump } from "@/lib/domain/jump-finance";
-import { parseCoord } from "@/lib/format";
+import { normalizePhone, parseCoord } from "@/lib/format";
 
 export async function saveWorkerOnboarding(formData: FormData) {
   const user = await requireUser();
@@ -26,7 +26,8 @@ export async function saveWorkerOnboarding(formData: FormData) {
   }
 
   const name = String(formData.get("name") ?? "").trim();
-  const phone = String(formData.get("phone") ?? "").trim();
+  const rawPhone = String(formData.get("phone") ?? "").trim();
+  const phone = rawPhone ? normalizePhone(rawPhone) || rawPhone : "";
   const city = String(formData.get("city") ?? "").trim().slice(0, 80);
   const homeAddress = String(formData.get("homeAddress") ?? "").trim().slice(0, 200) || null;
   let homeLat = parseCoord(formData.get("homeLat"));
@@ -43,8 +44,11 @@ export async function saveWorkerOnboarding(formData: FormData) {
   const passportSeries = normalizeDigits(String(formData.get("passportSeries") ?? ""), 4) || null;
   const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
   const medBookNumber = String(formData.get("medBookNumber") ?? "").trim().slice(0, 40) || null;
+  const prevInn = user.workerProfile?.inn ?? null;
+  const innChanged = (inn ?? null) !== prevInn;
   let npdStatus: string | undefined;
   let jumpContractorId: string | undefined;
+  let freshJumpSync = false;
   if (inn && validateRussianInn(inn)) {
     const jumpRes = await syncContractorToJump({
       fullName: name || user.email,
@@ -55,21 +59,32 @@ export async function saveWorkerOnboarding(formData: FormData) {
       passportNumber,
       homeAddress,
     });
-    if (jumpRes.npdStatus !== "UNKNOWN") npdStatus = jumpRes.npdStatus;
-    if (jumpRes.contractorId) jumpContractorId = jumpRes.contractorId;
+    if (jumpRes.npdStatus !== "UNKNOWN") {
+      npdStatus = jumpRes.npdStatus;
+      freshJumpSync = true;
+    }
+    if (jumpRes.contractorId) {
+      jumpContractorId = jumpRes.contractorId;
+      freshJumpSync = true;
+    }
   }
   const metro = formatMetroSelection(
     await resolveStations(city, String(formData.get("metro") ?? "")),
   );
   const about = String(formData.get("about") ?? "").trim();
   const minPaymentRaw = String(formData.get("minPayment") ?? "").trim();
-  const minPayment = minPaymentRaw ? Math.max(0, Number(minPaymentRaw)) : null;
+  const minPaymentNum = minPaymentRaw ? Number(minPaymentRaw) : NaN;
+  const minPayment =
+    Number.isFinite(minPaymentNum) && minPaymentNum >= 0
+      ? Math.min(1_000_000, Math.round(minPaymentNum))
+      : null;
+  const hasMedBookTicked = Boolean(formData.get("hasMedBook"));
   const { hasMedBook, medBookExpiresAt } = resolveMedBook(
-    Boolean(formData.get("hasMedBook")),
+    hasMedBookTicked,
     String(formData.get("medBookExpiresAt") ?? ""),
   );
-  // Три состояния, а не галочка: «не указано» — честный ответ, пока человек
-  // не выбрал, и заказчик видит именно его, а не молчаливое «не гражданин».
+  // Если галочка «Есть медкнижка» явно снята — не возрождаем просроченную ЛМК как бессрочную
+  const effectiveMedBookNumber = hasMedBook ? medBookNumber : null;
   const firstTime = !user.workerProfile;
   const needsPhoto = !user.workerProfile?.photoUrl;
 
@@ -80,60 +95,81 @@ export async function saveWorkerOnboarding(formData: FormData) {
   const hasWorkPermit = isRussianCitizen === true
     ? false
     : Boolean(formData.get("hasWorkPermit"));
-  const skills = formData.getAll("skills").map((v) => Number(v)).filter(Boolean);
+  const rawSkills = Array.from(
+    new Set(
+      formData
+        .getAll("skills")
+        .map((v) => Number(v))
+        .filter((n) => Number.isInteger(n) && n > 0),
+    ),
+  );
+  const validSkills = rawSkills.length
+    ? (
+        await prisma.position.findMany({
+          where: { id: { in: rawSkills } },
+          select: { id: true },
+        })
+      ).map((p) => p.id)
+    : [];
 
-  await prisma.user.update({ where: { id: user.id }, data: { name, phone } });
-  await prisma.workerProfile.upsert({
-    where: { userId: user.id },
-    update: {
-      city,
-      homeAddress,
-      homeLat: homeAddress ? homeLat : null,
-      homeLng: homeAddress ? homeLng : null,
-      inn,
-      birthDate,
-      passportSeries,
-      passportNumber,
-      medBookNumber,
-      ...(npdStatus ? { npdStatus } : {}),
-      ...(jumpContractorId ? { jumpContractorId } : {}),
-      metro,
-      about,
-      minPayment,
-      hasMedBook: hasMedBook || Boolean(medBookNumber),
-      medBookExpiresAt,
-      isRussianCitizen,
-      hasWorkPermit,
-    },
-    create: {
-      userId: user.id,
-      city,
-      homeAddress,
-      homeLat,
-      homeLng,
-      inn,
-      birthDate,
-      passportSeries,
-      passportNumber,
-      medBookNumber,
-      npdStatus: npdStatus ?? null,
-      jumpContractorId: jumpContractorId ?? null,
-      metro,
-      about,
-      minPayment,
-      hasMedBook: hasMedBook || Boolean(medBookNumber),
-      medBookExpiresAt,
-      isRussianCitizen,
-      hasWorkPermit,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: user.id }, data: { name, phone } });
+    await tx.workerProfile.upsert({
+      where: { userId: user.id },
+      update: {
+        city,
+        homeAddress,
+        homeLat: homeAddress ? homeLat : null,
+        homeLng: homeAddress ? homeLng : null,
+        inn,
+        birthDate,
+        passportSeries,
+        passportNumber,
+        medBookNumber: effectiveMedBookNumber,
+        ...(innChanged && !freshJumpSync
+          ? { npdStatus: null, jumpContractorId: null }
+          : {
+              ...(npdStatus ? { npdStatus } : {}),
+              ...(jumpContractorId ? { jumpContractorId } : {}),
+            }),
+        metro,
+        about,
+        minPayment,
+        hasMedBook,
+        medBookExpiresAt,
+        isRussianCitizen,
+        hasWorkPermit,
+      },
+      create: {
+        userId: user.id,
+        city,
+        homeAddress,
+        homeLat,
+        homeLng,
+        inn,
+        birthDate,
+        passportSeries,
+        passportNumber,
+        medBookNumber: effectiveMedBookNumber,
+        npdStatus: npdStatus ?? null,
+        jumpContractorId: jumpContractorId ?? null,
+        metro,
+        about,
+        minPayment,
+        hasMedBook,
+        medBookExpiresAt,
+        isRussianCitizen,
+        hasWorkPermit,
+      },
+    });
+    await tx.workerSkill.deleteMany({ where: { workerId: user.id } });
+    if (validSkills.length) {
+      await tx.workerSkill.createMany({
+        data: validSkills.map((positionId) => ({ workerId: user.id, positionId })),
+      });
+    }
   });
   await reindexWorker(user.id, city, metro);
-  await prisma.workerSkill.deleteMany({ where: { workerId: user.id } });
-  if (skills.length) {
-    await prisma.workerSkill.createMany({
-      data: skills.map((positionId) => ({ workerId: user.id, positionId })),
-    });
-  }
 
   if (consentTicked) {
     await recordConsent(user.id);

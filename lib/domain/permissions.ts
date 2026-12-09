@@ -117,6 +117,22 @@ export function hasPermission(
   return parsePermissions(member.permissions).includes(perm);
 }
 
+/**
+ * Серверная проверка ограничения `SUPERVISOR` по службе (`membership.department`):
+ * супервайзер, закреплённый за конкретной службой (и без права `AGENCIES`),
+ * имеет доступ только к сменам/чекинам своей службы.
+ */
+export function canAccessDepartment(
+  ctx: Pick<HotelContext, "membership" | "can">,
+  departmentName: string | null | undefined,
+): boolean {
+  if (ctx.membership.role !== "SUPERVISOR") return true;
+  if (ctx.can("AGENCIES")) return true;
+  const scopedDept = ctx.membership.department?.trim().toLowerCase();
+  if (!scopedDept) return true;
+  return (departmentName ?? "").trim().toLowerCase() === scopedDept;
+}
+
 export interface HotelContext {
   org: {
     id: string;

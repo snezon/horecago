@@ -45,25 +45,17 @@ export async function canViewWorkerDocuments(
 
   if (securityOrgIds.length === 0) return false;
 
-  const [application, clearance] = await Promise.all([
-    prisma.application.findFirst({
-      where: {
-        workerId: workerUserId,
-        shift: { orgId: { in: securityOrgIds } },
-        // 152-ФЗ: одностороннее приглашение HR без ответа работника не открывает доступ к паспорту
-        OR: [{ status: "HIRED" }, { initiator: { not: "HR" } }],
-      },
-      select: { id: true },
-    }),
-    prisma.workerOrgClearance.findFirst({
-      where: {
-        workerId: workerUserId,
-        orgId: { in: securityOrgIds },
-      },
-      select: { id: true },
-    }),
-  ]);
-  return Boolean(application || clearance);
+  // 152-ФЗ: одного WorkerOrgClearance недостаточно — требуется реальный отклик/найм
+  // (одностороннее приглашение HR без ответа работника не открывает доступ к паспорту).
+  const application = await prisma.application.findFirst({
+    where: {
+      workerId: workerUserId,
+      shift: { orgId: { in: securityOrgIds } },
+      OR: [{ status: "HIRED" }, { initiator: { not: "HR" } }],
+    },
+    select: { id: true },
+  });
+  return Boolean(application);
 }
 
 export async function canViewDocumentUrl(viewerUserId: string, url: string) {
@@ -85,7 +77,8 @@ export async function canViewDocumentUrl(viewerUserId: string, url: string) {
   if (!shiftFile) return false;
 
   const shift = shiftFile.shift;
-  if (shift.hrId === viewerUserId) return true;
+  // Для legacy-смен без orgId проверяем hrId; при наличии orgId — только активное членство в отеле.
+  if (!shift.orgId && shift.hrId === viewerUserId) return true;
 
   const viewer = await prisma.user.findUnique({
     where: { id: viewerUserId },
@@ -100,9 +93,24 @@ export async function canViewDocumentUrl(viewerUserId: string, url: string) {
   if (shift.orgId && viewer.memberships.some((m) => m.orgId === shift.orgId)) {
     return true;
   }
-  // Аккредитованное/любое агентство для открытой смены
+  // Агентство для открытой смены (если отель не отключил аккредитацию этому агентству)
   if (viewer.role === "AGENCY" && shift.status === "OPEN") {
-    return true;
+    const agencyOrgIds = viewer.memberships
+      .filter((m) => m.org.type === "AGENCY")
+      .map((m) => m.orgId);
+    if (shift.orgId && agencyOrgIds.length > 0) {
+      const blocked = await prisma.hotelAgencyLink.findFirst({
+        where: {
+          clientOrgId: shift.orgId,
+          agencyOrgId: { in: agencyOrgIds },
+          active: false,
+        },
+        select: { id: true },
+      });
+      if (!blocked) return true;
+    } else if (!shift.orgId) {
+      return true;
+    }
   }
   // Исполнитель: открытая публичная смена или уже есть заявка на смену
   if (shift.status === "OPEN" && shift.visibility === "PUBLIC") {

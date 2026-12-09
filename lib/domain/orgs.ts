@@ -78,7 +78,7 @@ export async function upsertClientOrgForUser(
       lat: extra?.lat ?? null,
       lng: extra?.lng ?? null,
       ownerUserId: userId,
-      verified: true,
+      verified: false,
     });
   }
 

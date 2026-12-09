@@ -18,10 +18,20 @@ const nextConfig = {
             value: "camera=(), microphone=(), geolocation=(self)",
           },
           {
-            // Защита от clickjacking с разрешением официальных WebView Telegram и MAX Mini Apps
+            // Защита от XSS/clickjacking с разрешением официальных WebView Telegram и MAX Mini Apps
             key: "Content-Security-Policy",
-            value:
+            value: [
+              "default-src 'self'",
+              "script-src 'self' 'unsafe-inline' https://telegram.org https://st.max.ru",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data: blob: https:",
+              "font-src 'self' data:",
+              "connect-src 'self'",
+              "object-src 'none'",
+              "base-uri 'self'",
+              "form-action 'self'",
               "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://max.ru https://*.max.ru",
+            ].join("; "),
           },
         ],
       },

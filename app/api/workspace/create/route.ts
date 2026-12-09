@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession, switchActiveWorkspace } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import { createOrg } from "@/lib/domain/orgs";
 import { ensureOrgJoinCode } from "@/lib/domain/workspace";
@@ -9,6 +10,9 @@ import { PERMISSIONS, serializePermissions } from "@/lib/domain/permissions";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
+
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Необходима авторизация." }, { status: 401 });
@@ -63,7 +67,7 @@ export async function POST(req: NextRequest) {
     lat,
     lng,
     ownerUserId: session.userId,
-    verified: type === "CLIENT",
+    verified: false,
   });
 
   // Выдаём полный набор прав владельцу и сразу создаём уникальный код приглашения

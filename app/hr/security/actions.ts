@@ -10,17 +10,17 @@ import { normalizeDigits, runCandidateVerification } from "@/lib/domain/verifica
 import { notifySecurityRejectedToAgency } from "@/lib/domain/operational-alerts";
 
 async function workerRelatedToOrg(workerId: string, orgId: string): Promise<boolean> {
-  const [clearance, application] = await Promise.all([
-    prisma.workerOrgClearance.findUnique({
-      where: { orgId_workerId: { orgId, workerId } },
-      select: { id: true },
-    }),
-    prisma.application.findFirst({
-      where: { workerId, shift: { orgId } },
-      select: { id: true },
-    }),
-  ]);
-  return Boolean(clearance || application);
+  // 152-ФЗ: одностороннее приглашение HR (initiator="HR", status="PENDING") без согласия
+  // работника НЕ даёт отелю права читать/редактировать ПДн и создавать WorkerOrgClearance.
+  const application = await prisma.application.findFirst({
+    where: {
+      workerId,
+      shift: { orgId },
+      OR: [{ status: "HIRED" }, { initiator: { not: "HR" } }],
+    },
+    select: { id: true },
+  });
+  return Boolean(application);
 }
 
 export async function saveAndVerifyCandidate(formData: FormData) {

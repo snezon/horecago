@@ -83,8 +83,16 @@ export async function GET(req: Request) {
   }
 
   const now = new Date();
-  const from = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
-  const to = toStr ? new Date(`${toStr}T23:59:59`) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const parsedFrom = fromStr ? new Date(`${fromStr}T00:00:00`) : null;
+  const parsedTo = toStr ? new Date(`${toStr}T23:59:59`) : null;
+  const from =
+    parsedFrom && !Number.isNaN(parsedFrom.getTime())
+      ? parsedFrom
+      : new Date(now.getFullYear(), now.getMonth(), 1);
+  const to =
+    parsedTo && !Number.isNaN(parsedTo.getTime())
+      ? parsedTo
+      : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
 
   const ts = await buildHotelTimesheet({
     orgId: targetOrgId,
@@ -118,6 +126,7 @@ export async function GET(req: Request) {
     headers: {
       "Content-Type": "application/xml; charset=windows-1251",
       "Content-Disposition": `attachment; filename="${safeUpdFilename}"`,
+      "Cache-Control": "private, no-store",
     },
   });
 }

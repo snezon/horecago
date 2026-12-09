@@ -92,14 +92,21 @@ export async function submitAgencyCandidate(formData: FormData) {
         ],
       },
       include: {
-        representations: { where: { agencyId, status: "ACTIVE" }, select: { agencyId: true } },
+        representations: { select: { agencyId: true, status: true } },
       },
     });
 
     if (existingWorker) {
-      const isAlreadyOurs = existingWorker.representations.length > 0;
-      const isSynthetic = existingWorker.email.endsWith("@agency.horecago.local");
-      if (!isAlreadyOurs && !isSynthetic) {
+      const isAlreadyOurs = existingWorker.representations.some(
+        (r) => r.agencyId === agencyId && r.status === "ACTIVE",
+      );
+      const belongsToOtherAgency = existingWorker.representations.some(
+        (r) => r.agencyId !== agencyId && r.status === "ACTIVE",
+      );
+      if (!isAlreadyOurs) {
+        if (existingWorker.email.endsWith("@agency.horecago.local") && belongsToOtherAgency) {
+          redirect("/agency/shifts?error=missing_worker");
+        }
         const agencyOrg = await prisma.org.findUnique({
           where: { id: agencyId },
           select: { name: true },
@@ -183,7 +190,8 @@ export async function submitAgencyCandidate(formData: FormData) {
   if (shift.orgId) {
     const eligibility = await checkWorkerEligibility(shift.orgId, workerId);
     if (!eligibility.allowed) {
-      const msg = encodeURIComponent(eligibility.reason || "Кандидат заблокирован отелем");
+      // Не передаём конфиденциальную причину СБ (sbReason) в query-параметрах URL
+      const msg = encodeURIComponent("Кандидат не допущен на этот объект");
       redirect(`/agency/shifts?error=blocked&msg=${msg}`);
     }
   }
@@ -194,6 +202,9 @@ export async function submitAgencyCandidate(formData: FormData) {
   });
   if (existingApp && existingApp.status === "HIRED") {
     redirect("/agency/shifts?error=already_hired");
+  }
+  if (existingApp && existingApp.status === "REJECTED") {
+    redirect("/agency/shifts?error=blocked");
   }
   if (existingApp && existingApp.status === "PENDING" && existingApp.agencyId !== agencyId) {
     redirect("/agency/shifts?error=already_applied");
@@ -389,9 +400,18 @@ export async function createAgencyShift(formData: FormData) {
     }
   }
 
+  // Привязываем shift.hrId к владельцу/менеджеру отеля (а не к сотруднику агентства),
+  // чтобы агентство не получало прав заказчика на подтверждение выходов и отзывы от имени отеля.
+  const hotelOwnerMember = await prisma.membership.findFirst({
+    where: { orgId: clientOrgId, role: { in: ["OWNER", "ADMIN", "MANAGER"] } },
+    orderBy: { createdAt: "asc" },
+    select: { userId: true },
+  });
+  const shiftHrId = hotelOwnerMember?.userId ?? user.id;
+
   await prisma.shift.create({
     data: {
-      hrId: user.id,
+      hrId: shiftHrId,
       orgId: clientOrgId,
       departmentId,
       positionId,

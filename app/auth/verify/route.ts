@@ -73,7 +73,9 @@ export async function GET(req: NextRequest) {
 
   // Переход по ссылке — и есть подтверждение почты, в том числе для того,
   // кто зарегистрировался паролем и письма ещё не открывал.
+  // При первой верификации отзываем прежние неподтверждённые сессии (защита от pre-account takeover).
   if (!user.emailVerifiedAt) {
+    await prisma.session.deleteMany({ where: { userId: user.id } });
     user = await prisma.user.update({
       where: { id: user.id },
       data: { emailVerifiedAt: new Date() },
@@ -81,10 +83,10 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // Приглашение — самостоятельная запись в базе, а не состояние ссылки:
-  // принимаем все ожидающие приглашения на этот адрес при любом входе, а не
-  // только когда человек перешёл именно по ссылке приглашения.
-  await acceptPendingInvites(user.id, user.email);
+  // 152-ФЗ: автоматически активируем только приглашение того агентства, по ссылке которого
+  // пришёл пользователь (`link.agencyId`). Остальные приглашения переводятся в PENDING
+  // для явного подтверждения согласия в /profile.
+  await acceptPendingInvites(user.id, user.email, link.agencyId);
 
   // Если переход был из письма-приглашения в конкретную организацию — сразу активируем
   // её в сессии и выставляем роль HR/AGENCY (даже если раньше аккаунт был WORKER).

@@ -58,7 +58,10 @@ export async function addTeamMember(formData: FormData) {
       : requestedRole === "ADMIN" && !canGrantAdmin
         ? "MANAGER"
         : requestedRole;
-  const perms = readPermissionsFromForm(formData);
+  const rawPerms = readPermissionsFromForm(formData);
+  const perms = canGrantAdmin
+    ? rawPerms
+    : rawPerms.filter((p) => ctx.can(p));
 
   let target = await prisma.user.findUnique({ where: { email } });
   const isNewUser = !target;
@@ -68,11 +71,21 @@ export async function addTeamMember(formData: FormData) {
         email,
         name,
         role: "HR",
-        emailVerifiedAt: new Date(),
+        emailVerifiedAt: null,
       },
     });
-  } else if (name && !target.name) {
-    await prisma.user.update({ where: { id: target.id }, data: { name } });
+  } else {
+    const existingMember = await prisma.membership.findUnique({
+      where: { userId_orgId: { userId: target.id, orgId: ctx.org.id } },
+      select: { role: true },
+    });
+    // Защита от понижения OWNER и от изменения ADMIN не-владельцем через addTeamMember
+    if (existingMember?.role === "OWNER") return;
+    if (existingMember?.role === "ADMIN" && ctx.membership.role !== "OWNER") return;
+    if (target.id === user.id && !canGrantAdmin) return;
+    if (name && !target.name) {
+      await prisma.user.update({ where: { id: target.id }, data: { name } });
+    }
   }
 
   await prisma.membership.upsert({
@@ -183,7 +196,7 @@ export async function transferOwnershipAction(formData: FormData) {
 }
 
 export async function updateMemberPermissions(formData: FormData) {
-  const { ctx } = await requireTeamAccess();
+  const { user, ctx } = await requireTeamAccess();
   const targetUserId = String(formData.get("userId") ?? "");
   const department = String(formData.get("department") ?? "").trim() || null;
   const role = String(formData.get("role") ?? "MANAGER");
@@ -200,6 +213,10 @@ export async function updateMemberPermissions(formData: FormData) {
   if (!existingTarget) return;
   // OWNER не может быть понижен через обычное редактирование (только через передачу владения)
   if (existingTarget.role === "OWNER") return;
+  // Запрещаем самоэскалацию и изменение роли ADMIN кем-либо, кроме OWNER
+  if (targetUserId === user.id && ctx.membership.role !== "OWNER") return;
+  if (existingTarget.role === "ADMIN" && ctx.membership.role !== "OWNER") return;
+
   const isOwnerOrAdmin = ctx.membership.role === "OWNER" || ctx.membership.role === "ADMIN";
   const nextRole =
     role === "ADMIN" && isOwnerOrAdmin
@@ -209,12 +226,15 @@ export async function updateMemberPermissions(formData: FormData) {
         : "MANAGER";
   // Если понижаем ADMIN → MANAGER/SUPERVISOR, отключённые чекбоксы не приходят в FormData:
   // вместо обнуления прав выдаём базовый пресет выбранной роли.
-  const effectivePerms =
+  const rawEffectivePerms =
     existingTarget.role === "ADMIN" && nextRole !== "ADMIN" && perms.length === 0
       ? nextRole === "SUPERVISOR"
         ? ROLE_PRESETS.SUPERVISOR.permissions
         : ROLE_PRESETS.HR.permissions
       : perms;
+  const effectivePerms = isOwnerOrAdmin
+    ? rawEffectivePerms
+    : rawEffectivePerms.filter((p) => ctx.can(p));
   const nextPerms =
     nextRole === "ADMIN" ? serializePermissions(PERMISSIONS) : serializePermissions(effectivePerms);
 
@@ -244,9 +264,15 @@ export async function removeTeamMember(formData: FormData) {
   if (existingTarget.role === "OWNER") return;
   if (existingTarget.role === "ADMIN" && ctx.membership.role !== "OWNER") return;
 
-  await prisma.membership.deleteMany({
-    where: { userId: targetUserId, orgId: ctx.org.id },
-  });
+  await prisma.$transaction([
+    prisma.membership.deleteMany({
+      where: { userId: targetUserId, orgId: ctx.org.id },
+    }),
+    prisma.session.updateMany({
+      where: { userId: targetUserId, activeOrgId: ctx.org.id },
+      data: { activeOrgId: null },
+    }),
+  ]);
   revalidatePath("/hr/settings");
   redirect("/hr/settings?tab=team");
 }
@@ -458,7 +484,10 @@ export async function createOrgInviteAction(formData: FormData) {
         ? isOwnerOrAdmin
         : true;
   const inviteRole = canGrantPreset ? preset.role : "MANAGER";
-  const invitePerms = canGrantPreset ? preset.permissions : ROLE_PRESETS.HR.permissions;
+  const baseInvitePerms = canGrantPreset ? preset.permissions : ROLE_PRESETS.HR.permissions;
+  const invitePerms = isOwnerOrAdmin
+    ? baseInvitePerms
+    : baseInvitePerms.filter((p) => ctx.can(p));
 
   await createOrgInvite({
     orgId: ctx.org.id,
@@ -500,7 +529,10 @@ export async function approveJoinRequestAction(formData: FormData) {
         ? isOwnerOrAdmin
         : true;
   const assignedRole = canGrantPreset ? preset.role : "MANAGER";
-  const assignedPerms = canGrantPreset ? preset.permissions : ROLE_PRESETS.HR.permissions;
+  const baseAssignedPerms = canGrantPreset ? preset.permissions : ROLE_PRESETS.HR.permissions;
+  const assignedPerms = isOwnerOrAdmin
+    ? baseAssignedPerms
+    : baseAssignedPerms.filter((p) => ctx.can(p));
   const targetUser = await prisma.user.findUnique({
     where: { id: req.userId },
     select: { role: true, workerProfile: { select: { userId: true } } },

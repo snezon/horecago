@@ -6,6 +6,8 @@ import { prisma } from "@/lib/db";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import { generateTimesheetCsvFor1C } from "@/lib/domain/diadoc-upd";
 import { safeDownloadFilename } from "@/lib/safe-redirect";
+import { recordPiiAccess } from "@/lib/audit";
+import { clientIpOf } from "@/lib/rate-limit";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -79,10 +81,19 @@ export async function GET(req: Request) {
   const fileTo = to.toISOString().slice(0, 10);
   const filename = safeDownloadFilename(`tabel-1c-${fileFrom}_${fileTo}.csv`, "tabel-1c.csv");
 
+  await recordPiiAccess({
+    actorUserId: user.id,
+    orgId: targetOrgId,
+    action: "EXPORT_1C",
+    resource: `period:${fileFrom}_${fileTo}:rows=${ts.details.length}`,
+    ip: clientIpOf(req),
+  });
+
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "private, no-store",
     },
   });
 }

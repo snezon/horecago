@@ -93,8 +93,14 @@ export async function lookupWorkerFromDatabases(params: {
         representations: { where: { status: "ACTIVE" } },
         clearances: true,
         applications: {
-          where: { status: "HIRED" },
-          select: { supervisorRating: true },
+          where: {
+            OR: [{ status: "HIRED" }, { initiator: { not: "HR" } }],
+          },
+          select: {
+            status: true,
+            supervisorRating: true,
+            shift: { select: { orgId: true } },
+          },
         },
         reviewsReceived: {
           where: { authorRole: "HR", publishedAt: { not: null } },
@@ -132,13 +138,44 @@ export async function lookupWorkerFromDatabases(params: {
     fnsPromise,
   ]);
 
-  // Источник 1: Jump.Finance
+  // 152-ФЗ: чувствительные ПДн отдаём только если работник уже связан с запрашивающим
+  // агентством (ACTIVE) или отелем (реальный отклик/найм, не одностороннее приглашение HR).
+  const isRelatedToRequester = dbWorker
+    ? Boolean(
+        (params.requestingAgencyId &&
+          dbWorker.representations.some((r) => r.agencyId === params.requestingAgencyId)) ||
+          (params.requestingOrgId &&
+            dbWorker.applications.some((a) => a.shift.orgId === params.requestingOrgId)),
+      )
+    : false;
+  const includeSensitive = Boolean(params.includeSensitive && isRelatedToRequester);
+
+  // Защита от подмены (query-record confusion): данные из общего Jump.Finance подмешиваем
+  // только если `includeSensitive === true` И запись Jump соответствует тому же `dbWorker`.
+  const dbInn = normalizeDigits(dbWorker?.workerProfile?.inn, 12);
+  const dbTail10 = phoneTail10(dbWorker?.phone);
+  const jumpInn = normalizeDigits(jumpRes.inn, 12);
+  const jumpTail10 = phoneTail10(jumpRes.phone);
+  const jumpMatchesDbWorker = Boolean(
+    includeSensitive &&
+      dbWorker &&
+      jumpRes.found &&
+      ((dbWorker.workerProfile?.jumpContractorId &&
+        jumpRes.contractorId &&
+        dbWorker.workerProfile.jumpContractorId === jumpRes.contractorId) ||
+        (dbInn.length === 12 && jumpInn.length === 12 && dbInn === jumpInn) ||
+        (dbTail10.length === 10 && jumpTail10.length === 10 && dbTail10 === jumpTail10)),
+  );
+
+  // Источник 1: Jump.Finance (не раскрываем contractorId и ПДн при !jumpMatchesDbWorker)
   if (jumpRes.found) {
     sources.push({
       id: "jump",
       label: "Jump.Finance",
       status: "FOUND",
-      detail: jumpRes.message,
+      detail: jumpMatchesDbWorker
+        ? jumpRes.message
+        : "Найден в Jump.Finance (данные откроются после согласия сотрудника по 152-ФЗ)",
     });
   } else if (jumpRes.mode === "SANDBOX") {
     sources.push({
@@ -180,21 +217,10 @@ export async function lookupWorkerFromDatabases(params: {
     });
   }
 
-  // 152-ФЗ: чувствительные ПДн и меж-отельные статусы СБ отдаём только если работник
-  // уже связан с запрашивающим агентством (ACTIVE) или отелем.
-  const isRelatedToRequester = dbWorker
-    ? Boolean(
-        (params.requestingAgencyId &&
-          dbWorker.representations.some((r) => r.agencyId === params.requestingAgencyId)) ||
-          (params.requestingOrgId &&
-            dbWorker.clearances.some((c) => c.orgId === params.requestingOrgId)),
-      )
-    : false;
-  const includeSensitive = Boolean(params.includeSensitive && isRelatedToRequester);
-
   // Источник 3: База Horeca.tech (152-ФЗ: меж-отельные статусы СБ и ФИО/ID не раскрываются посторонним)
   let existingWorker: WorkerLookupResult["existingWorker"] = null;
   if (dbWorker) {
+    const hiredApps = dbWorker.applications.filter((a) => a.status === "HIRED");
     const scopedClearances = params.requestingOrgId
       ? dbWorker.clearances.filter((c) => c.orgId === params.requestingOrgId)
       : [];
@@ -210,7 +236,7 @@ export async function lookupWorkerFromDatabases(params: {
     const isTop = scopedClearances.some((c) => c.listStatus === "TOP");
     const reviewRatings = includeSensitive ? dbWorker.reviewsReceived.map((r) => r.rating) : [];
     const supervisorRatings = includeSensitive
-      ? dbWorker.applications
+      ? hiredApps
           .map((a) => a.supervisorRating)
           .filter((x): x is number => typeof x === "number" && x > 0)
       : [];
@@ -227,7 +253,7 @@ export async function lookupWorkerFromDatabases(params: {
         isSelfRegistered,
         sbStatus,
         isTop,
-        shiftsCount: dbWorker.applications.length,
+        shiftsCount: hiredApps.length,
         avgRating,
       };
     }
@@ -262,31 +288,33 @@ export async function lookupWorkerFromDatabases(params: {
 
   const p = dbWorker?.workerProfile;
 
+  const safeJump = jumpMatchesDbWorker ? jumpRes : null;
+
   const npdStatus: "ACTIVE" | "INACTIVE" | "UNKNOWN" =
     fnsRes?.status && fnsRes.status !== "UNKNOWN"
       ? fnsRes.status
-      : jumpRes.npdStatus !== "UNKNOWN"
-        ? jumpRes.npdStatus
+      : safeJump && safeJump.npdStatus !== "UNKNOWN"
+        ? safeJump.npdStatus
         : includeSensitive && (p?.npdStatus === "ACTIVE" || p?.npdStatus === "INACTIVE")
           ? p.npdStatus
           : "UNKNOWN";
 
   const fields: WorkerLookupFields = {
-    name: includeSensitive ? (jumpRes.fullName ?? dbWorker?.name ?? null) : (jumpRes.fullName ?? null),
-    phone: includeSensitive ? (jumpRes.phone ?? dbWorker?.phone ?? (tail10.length === 10 ? `+7${tail10}` : null)) : (tail10.length === 10 ? `+7${tail10}` : null),
-    birthDate: includeSensitive ? (jumpRes.birthDate ?? p?.birthDate ?? null) : null,
-    inn: includeSensitive ? (jumpRes.inn ?? p?.inn ?? (innValid ? inn : null)) : (innValid ? inn : null),
-    passportSeries: includeSensitive ? (jumpRes.passportSeries ?? p?.passportSeries ?? null) : null,
-    passportNumber: includeSensitive ? (jumpRes.passportNumber ?? p?.passportNumber ?? null) : null,
+    name: includeSensitive ? (safeJump?.fullName ?? dbWorker?.name ?? null) : null,
+    phone: includeSensitive ? (safeJump?.phone ?? dbWorker?.phone ?? (tail10.length === 10 ? `+7${tail10}` : null)) : (tail10.length === 10 ? `+7${tail10}` : null),
+    birthDate: includeSensitive ? (safeJump?.birthDate ?? p?.birthDate ?? null) : null,
+    inn: includeSensitive ? (safeJump?.inn ?? p?.inn ?? (innValid ? inn : null)) : (innValid ? inn : null),
+    passportSeries: includeSensitive ? (safeJump?.passportSeries ?? p?.passportSeries ?? null) : null,
+    passportNumber: includeSensitive ? (safeJump?.passportNumber ?? p?.passportNumber ?? null) : null,
     medBookNumber: includeSensitive ? (p?.medBookNumber ?? null) : null,
     hasMedBook: includeSensitive && p ? Boolean(p.hasMedBook || p.medBookNumber) : null,
-    city: includeSensitive ? (jumpRes.city ?? p?.city ?? innCityHint ?? null) : (jumpRes.city ?? innCityHint ?? null),
-    homeAddress: includeSensitive ? (jumpRes.homeAddress ?? p?.homeAddress ?? null) : null,
+    city: includeSensitive ? (safeJump?.city ?? p?.city ?? innCityHint ?? null) : innCityHint ?? null,
+    homeAddress: includeSensitive ? (safeJump?.homeAddress ?? p?.homeAddress ?? null) : null,
     homeLat: includeSensitive ? (p?.homeLat ?? null) : null,
     homeLng: includeSensitive ? (p?.homeLng ?? null) : null,
     metro: includeSensitive ? (p?.metro ?? null) : null,
     npdStatus,
-    jumpContractorId: includeSensitive ? (jumpRes.contractorId ?? p?.jumpContractorId ?? null) : null,
+    jumpContractorId: includeSensitive ? (safeJump?.contractorId ?? p?.jumpContractorId ?? null) : null,
     positionId: includeSensitive ? (p?.skills?.[0]?.positionId ?? null) : null,
   };
 

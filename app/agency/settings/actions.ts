@@ -204,9 +204,15 @@ export async function removeAgencyTeamMember(formData: FormData) {
   if (!targetMembership || targetMembership.role === "OWNER") return;
   if (targetMembership.role === "ADMIN" && membership.role !== "OWNER") return;
 
-  await prisma.membership.deleteMany({
-    where: { userId: targetUserId, orgId: agencyId },
-  });
+  await prisma.$transaction([
+    prisma.membership.deleteMany({
+      where: { userId: targetUserId, orgId: agencyId },
+    }),
+    prisma.session.updateMany({
+      where: { userId: targetUserId, activeOrgId: agencyId },
+      data: { activeOrgId: null },
+    }),
+  ]);
 
   revalidatePath("/agency/settings");
   redirect("/agency/settings?saved=1");

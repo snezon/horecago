@@ -51,6 +51,7 @@ export async function GET(
     if (!agencyId || shift.status !== "OPEN") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    let isAccredited = false;
     if (shift.orgId) {
       const link = await prisma.hotelAgencyLink.findUnique({
         where: { clientOrgId_agencyOrgId: { clientOrgId: shift.orgId, agencyOrgId: agencyId } },
@@ -59,20 +60,25 @@ export async function GET(
       if (link && !link.active) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
+      isAccredited = Boolean(link?.active);
     }
 
+    // Неаккредитованному агентству не раскрываем внутренние статусы СБ / TOP чужого отеля
     const recs = await recommendWorkersForShift({
       shiftId: shift.id,
       agencyId,
-      orgId: shift.orgId ?? undefined,
+      orgId: isAccredited ? (shift.orgId ?? undefined) : undefined,
       limitPerGroup: 20,
     });
-    return NextResponse.json({
-      shiftAddress: shift.address,
-      shiftCity: shift.city,
-      ...recs,
-      selfRegisteredCandidates: maskSelfRegistered(recs.selfRegisteredCandidates),
-    });
+    return NextResponse.json(
+      {
+        shiftAddress: shift.address,
+        shiftCity: shift.city,
+        ...recs,
+        selfRegisteredCandidates: maskSelfRegistered(recs.selfRegisteredCandidates),
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 
   // HR отеля: требуется право AGENCIES и принадлежность смены активному отелю
@@ -88,10 +94,13 @@ export async function GET(
     limitPerGroup: 15,
   });
 
-  return NextResponse.json({
-    shiftAddress: shift.address,
-    shiftCity: shift.city,
-    ...recs,
-    selfRegisteredCandidates: maskSelfRegistered(recs.selfRegisteredCandidates),
-  });
+  return NextResponse.json(
+    {
+      shiftAddress: shift.address,
+      shiftCity: shift.city,
+      ...recs,
+      selfRegisteredCandidates: maskSelfRegistered(recs.selfRegisteredCandidates),
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }

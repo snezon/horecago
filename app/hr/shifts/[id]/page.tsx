@@ -138,6 +138,13 @@ export default async function HRShiftPage({
   if (!user) redirect("/login?role=HR");
   if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
+  const canViewSection =
+    Boolean(ctx) &&
+    (ctx!.can("SHIFTS") || ctx!.can("AGENCIES") || ctx!.can("CHECKIN") || ctx!.can("SECURITY"));
+  if (!ctx || !canViewSection) redirect("/hr");
+
+  const canManageAgencies = ctx.can("AGENCIES");
+  const canViewSecurityDocs = ctx.can("SECURITY");
 
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
@@ -150,10 +157,42 @@ export default async function HRShiftPage({
       applications: {
         orderBy: [{ quotedHourlyRate: "asc" }, { createdAt: "desc" }],
         include: {
-          agency: true,
+          agency: {
+            select: { id: true, name: true },
+          },
           worker: {
-            include: {
-              workerProfile: { include: { skills: { include: { position: true } } } },
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              role: true,
+              workerProfile: {
+                select: {
+                  userId: true,
+                  about: true,
+                  city: true,
+                  metro: true,
+                  photoUrl: true,
+                  hasMedBook: true,
+                  medBookExpiresAt: true,
+                  isRussianCitizen: true,
+                  hasWorkPermit: true,
+                  minPayment: true,
+                  npdStatus: true,
+                  ...(canViewSecurityDocs
+                    ? {
+                        inn: true,
+                        birthDate: true,
+                        passportSeries: true,
+                        passportNumber: true,
+                        medBookNumber: true,
+                        homeAddress: true,
+                      }
+                    : {}),
+                  skills: { include: { position: true } },
+                },
+              },
             },
           },
         },
@@ -161,14 +200,9 @@ export default async function HRShiftPage({
       },
     },
   });
-  const canView =
-    shift &&
-    ctx &&
-    shift.orgId === ctx.org.id;
+  const canView = shift && shift.orgId === ctx.org.id;
   if (!canView || !shift) notFound();
 
-  const canManageAgencies = ctx.can("AGENCIES");
-  const canViewSecurityDocs = ctx.can("SECURITY");
   const canCancelShift =
     canManageAgencies ||
     (ctx.can("SHIFTS") && shift.status === "REQUESTED" && shift.hrId === user.id);
@@ -185,7 +219,7 @@ export default async function HRShiftPage({
       : Promise.resolve([]),
     workerIds.length
       ? prisma.candidateCheck.findMany({
-          where: { workerId: { in: workerIds } },
+          where: { orgId: ctx.org.id, workerId: { in: workerIds } },
           orderBy: { createdAt: "desc" },
         })
       : Promise.resolve([]),
@@ -479,8 +513,25 @@ export default async function HRShiftPage({
               <label className="label">Адрес *</label>
               <input name="address" required defaultValue={shift.address} className="input" />
             </div>
-            <ShiftPerksFields values={shift} kind={shift.kind} />
-            <ShiftRequirementsFields values={shift} employerCity={ctx.org.city ?? user.hrProfile?.city ?? ""} />
+            <ShiftPerksFields
+              values={{
+                paysTravel: shift.paysTravel,
+                providesMeal: shift.providesMeal,
+                providesLodging: shift.providesLodging,
+              }}
+              kind={shift.kind}
+            />
+            <ShiftRequirementsFields
+              values={{
+                city: shift.city,
+                metro: shift.metro,
+                requireMedBook: shift.requireMedBook,
+                requireWorkPermit: shift.requireWorkPermit,
+                autoHire: shift.autoHire,
+                autoHireWindowMin: shift.autoHireWindowMin,
+              }}
+              employerCity={ctx.org.city ?? user.hrProfile?.city ?? ""}
+            />
             <SubmitButton className="btn-primary !py-2.5 !px-6">Сохранить изменения</SubmitButton>
           </form>
         </details>
@@ -576,7 +627,11 @@ export default async function HRShiftPage({
                             {clearance?.sbStatus === "REVISION" && (
                               <span
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900"
-                                title={clearance.sbReason || "Отклонён на доработку"}
+                                title={
+                                  canViewSecurityDocs
+                                    ? clearance.sbReason || "Отклонён на доработку"
+                                    : "Отклонён на доработку"
+                                }
                               >
                                 <ShieldAlert className="w-3 h-3" /> Доработка СБ
                               </span>
@@ -584,7 +639,11 @@ export default async function HRShiftPage({
                             {clearance?.sbStatus === "REJECTED" && (
                               <span
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800"
-                                title={clearance.sbReason || "Не допущен СБ (финальный блок)"}
+                                title={
+                                  canViewSecurityDocs
+                                    ? clearance.sbReason || "Не допущен СБ (финальный блок)"
+                                    : "Не допущен СБ"
+                                }
                               >
                                 <ShieldAlert className="w-3 h-3" /> Не допущен СБ
                               </span>

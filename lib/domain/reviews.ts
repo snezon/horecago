@@ -1,5 +1,6 @@
 import type { Review } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { hasPermission } from "@/lib/domain/permissions";
 
 export const REVIEW_WINDOW_DAYS = 30;
 export const BLIND_DAYS = 7;
@@ -44,13 +45,23 @@ export async function leaveReview(
   });
   if (!shift) return "NOT_FOUND";
 
-  let isEmployer = shift.hrId === authorId;
-  if (!isEmployer && shift.orgId) {
+  let isEmployer = false;
+  if (shift.orgId) {
     const member = await prisma.membership.findUnique({
       where: { userId_orgId: { userId: authorId, orgId: shift.orgId } },
-      select: { role: true },
+      include: { org: { select: { type: true } } },
     });
-    isEmployer = Boolean(member);
+    isEmployer = Boolean(
+      member &&
+        member.org.type === "CLIENT" &&
+        (member.role === "OWNER" ||
+          member.role === "ADMIN" ||
+          member.role === "SUPERVISOR" ||
+          hasPermission(member, "CHECKIN") ||
+          hasPermission(member, "AGENCIES")),
+    );
+  } else {
+    isEmployer = shift.hrId === authorId;
   }
   const application = isEmployer
     ? targetWorkerId
@@ -59,6 +70,7 @@ export async function leaveReview(
     : shift.applications.find((a) => a.workerId === authorId);
   if (!application) return "NOT_PARTICIPANT";
 
+  if (now.getTime() < shift.shiftEnd.getTime()) return "NOT_FINISHED";
   if (!application.outcome) return "NOT_FINISHED";
   if (application.outcome === "NO_SHOW") return "NO_SHOW";
 
@@ -71,15 +83,22 @@ export async function leaveReview(
   const publishNow = blindOver(shift.shiftEnd, now);
 
   return prisma.$transaction(async (tx) => {
-    const already = await tx.review.findUnique({
-      where: {
-        shiftId_authorId_subjectId: {
-          shiftId,
-          authorId,
-          subjectId,
-        },
-      },
-    });
+    // Защита от дублей: один отзыв от отеля на (shiftId, workerId) (даже если разные HR)
+    const already = isEmployer
+      ? await tx.review.findFirst({
+          where: { shiftId, authorRole: "HR", subjectId },
+          select: { id: true },
+        })
+      : await tx.review.findUnique({
+          where: {
+            shiftId_authorId_subjectId: {
+              shiftId,
+              authorId,
+              subjectId,
+            },
+          },
+          select: { id: true },
+        });
     if (already) return "DUPLICATE";
 
     await tx.review.create({

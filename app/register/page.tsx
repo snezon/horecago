@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { safeRelativePath } from "@/lib/safe-redirect";
 import { Mail, ArrowLeft, CheckCircle2, Lock, KeyRound } from "lucide-react";
 
 const ROLES = ["CLIENT", "AGENCY", "WORKER"] as const;
@@ -20,9 +21,7 @@ const ERRORS: Record<string, string> = {
 };
 
 function safeNextPath(raw: string | null): string | null {
-  if (!raw) return null;
-  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
-  return raw;
+  return safeRelativePath(raw);
 }
 
 function RegisterForm() {
@@ -49,42 +48,47 @@ function RegisterForm() {
     setLoading(true);
     setError(null);
 
-    const res = await fetch("/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email,
-        password,
-        role,
-        ...(joinCode.trim()
-          ? { joinCode: joinCode.trim(), joinNote: joinNote.trim() || undefined }
-          : {}),
-      }),
-    });
-    setLoading(false);
+    try {
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          password,
+          role,
+          ...(joinCode.trim()
+            ? { joinCode: joinCode.trim(), joinNote: joinNote.trim() || undefined }
+            : {}),
+        }),
+      });
 
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      setError(ERRORS[j.error] ?? j.error ?? "Не получилось зарегистрироваться");
-      return;
-    }
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setError(ERRORS[j.error] ?? j.error ?? "Не получилось зарегистрироваться");
+        return;
+      }
 
-    const j = await res.json();
-    if (j.sent) {
-      setSent(true);
-      return;
+      const j = await res.json();
+      if (j.sent) {
+        setSent(true);
+        return;
+      }
+      if (j.joinMessage && !nextPath) {
+        setJoinedNotice(j.joinMessage);
+        return;
+      }
+      window.location.href =
+        nextPath ??
+        (role === "CLIENT"
+          ? "/onboarding/hr"
+          : role === "AGENCY"
+            ? "/onboarding/agency"
+            : "/onboarding/worker");
+    } catch {
+      setError("Ошибка сети. Проверьте подключение и попробуйте ещё раз.");
+    } finally {
+      setLoading(false);
     }
-    if (j.joinMessage && !nextPath) {
-      setJoinedNotice(j.joinMessage);
-      return;
-    }
-    window.location.href =
-      nextPath ??
-      (role === "CLIENT"
-        ? "/onboarding/hr"
-        : role === "AGENCY"
-          ? "/onboarding/agency"
-          : "/onboarding/worker");
   }
 
   if (joinedNotice) {

@@ -45,7 +45,7 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
   if (!shift) notFound();
 
   const user = await getCurrentUser();
-  const [myApp, myReview, activeAgencyRep] = user
+  const [myApp, myReview, activeAgencyRep, myHotelMembership] = user
     ? await Promise.all([
         prisma.application.findUnique({
           where: { shiftId_workerId: { shiftId: shift.id, workerId: user.id } },
@@ -59,10 +59,35 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
               select: { agencyId: true },
             })
           : Promise.resolve(null),
+        shift.orgId
+          ? prisma.membership.findUnique({
+              where: { userId_orgId: { userId: user.id, orgId: shift.orgId } },
+              select: { role: true },
+            })
+          : Promise.resolve(null),
       ])
-    : [null, null, null];
+    : [null, null, null, null];
 
-  const canReview = myApp?.status === "HIRED" && myApp.outcome === "SHOWED" && !myReview;
+  // Не показываем внутренние неподтверждённые заявки супервайзера (REQUESTED) посторонним
+  if (shift.status === "REQUESTED" && !myHotelMembership) {
+    notFound();
+  }
+  // Закрытые для открытого рынка смены (AGENCIES_ONLY) не показываем анонимным посетителям
+  if (
+    shift.visibility === "AGENCIES_ONLY" &&
+    !myHotelMembership &&
+    user?.role !== "AGENCY" &&
+    !activeAgencyRep &&
+    !myApp
+  ) {
+    notFound();
+  }
+
+  const canReview =
+    myApp?.status === "HIRED" &&
+    myApp.outcome === "SHOWED" &&
+    shift.shiftEnd.getTime() <= Date.now() &&
+    !myReview;
   const isClosed = shift.status === "CLOSED";
   const isPast = shift.shiftStart.getTime() <= Date.now();
   const isAgencyOnlyBlocked = shift.visibility === "AGENCIES_ONLY" && !activeAgencyRep;

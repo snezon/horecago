@@ -3,7 +3,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { lookupWorkerFromDatabases } from "@/lib/domain/worker-lookup";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { recordPiiAccess } from "@/lib/audit";
+import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 
 /**
  * POST /api/integrations/worker-lookup
@@ -74,5 +75,16 @@ export async function POST(req: NextRequest) {
     requestingOrgId,
   });
 
-  return NextResponse.json(result);
+  await recordPiiAccess({
+    actorUserId: user.id,
+    targetWorkerId: result.existingWorker?.id ?? null,
+    orgId: requestingOrgId ?? requestingAgencyId,
+    action: "WORKER_LOOKUP",
+    resource: `found=${result.found}:sensitive=${Boolean(result.existingWorker)}`,
+    ip: clientIpOf(req),
+  });
+
+  return NextResponse.json(result, {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }

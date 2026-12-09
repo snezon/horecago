@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createMagicLink, createSession } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
+import { isAdmin } from "@/lib/domain/access";
 import { attemptPasswordLogin } from "@/lib/domain/password-auth";
 import { redeemOrgInvite } from "@/lib/domain/workspace";
 import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
+
   const rl = checkRateLimit({
     key: `join-invite:${clientIpOf(req)}`,
     windowMs: 10 * 60_000,
@@ -160,13 +165,20 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  if (isAdmin(email)) {
+    return NextResponse.json(
+      { error: "Этот адрес требует входа по подтверждённой ссылке на почту." },
+      { status: 403 },
+    );
+  }
+
   const newUser = await prisma.user.create({
     data: {
       email,
       name,
       role: targetRole,
       passwordHash: await hashPassword(password),
-      emailVerifiedAt: new Date(),
+      emailVerifiedAt: null,
     },
   });
 
@@ -177,6 +189,8 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
+
+  await createMagicLink(email, targetRole, undefined, undefined, redirectTo).catch(() => {});
 
   await createSession(newUser.id, res.orgId);
   return NextResponse.json({ ok: true, redirectTo });

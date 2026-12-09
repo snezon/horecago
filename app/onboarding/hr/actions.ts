@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { upsertClientOrgForUser } from "@/lib/domain/orgs";
 import { cityKeyOf } from "@/lib/domain/city";
 import { geocodeAddress } from "@/lib/domain/geo";
-import { parseCoord } from "@/lib/format";
+import { normalizePhone, parseCoord } from "@/lib/format";
 
 export async function saveHrOnboarding(formData: FormData) {
   const user = await requireUser();
@@ -16,7 +16,8 @@ export async function saveHrOnboarding(formData: FormData) {
   const firstTime = !user.hrProfile;
 
   const name = String(formData.get("name") ?? "").trim();
-  const phone = String(formData.get("phone") ?? "").trim() || null;
+  const rawPhone = String(formData.get("phone") ?? "").trim();
+  const phone = rawPhone ? normalizePhone(rawPhone) || null : null;
   const hotelName = String(formData.get("hotelName") ?? "").trim();
   const address = String(formData.get("address") ?? "").trim();
   let city = String(formData.get("city") ?? "").trim().slice(0, 80) || null;

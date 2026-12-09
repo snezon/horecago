@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { notify } from "@/lib/domain/notify";
+import { hasPermission } from "@/lib/domain/permissions";
 
 export type Outcome = "SHOWED" | "NO_SHOW";
 
@@ -28,34 +29,64 @@ export async function markOutcome(
 ): Promise<OutcomeResult> {
   const application = await prisma.application.findUnique({
     where: { id: applicationId },
-    include: { shift: true, worker: true },
+    include: {
+      shift: { include: { department: { select: { name: true } } } },
+      worker: true,
+    },
   });
   if (!application) return "NOT_FOUND";
-  let isEmployer = application.shift.hrId === hrUserId;
-  if (!isEmployer && application.shift.orgId) {
+
+  let isEmployer = false;
+  if (application.shift.orgId) {
     const member = await prisma.membership.findUnique({
       where: { userId_orgId: { userId: hrUserId, orgId: application.shift.orgId } },
-      select: { role: true },
+      include: { org: { select: { type: true } } },
     });
-    isEmployer = Boolean(member);
+    if (member && member.org.type === "CLIENT") {
+      const canMark =
+        member.role === "OWNER" ||
+        member.role === "ADMIN" ||
+        member.role === "SUPERVISOR" ||
+        hasPermission(member, "CHECKIN") ||
+        hasPermission(member, "AGENCIES");
+      const scopedDept =
+        member.role === "SUPERVISOR" && !hasPermission(member, "AGENCIES")
+          ? member.department?.trim().toLowerCase()
+          : null;
+      const deptOk =
+        !scopedDept ||
+        (application.shift.department?.name ?? "").trim().toLowerCase() === scopedDept;
+      isEmployer = canMark && deptOk;
+    }
+  } else {
+    isEmployer = application.shift.hrId === hrUserId;
   }
   if (!isEmployer) return "NOT_OWNER";
   if (application.status !== "HIRED") return "NOT_HIRED";
+  if (application.payoutStatus === "PAID") return "FROZEN";
   if (application.shift.shiftEnd.getTime() > now.getTime()) return "TOO_EARLY";
 
+  // Проверяем отзывы только по конкретному работнику (чтобы на многоместной смене
+  // отзыв по 1-му сотруднику не замораживал отметки для остальных).
   const reviews = await prisma.review.count({
-    where: { shiftId: application.shiftId },
+    where: {
+      shiftId: application.shiftId,
+      OR: [
+        { authorRole: "WORKER", authorId: application.workerId },
+        { authorRole: "HR", subjectId: application.workerId },
+      ],
+    },
   });
   if (reviews > 0 && application.outcome !== outcome) return "FROZEN";
 
+  const outcomeChanged = application.outcome !== outcome;
   await prisma.application.update({
     where: { id: applicationId },
     data: { outcome, outcomeAt: now },
   });
 
-  // Зовём оценить только когда человек вышел: после невыхода оценивать нечего,
-  // невыход уже зафиксирован фактом и сам опускает рейтинг.
-  if (outcome === "SHOWED") {
+  // Зовём оценить только при первичном выставлении SHOWED
+  if (outcome === "SHOWED" && outcomeChanged) {
     await notify(application.workerId, {
       kind: "REVIEW_REQUESTED",
       title: `Оцените смену: ${application.shift.title}`,

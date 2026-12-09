@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
 import { notifyNoShowAlert } from "@/lib/domain/operational-alerts";
 import { logNonCriticalError } from "@/lib/guards";
@@ -17,10 +17,15 @@ async function loadAuthorizedApp(appId: string) {
 
   const app = await prisma.application.findUnique({
     where: { id: appId },
-    include: { shift: true },
+    include: {
+      shift: {
+        include: { department: { select: { name: true } } },
+      },
+    },
   });
   if (!app || app.status !== "HIRED") return null;
   if (app.shift.orgId !== ctx.org.id) return null;
+  if (!canAccessDepartment(ctx, app.shift.department?.name)) return null;
 
   return { user, ctx, app };
 }

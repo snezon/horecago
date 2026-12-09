@@ -64,6 +64,7 @@ export async function setPassword(
   userId: string,
   password: string,
   currentPassword: string | null,
+  keepSessionToken?: string | null,
 ): Promise<"OK" | "TOO_SHORT" | "WRONG_CURRENT" | "NOT_FOUND"> {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return "NOT_FOUND";
@@ -75,14 +76,24 @@ export async function setPassword(
 
   if (password.length < MIN_PASSWORD_LENGTH) return "TOO_SHORT";
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      passwordHash: await hashPassword(password),
-      failedLogins: 0,
-      lockedUntil: null,
-    },
-  });
+  const nextHash = await hashPassword(password);
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: nextHash,
+        failedLogins: 0,
+        lockedUntil: null,
+      },
+    }),
+    // Отзываем все прочие активные сессии пользователя при смене пароля
+    prisma.session.deleteMany({
+      where: {
+        userId,
+        ...(keepSessionToken ? { token: { not: keepSessionToken } } : {}),
+      },
+    }),
+  ]);
   return "OK";
 }
 
@@ -90,6 +101,7 @@ export async function setPassword(
 export async function removePassword(
   userId: string,
   currentPassword: string,
+  keepSessionToken?: string | null,
 ): Promise<"OK" | "WRONG_CURRENT" | "NOT_FOUND"> {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return "NOT_FOUND";
@@ -97,9 +109,17 @@ export async function removePassword(
     return "WRONG_CURRENT";
   }
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { passwordHash: null, failedLogins: 0, lockedUntil: null },
-  });
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: null, failedLogins: 0, lockedUntil: null },
+    }),
+    prisma.session.deleteMany({
+      where: {
+        userId,
+        ...(keepSessionToken ? { token: { not: keepSessionToken } } : {}),
+      },
+    }),
+  ]);
   return "OK";
 }

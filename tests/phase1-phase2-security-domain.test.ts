@@ -199,6 +199,6 @@ describe("Доменные инварианты (Этап 2)", () => {
     const rep = await prisma.representation.findUnique({
       where: { workerId_agencyId: { workerId: worker.id, agencyId: agency.id } },
     });
-    expect(rep?.status).toBe("PENDING");
+    expect(rep?.status).toBe("REVOKED");
   });
 });

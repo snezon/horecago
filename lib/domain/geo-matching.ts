@@ -240,11 +240,26 @@ export async function recommendWorkersForShift(params: {
     params.agencyId ? [params.agencyId] : accreditedLinks.map((l) => l.agencyOrgId),
   );
 
-  // Загружаем кандидатов (если есть город — предпочитаем тот же город или с координатами)
+  // Загружаем кандидатов с фильтрацией по агентству/городу и ограничением вложенных связей
   const workers = await prisma.user.findMany({
     where: {
       role: "WORKER",
       ...(busy.size > 0 ? { id: { notIn: [...busy] } } : {}),
+      OR: [
+        ...(agencyIdsSet.size > 0
+          ? [{ representations: { some: { agencyId: { in: [...agencyIdsSet] }, status: "ACTIVE" } } }]
+          : []),
+        {
+          representations: { none: { status: "ACTIVE" } },
+          consentedAt: { not: null },
+          workerProfile: {
+            is: {
+              isLookingForWork: true,
+              ...(shiftCityKey ? { OR: [{ cityKey: shiftCityKey }, { homeLat: { not: null } }] } : {}),
+            },
+          },
+        },
+      ],
     },
     include: {
       workerProfile: {
@@ -258,16 +273,21 @@ export async function recommendWorkersForShift(params: {
       },
       clearances: targetOrgId
         ? { where: { orgId: targetOrgId } }
-        : true,
+        : { where: { orgId: "__NONE__" } },
       applications: {
         where: { status: "HIRED" },
+        orderBy: { createdAt: "desc" },
+        take: 30,
         select: { outcome: true, supervisorRating: true },
       },
       reviewsReceived: {
         where: { authorRole: "HR", publishedAt: { not: null } },
+        orderBy: { createdAt: "desc" },
+        take: 20,
         select: { rating: true },
       },
     },
+    orderBy: { createdAt: "desc" },
     take: 300,
   });
 
@@ -320,7 +340,7 @@ export async function recommendWorkersForShift(params: {
 
     const matchingAgencyRep = w.representations.find((r) => agencyIdsSet.has(r.agencyId));
     const isIndependentSelfRegistered =
-      w.representations.length === 0 && (p?.isLookingForWork ?? true);
+      w.representations.length === 0 && Boolean(p?.isLookingForWork) && Boolean(w.consentedAt);
 
     if (!matchingAgencyRep && !isIndependentSelfRegistered) continue;
 
@@ -356,7 +376,7 @@ export async function recommendWorkersForShift(params: {
       noShows,
     });
 
-    const displayName = w.name || w.email;
+    const displayName = w.name || "Исполнитель";
     // 152-ФЗ: скрываем точный телефон и домашний адрес для всех не-откликнувшихся кандидатов
     // (агентство видит контакты только СВОИХ активных сотрудников; отель — только район/метро и маску).
     const exposeContacts = Boolean(params.agencyId && matchingAgencyRep);

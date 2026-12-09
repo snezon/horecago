@@ -1,7 +1,5 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { isAdmin } from "@/lib/domain/access";
+import { requirePlatformAdmin } from "@/lib/guards";
 import { setOrgVerified } from "./actions";
 
 const TYPE_LABELS: Record<string, string> = {
@@ -12,9 +10,7 @@ const TYPE_LABELS: Record<string, string> = {
 export const dynamic = "force-dynamic";
 
 export default async function AdminOrgsPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-  if (!isAdmin(user.email)) redirect("/");
+  await requirePlatformAdmin();
 
   const orgs = await prisma.org.findMany({
     orderBy: [{ verified: "asc" }, { createdAt: "desc" }],

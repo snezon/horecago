@@ -11,8 +11,10 @@ import { syncContractorToJump } from "@/lib/domain/jump-finance";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { cityKeyOf } from "@/lib/domain/city";
 import { reindexWorker } from "@/lib/domain/worker-index";
+import { isAdmin } from "@/lib/domain/access";
 import { notify } from "@/lib/domain/notify";
-import { parseCoord } from "@/lib/format";
+import { isSyntheticEmail, parseCoord } from "@/lib/format";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 function parseWorkerFormData(formData: FormData) {
   return agencyWorkerFormSchema.safeParse({
@@ -63,6 +65,67 @@ export async function addAgencyWorker(formData: FormData) {
   let homeLat = parseCoord(formData.get("homeLat"));
   let homeLng = parseCoord(formData.get("homeLng"));
 
+  let worker = await prisma.user.findFirst({
+    where: {
+      role: "WORKER",
+      OR: [
+        ...(email ? [{ email }] : []),
+        ...(inn ? [{ workerProfile: { inn } }] : []),
+        { phone },
+      ],
+    },
+    include: {
+      representations: {
+        select: { agencyId: true, status: true, revokedAt: true },
+      },
+    },
+  });
+
+  const activeForThisAgency = worker?.representations.some(
+    (r) => r.agencyId === agencyId && r.status === "ACTIVE",
+  );
+  const activeForOtherAgency = worker?.representations.some(
+    (r) => r.agencyId !== agencyId && r.status === "ACTIVE",
+  );
+  const prevRepThisAgency = worker?.representations.find((r) => r.agencyId === agencyId);
+
+  // 152-ФЗ и изоляция агентств: никогда не перехватываем чужих сотрудников (в т.ч. синтетических
+  // @agency.horecago.local другого агентства) и не отправляем их ПДн в Jump до согласия.
+  if (worker && !activeForThisAgency) {
+    // Синтетический аккаунт другого агентства — прямой отказ (нельзя перехватывать чужую базу)
+    if (isSyntheticEmail(worker.email) && activeForOtherAgency) {
+      redirect("/agency/workers?error=validation");
+    }
+    // Если работник ранее явно отозвал согласие (<7 дней назад), не спамим повторным запросом
+    const sevenDaysMs = 7 * 86_400_000;
+    if (
+      prevRepThisAgency?.status === "REVOKED" &&
+      prevRepThisAgency.revokedAt &&
+      Date.now() - prevRepThisAgency.revokedAt.getTime() < sevenDaysMs
+    ) {
+      redirect("/agency/workers?ok=invited_worker&tab=invited");
+    }
+    const agencyOrg = await prisma.org.findUnique({
+      where: { id: agencyId },
+      select: { name: true },
+    });
+    await prisma.representation.upsert({
+      where: { workerId_agencyId: { workerId: worker.id, agencyId } },
+      update: { status: "PENDING" },
+      create: { workerId: worker.id, agencyId, status: "PENDING" },
+    });
+    await notify(worker.id, {
+      kind: "AGENCY_INVITE",
+      title: `Запрос от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
+      body: "Агентство хочет добавить вас в свою базу и подавать на смены. Подтвердите или отклоните запрос в разделе «Профиль».",
+      url: "/profile",
+      buttonText: "Открыть профиль",
+    }).catch((err) => logNonCriticalError("agency.addWorker.notifyConsent", err));
+    revalidatePath("/agency/workers");
+    redirect("/agency/workers?ok=invited_worker&tab=invited");
+  }
+
+  // Геокодинг и синхронизация с Jump.Finance выполняются СТРОГО ПОСЛЕ проверки согласия 152-ФЗ
   if (homeAddress && (homeLat === null || homeLng === null)) {
     const geo = await geocodeAddress(homeAddress, city);
     if (geo) {
@@ -85,64 +148,39 @@ export async function addAgencyWorker(formData: FormData) {
     if (jumpRes.contractorId) jumpContractorId = jumpRes.contractorId;
   }
 
-  let worker = await prisma.user.findFirst({
-    where: {
-      role: "WORKER",
-      OR: [
-        ...(email ? [{ email }] : []),
-        ...(inn ? [{ workerProfile: { inn } }] : []),
-        { phone },
-      ],
-    },
-    include: {
-      representations: { where: { agencyId, status: "ACTIVE" }, select: { agencyId: true } },
-    },
-  });
-
-  // 152-ФЗ: если это уже существующий самостоятельный работник (не из нашей базы и не синтетический аккаунт),
-  // не перезаписываем его профиль и не открываем паспорт без согласия — шлём запрос на подтверждение.
-  if (worker && worker.representations.length === 0 && !worker.email.endsWith("@agency.horecago.local")) {
-    const agencyOrg = await prisma.org.findUnique({
-      where: { id: agencyId },
-      select: { name: true },
-    });
-    await prisma.representation.upsert({
-      where: { workerId_agencyId: { workerId: worker.id, agencyId } },
-      update: { status: "PENDING" },
-      create: { workerId: worker.id, agencyId, status: "PENDING" },
-    });
-    await notify(worker.id, {
-      kind: "AGENCY_INVITE",
-      title: `Запрос от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
-      body: "Агентство хочет добавить вас в свою базу и подавать на смены. Подтвердите или отклоните запрос в разделе «Профиль».",
-      url: "/profile",
-      buttonText: "Открыть профиль",
-    }).catch((err) => logNonCriticalError("agency.addWorker.notifyConsent", err));
-    revalidatePath("/agency/workers");
-    redirect("/agency/workers?ok=invited_worker&tab=invited");
-  }
-
   let createdNewWithEmail = false;
   if (!worker) {
-    const emailTakenByOtherRole = email
-      ? Boolean(await prisma.user.findUnique({ where: { email }, select: { id: true } }))
-      : false;
-    const targetEmail =
-      email && !emailTakenByOtherRole
-        ? email
-        : `w.${phone.replace(/\D/g, "")}@agency.horecago.local`;
-    createdNewWithEmail = Boolean(email && !emailTakenByOtherRole);
-    const created = await prisma.user.upsert({
+    const emailBlocked =
+      !email ||
+      isAdmin(email) ||
+      isSyntheticEmail(email) ||
+      Boolean(await prisma.user.findUnique({ where: { email }, select: { id: true } }));
+    const targetEmail = !emailBlocked
+      ? email!
+      : `w.${phone.replace(/\D/g, "")}@agency.horecago.local`;
+    createdNewWithEmail = !emailBlocked;
+    const existingTarget = await prisma.user.findUnique({
       where: { email: targetEmail },
-      update: { name, phone },
-      create: {
-        email: targetEmail,
-        name,
-        phone,
-        role: "WORKER",
-        emailVerifiedAt: new Date(),
-      },
+      select: { id: true, role: true },
     });
+    if (existingTarget && existingTarget.role !== "WORKER") {
+      redirect("/agency/workers?error=validation");
+    }
+    const created = existingTarget
+      ? await prisma.user.update({
+          where: { id: existingTarget.id },
+          data: { name, phone },
+        })
+      : await prisma.user.create({
+          data: {
+            email: targetEmail,
+            name,
+            phone,
+            role: "WORKER",
+            // Реальный email не считаем подтверждённым до перехода работника по ссылке
+            emailVerifiedAt: createdNewWithEmail ? null : new Date(),
+          },
+        });
     worker = { ...created, representations: [] };
   } else if (name && worker.name !== name) {
     const updated = await prisma.user.update({
@@ -293,6 +331,19 @@ export async function updateAgencyWorker(formData: FormData) {
     }
   }
 
+  const currentWorker = await prisma.user.findUnique({
+    where: { id: workerId },
+    select: {
+      email: true,
+      workerProfile: { select: { inn: true } },
+    },
+  });
+
+  // Проверяем, не меняется ли ИНН: при очистке или смене без нового Jump-ответа сбрасываем устаревший статус
+  const prevInn = currentWorker?.workerProfile?.inn ?? null;
+  const innChanged = (inn ?? null) !== prevInn;
+  let freshJumpSync = false;
+
   if (inn && validateRussianInn(inn)) {
     const jumpRes = await syncContractorToJump({
       fullName: name,
@@ -303,23 +354,25 @@ export async function updateAgencyWorker(formData: FormData) {
       passportNumber,
       homeAddress,
     });
-    if (jumpRes.npdStatus !== "UNKNOWN") npdStatus = jumpRes.npdStatus;
-    if (jumpRes.contractorId) jumpContractorId = jumpRes.contractorId;
+    if (jumpRes.npdStatus !== "UNKNOWN") {
+      npdStatus = jumpRes.npdStatus;
+      freshJumpSync = true;
+    }
+    if (jumpRes.contractorId) {
+      jumpContractorId = jumpRes.contractorId;
+      freshJumpSync = true;
+    }
   }
 
-  let emailUpdate: { email: string } | Record<string, never> = {};
-  if (nextEmail) {
-    const currentWorker = await prisma.user.findUnique({
-      where: { id: workerId },
-      select: { email: true },
-    });
-    if (currentWorker && currentWorker.email.endsWith("@agency.horecago.local")) {
+  let emailUpdate: { email: string; emailVerifiedAt: null } | Record<string, never> = {};
+  if (nextEmail && currentWorker && isSyntheticEmail(currentWorker.email)) {
+    if (!isAdmin(nextEmail) && !isSyntheticEmail(nextEmail)) {
       const taken = await prisma.user.findUnique({
         where: { email: nextEmail },
         select: { id: true },
       });
       if (!taken) {
-        emailUpdate = { email: nextEmail };
+        emailUpdate = { email: nextEmail, emailVerifiedAt: null };
       }
     }
   }
@@ -360,8 +413,12 @@ export async function updateAgencyWorker(formData: FormData) {
         passportNumber,
         medBookNumber,
         hasMedBook,
-        ...(npdStatus ? { npdStatus } : {}),
-        ...(jumpContractorId ? { jumpContractorId } : {}),
+        ...(innChanged && !freshJumpSync
+          ? { npdStatus: null, jumpContractorId: null }
+          : {
+              ...(npdStatus ? { npdStatus } : {}),
+              ...(jumpContractorId ? { jumpContractorId } : {}),
+            }),
       },
       create: {
         userId: workerId,
@@ -491,13 +548,20 @@ export async function remindPendingWorker(formData: FormData) {
   ]);
 
   if (rep?.status === "PENDING") {
-    await notify(workerId, {
-      kind: "AGENCY_INVITE",
-      title: `Напоминание от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
-      body: "Агентство ждёт вашего подтверждения на добавление в свою базу персонала. Откройте раздел «Профиль» и подтвердите или отклоните запрос.",
-      url: "/profile",
-      buttonText: "Открыть профиль",
-    }).catch((err) => logNonCriticalError("agency.remindPending.notify", err));
+    const rl = checkRateLimit({
+      key: `agency-remind:${agencyId}:${workerId}`,
+      windowMs: 24 * 60 * 60_000,
+      max: 1,
+    });
+    if (rl.allowed) {
+      await notify(workerId, {
+        kind: "AGENCY_INVITE",
+        title: `Напоминание от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
+        body: "Агентство ждёт вашего подтверждения на добавление в свою базу персонала. Откройте раздел «Профиль» и подтвердите или отклоните запрос.",
+        url: "/profile",
+        buttonText: "Открыть профиль",
+      }).catch((err) => logNonCriticalError("agency.remindPending.notify", err));
+    }
   }
 
   revalidatePath("/agency/workers");
@@ -505,7 +569,8 @@ export async function remindPendingWorker(formData: FormData) {
 }
 
 /**
- * Удаляет отправленное email-приглашение сотрудника из списка приглашений агентства.
+ * Удаляет отправленное email-приглашение сотрудника из списка приглашений агентства
+ * и одновременно отменяет связанный неподтверждённый запрос `Representation(PENDING)`.
  */
 export async function deleteAgencyInvite(formData: FormData) {
   const { agencyId } = await requireAgencyContext();
@@ -513,8 +578,23 @@ export async function deleteAgencyInvite(formData: FormData) {
   const inviteId = String(formData.get("inviteId") ?? "").trim();
   if (!inviteId) redirect("/agency/workers?tab=invited");
 
-  await prisma.agencyInvite.deleteMany({
-    where: { id: inviteId, agencyId },
+  await prisma.$transaction(async (tx) => {
+    const invite = await tx.agencyInvite.findFirst({
+      where: { id: inviteId, agencyId },
+      select: { id: true, email: true },
+    });
+    if (!invite) return;
+
+    await tx.agencyInvite.delete({ where: { id: invite.id } });
+    const worker = await tx.user.findUnique({
+      where: { email: invite.email },
+      select: { id: true },
+    });
+    if (worker) {
+      await tx.representation.deleteMany({
+        where: { workerId: worker.id, agencyId, status: "PENDING" },
+      });
+    }
   });
 
   revalidatePath("/agency/workers");

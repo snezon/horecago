@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Mail, ArrowLeft, CheckCircle2, AlertTriangle, KeyRound, Lock } from "lucide-react";
 import Link from "next/link";
+import { safeRelativePath } from "@/lib/safe-redirect";
 
 const ROLES = ["WORKER", "AGENCY", "CLIENT"] as const;
 type Role = (typeof ROLES)[number];
@@ -21,9 +22,7 @@ function normalizeInitialRole(raw: string | null): Role {
 }
 
 function safeNextPath(raw: string | null): string | null {
-  if (!raw) return null;
-  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
-  return raw;
+  return safeRelativePath(raw);
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -74,39 +73,44 @@ function LoginForm() {
               : {}),
           };
 
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    setLoading(false);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
 
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      setError(ERROR_MESSAGES[j.error] ?? j.error ?? "Не удалось войти");
-      return;
-    }
-
-    const j = await res.json();
-    if (j.redirectTo) {
-      window.location.href = nextPath ?? j.redirectTo;
-      return;
-    }
-    if (j.role) {
-      if (j.joinMessage && !nextPath) {
-        setSuccessNote(j.joinMessage);
-        setTimeout(() => {
-          window.location.href =
-            j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency/shifts" : "/feed";
-        }, 1200);
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setError(ERROR_MESSAGES[j.error] ?? j.error ?? "Не удалось войти");
         return;
       }
-      window.location.href =
-        nextPath ??
-        (j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency/shifts" : "/feed");
-      return;
+
+      const j = await res.json();
+      if (j.redirectTo) {
+        window.location.href = nextPath ?? safeRelativePath(j.redirectTo) ?? "/";
+        return;
+      }
+      if (j.role) {
+        if (j.joinMessage && !nextPath) {
+          setSuccessNote(j.joinMessage);
+          setTimeout(() => {
+            window.location.href =
+              j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency/shifts" : "/feed";
+          }, 1200);
+          return;
+        }
+        window.location.href =
+          nextPath ??
+          (j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency/shifts" : "/feed");
+        return;
+      }
+      setSent({ url: j.url, deliveryId: j.deliveryId });
+    } catch {
+      setError("Ошибка сети. Проверьте подключение и попробуйте ещё раз.");
+    } finally {
+      setLoading(false);
     }
-    setSent({ url: j.url, deliveryId: j.deliveryId });
   }
 
   useEffect(() => {

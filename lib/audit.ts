@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 
-export type PiiAuditAction = "VIEW_DOCUMENT" | "EXPORT_SB" | "WORKER_LOOKUP";
+export type PiiAuditAction = "VIEW_DOCUMENT" | "EXPORT_SB" | "EXPORT_1C" | "WORKER_LOOKUP";
 
 /**
  * Записывает факт доступа к персональным данным в журнал 152-ФЗ (PiiAuditLog).

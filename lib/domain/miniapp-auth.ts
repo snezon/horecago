@@ -26,7 +26,7 @@ export interface MiniAppUserPayload {
 export function verifyMiniAppInitData(
   initData: string,
   botToken: string,
-  maxAgeSec = 86_400,
+  maxAgeSec = 3_600,
   nowSec = Math.floor(Date.now() / 1000),
 ): { ok: true; user: MiniAppUserPayload } | { ok: false; error: string } {
   const raw = initData.trim();
@@ -41,7 +41,12 @@ export function verifyMiniAppInitData(
   }
 
   const authDate = Number(params.get("auth_date") ?? 0);
-  if (!Number.isFinite(authDate) || authDate <= 0 || Math.abs(nowSec - authDate) > maxAgeSec) {
+  if (
+    !Number.isFinite(authDate) ||
+    authDate <= 0 ||
+    nowSec - authDate > maxAgeSec ||
+    authDate - nowSec > 60
+  ) {
     return { ok: false, error: "EXPIRED_INIT_DATA" };
   }
 
@@ -147,16 +152,30 @@ export async function resolveMiniAppUser(params: {
   let isNew = false;
   let linked = false;
 
-  // Если уже есть веб-сессия и этот мессенджер ещё не привязан к другому аккаунту — связываем
+  // Привязка к currentUserId допускается только если у него ещё нет другого привязанного ID этого мессенджера
   if (!user && currentUserId) {
-    user = await prisma.user.update({
+    const existingCurrent = await prisma.user.findUnique({
       where: { id: currentUserId },
-      data:
-        platform === "telegram"
-          ? { telegramId: payload.id, telegramUsername: payload.username }
-          : { maxUserId: payload.id, maxUsername: payload.username },
+      select: { id: true, telegramId: true, maxUserId: true },
     });
-    linked = true;
+    const alreadyBoundDifferent =
+      existingCurrent &&
+      ((platform === "telegram" &&
+        existingCurrent.telegramId &&
+        existingCurrent.telegramId !== payload.id) ||
+        (platform === "max" &&
+          existingCurrent.maxUserId &&
+          existingCurrent.maxUserId !== payload.id));
+    if (existingCurrent && !alreadyBoundDifferent) {
+      user = await prisma.user.update({
+        where: { id: currentUserId },
+        data:
+          platform === "telegram"
+            ? { telegramId: payload.id, telegramUsername: payload.username }
+            : { maxUserId: payload.id, maxUsername: payload.username },
+      });
+      linked = true;
+    }
   }
 
   if (!user) {
@@ -165,6 +184,10 @@ export async function resolveMiniAppUser(params: {
         ? `tg.${payload.id}@miniapp.horecago.local`
         : `max.${payload.id}@miniapp.horecago.local`;
 
+    const existingSynthetic = await prisma.user.findUnique({
+      where: { email: syntheticEmail },
+      select: { id: true },
+    });
     user = await prisma.user.upsert({
       where: { email: syntheticEmail },
       update:
@@ -186,7 +209,7 @@ export async function resolveMiniAppUser(params: {
         },
       },
     });
-    isNew = true;
+    isNew = !existingSynthetic;
   } else if (
     (platform === "telegram" && user.telegramUsername !== payload.username) ||
     (platform === "max" && user.maxUsername !== payload.username)

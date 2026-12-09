@@ -4,6 +4,7 @@ import { prisma } from "./db";
 import { sendEmail } from "./email";
 import { renderBrandedEmail } from "./email-template";
 import { appUrl } from "./app-url";
+import { safeRelativePath } from "./safe-redirect";
 
 const LOGIN_TTL_MIN = 60;
 // Приглашение агентства живёт неделю: аудитория смотрит почту в перерыв или
@@ -38,10 +39,7 @@ export async function createMagicLink(
       expiresAt,
     },
   });
-  const safeNext =
-    nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
-      ? nextPath
-      : null;
+  const safeNext = safeRelativePath(nextPath);
   const verifyPath = safeNext
     ? `/auth/verify?token=${token}&next=${encodeURIComponent(safeNext)}`
     : `/auth/verify?token=${token}`;

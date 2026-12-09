@@ -93,7 +93,7 @@ export async function notifySecurityRejectedToAgency(params: {
   decision?: "REVISION" | "REJECTED";
   reason?: string | null;
 }): Promise<number> {
-  const [worker, orgApps, activeReps] = await Promise.all([
+  const [worker, orgApps] = await Promise.all([
     prisma.user.findUnique({
       where: { id: params.workerId },
       select: { name: true, email: true },
@@ -107,18 +107,13 @@ export async function notifySecurityRejectedToAgency(params: {
       select: { agencyId: true },
       distinct: ["agencyId"],
     }),
-    prisma.representation.findMany({
-      where: { workerId: params.workerId, status: "ACTIVE" },
-      select: { agencyId: true },
-    }),
   ]);
   if (!worker) return 0;
 
+  // Межотельная изоляция: уведомляем только те агентства, которые действительно подавали
+  // данного кандидата в этот отель (не посторонние агентства из activeReps).
   const agencyIds = Array.from(
-    new Set([
-      ...orgApps.map((a) => a.agencyId).filter((x): x is string => Boolean(x)),
-      ...activeReps.map((r) => r.agencyId),
-    ]),
+    new Set(orgApps.map((a) => a.agencyId).filter((x): x is string => Boolean(x))),
   );
   if (agencyIds.length === 0) return 0;
 

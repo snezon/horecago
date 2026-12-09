@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf, effectiveHourlyRate } from "@/lib/domain/vms";
 import { detectShiftAnomalies } from "@/lib/domain/bruno";
 import { formatRub } from "@/lib/datetime";
@@ -29,7 +29,7 @@ export default async function CheckinBoardPage({
   const startFilter = new Date(now.getTime() - 14 * 86_400_000);
   const endFilter = new Date(now.getTime() + 4 * 86_400_000);
 
-  const apps = await prisma.application.findMany({
+  const allApps = await prisma.application.findMany({
     where: {
       status: "HIRED",
       shift: {
@@ -45,6 +45,7 @@ export default async function CheckinBoardPage({
     orderBy: [{ shift: { shiftStart: "desc" } }],
     take: 120,
   });
+  const apps = allApps.filter((a) => canAccessDepartment(ctx, a.shift.department?.name));
 
   const workerIds = Array.from(new Set(apps.map((a) => a.workerId)));
   const clearances = workerIds.length

@@ -7,8 +7,12 @@ import type {
 } from "@/app/agency/workers/types";
 
 export async function loadAgencyWorkersRoster(agencyId: string) {
-  const [agencyOrg, reps, pendingReps, invites, positions] = await Promise.all([
+  const [agencyOrg, linkedHotels, reps, pendingReps, invites, positions] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId }, select: { name: true } }),
+    prisma.hotelAgencyLink.findMany({
+      where: { agencyOrgId: agencyId, active: true },
+      select: { clientOrgId: true },
+    }),
     prisma.representation.findMany({
       where: { agencyId, status: "ACTIVE" },
       include: {
@@ -21,16 +25,19 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
               include: { org: { select: { name: true } } },
             },
             applications: {
-              where: { status: "HIRED" },
+              where: { agencyId },
               orderBy: { shift: { shiftStart: "desc" } },
+              take: 50,
               select: {
                 id: true,
+                status: true,
                 outcome: true,
                 lateMinutes: true,
                 supervisorRating: true,
                 supervisorNote: true,
                 shift: {
                   select: {
+                    orgId: true,
                     title: true,
                     shiftStart: true,
                     org: { select: { name: true } },
@@ -39,8 +46,13 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
               },
             },
             reviewsReceived: {
-              where: { authorRole: "HR", publishedAt: { not: null } },
+              where: {
+                authorRole: "HR",
+                publishedAt: { not: null },
+                shift: { applications: { some: { agencyId } } },
+              },
               orderBy: { createdAt: "desc" },
+              take: 20,
               select: {
                 id: true,
                 rating: true,
@@ -63,7 +75,7 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
     prisma.representation.findMany({
       where: { agencyId, status: "PENDING" },
       include: {
-        worker: { select: { id: true, name: true, email: true, phone: true } },
+        worker: { select: { id: true, name: true, phone: true } },
       },
       orderBy: { createdAt: "desc" },
       take: 100,
@@ -76,11 +88,21 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
     prisma.position.findMany({ orderBy: { id: "asc" }, select: { id: true, name: true } }),
   ]);
 
+  const linkedOrgIds = new Set(linkedHotels.map((l) => l.clientOrgId));
+
   const workers: AgencyWorkerRow[] = reps.map((r) => {
     const w = r.worker;
     const p = w.workerProfile;
-    const displayName = w.name || w.email;
-    const clearances = w.clearances;
+    const displayName = w.name || "Исполнитель";
+    // 152-ФЗ и межотельная изоляция: показываем статусы СБ только по отелям,
+    // с которыми у агентства есть договор или куда оно само подавало этого сотрудника.
+    const submittedOrgIds = new Set(
+      w.applications.map((a) => a.shift.orgId).filter((x): x is string => Boolean(x)),
+    );
+    const clearances = w.clearances.filter(
+      (c) => submittedOrgIds.has(c.orgId) || linkedOrgIds.has(c.orgId),
+    );
+    const hiredApps = w.applications.filter((a) => a.status === "HIRED");
     const blocked = clearances.some((c) => c.sbStatus === "REJECTED" || c.listStatus === "BLACKLIST");
     const isTop = clearances.some((c) => c.listStatus === "TOP");
     const approved = clearances.filter((c) => c.sbStatus === "APPROVED");
@@ -100,7 +122,7 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
     const feedback: AgencyWorkerRow["feedback"] = [];
     const scores: number[] = [];
 
-    for (const a of w.applications) {
+    for (const a of hiredApps) {
       if (typeof a.supervisorRating === "number" && a.supervisorRating > 0) {
         scores.push(a.supervisorRating);
         feedback.push({
@@ -138,8 +160,8 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
       scores.length > 0
         ? Math.round((scores.reduce((s, x) => s + x, 0) / scores.length) * 10) / 10
         : null;
-    const noShows = w.applications.filter((a) => a.outcome === "NO_SHOW").length;
-    const lateCount = w.applications.filter((a) => a.lateMinutes > 0).length;
+    const noShows = hiredApps.filter((a) => a.outcome === "NO_SHOW").length;
+    const lateCount = hiredApps.filter((a) => a.lateMinutes > 0).length;
 
     return {
       id: w.id,
@@ -172,10 +194,11 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
       clearances: clearances.map((c) => ({
         orgName: c.org.name,
         sbStatus: c.sbStatus,
-        sbReason: c.sbReason ?? null,
+        // Причину доработки/отказа показываем только если агентство само подавало туда кандидата
+        sbReason: submittedOrgIds.has(c.orgId) ? (c.sbReason ?? null) : null,
         listStatus: c.listStatus,
       })),
-      shiftsCount: w.applications.length,
+      shiftsCount: hiredApps.length,
       avgRating,
       ratingsCount: scores.length,
       noShows,
@@ -185,7 +208,7 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
   });
 
   const pendingRequests: PendingRepresentationRow[] = pendingReps.map((r) => {
-    const displayName = r.worker.name || r.worker.email;
+    const displayName = r.worker.name || "Исполнитель";
     const digits = (r.worker.phone ?? "").replace(/\D/g, "");
     const maskedPhone = digits.length >= 4 ? `+7 *** ***-**-${digits.slice(-2)}` : null;
     return {

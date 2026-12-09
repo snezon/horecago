@@ -72,16 +72,26 @@ export default async function WorkerPage({
     include: { shift: { include: { position: true } } },
     orderBy: { createdAt: "desc" },
   });
+  const hasConsentedApp = existingApps.some(
+    (a) => a.status === "HIRED" || a.initiator !== "HR",
+  );
+  // 152-ФЗ: если соискатель скрыл анкету из поиска и не откликался в этот отель — карточка недоступна
+  if (!worker.workerProfile.isLookingForWork && !hasConsentedApp) {
+    notFound();
+  }
+
   const existingShiftIds = new Set(existingApps.map((a) => a.shiftId));
   const availableShifts = myShifts.filter((s) => !existingShiftIds.has(s.id));
 
   const skills = worker.workerProfile.skills.map((s) => s.position.name);
-  const [reputation, reviews, commitments, showContacts] = await Promise.all([
+  const [reputation, reviews, commitments, canSeeContactsBase] = await Promise.all([
     reputationFor(worker.id),
     visibleReviewsFor(worker.id),
     commitmentsFor([worker.id]),
     canSeeWorkerContacts(user.id),
   ]);
+  // 152-ФЗ: прямые телефон/email открываются только после отклика/найма в этом отеле
+  const showContacts = canSeeContactsBase && hasConsentedApp;
   const agencies = (await representingAgencies([worker.id])).get(worker.id) ?? [];
   const canSeeDocuments = await canViewWorkerDocuments(user.id, worker.id);
 

@@ -91,7 +91,11 @@ export async function inviteWorker(agencyId: string, email: string) {
  * входе (а не только при переходе по ссылке приглашения), поэтому связь с
  * агентством подхватывается, даже если ссылка истекла и человек зашёл сам.
  */
-export async function acceptPendingInvites(userId: string, email: string) {
+export async function acceptPendingInvites(
+  userId: string,
+  email: string,
+  explicitAgencyId?: string | null,
+) {
   const normalized = email.toLowerCase().trim();
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -116,21 +120,21 @@ export async function acceptPendingInvites(userId: string, email: string) {
       continue;
     }
 
-    // 152-ФЗ: если работник ранее явно отозвал согласие (REVOKED), не восстанавливаем
-    // доступ молча при обычном входе — переводим запрос в PENDING для явного подтверждения в /profile.
     const existingRep = await prisma.representation.findUnique({
       where: { workerId_agencyId: { workerId: userId, agencyId: invite.agencyId } },
       select: { status: true },
     });
-    if (existingRep?.status === "REVOKED") {
-      await prisma.representation.update({
-        where: { workerId_agencyId: { workerId: userId, agencyId: invite.agencyId } },
-        data: { status: "PENDING" },
-      });
-      await prisma.agencyInvite.update({
-        where: { id: invite.id },
-        data: { status: "ACCEPTED", acceptedAt: new Date() },
-      });
+
+    // 152-ФЗ: автоматически активируем только приглашение того агентства, по ссылке которого
+    // работник явно перешёл (`explicitAgencyId`), и только если он не отзывал согласие ранее.
+    // Все прочие приглашения переводятся в PENDING для явного подтверждения в /profile.
+    const isExplicitLink = Boolean(explicitAgencyId && explicitAgencyId === invite.agencyId);
+    if (!isExplicitLink || existingRep?.status === "REVOKED") {
+      if (!existingRep) {
+        await prisma.representation.create({
+          data: { workerId: userId, agencyId: invite.agencyId, status: "PENDING" },
+        });
+      }
       continue;
     }
 
@@ -176,6 +180,13 @@ export async function revokeRepresentation(
     await tx.representation.updateMany({
       where: { workerId: workerUserId, agencyId },
       data: { status: "REVOKED", revokedAt: new Date() },
+    });
+
+    // Снимаем неподтверждённые (PENDING) подачи этого агентства, чтобы отель не нанял
+    // человека по уже отозванному агентскому каналу.
+    await tx.application.updateMany({
+      where: { workerId: workerUserId, agencyId, status: "PENDING" },
+      data: { status: "REJECTED" },
     });
 
     // Отзыв закрывает и приглашение, иначе связь восстановится при следующем

@@ -10,8 +10,30 @@ export function initialsOf(name: string | null | undefined): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
+/**
+ * Каноническая нормализация телефона в E.164 для РФ (`+7XXXXXXXXXX`).
+ * Предотвращает дубли аккаунтов из-за форматов `+7 (926) ...`, `8926...`, `7926...`, `926...`.
+ */
 export function normalizePhone(raw: string | null | undefined): string {
-  return (raw ?? "").replace(/[^\d+]/g, "").slice(0, 20);
+  const cleaned = (raw ?? "").replace(/[^\d+]/g, "");
+  const digits = cleaned.replace(/\D/g, "");
+  if (digits.length === 11 && (digits.startsWith("8") || digits.startsWith("7"))) {
+    return `+7${digits.slice(1)}`;
+  }
+  if (digits.length === 10 && digits.startsWith("9")) {
+    return `+7${digits}`;
+  }
+  if (!digits) return "";
+  return (cleaned.startsWith("+") ? `+${digits}` : `+${digits}`).slice(0, 20);
+}
+
+export function isSyntheticEmail(email: string | null | undefined): boolean {
+  const low = (email ?? "").trim().toLowerCase();
+  return (
+    low.endsWith("@miniapp.horecago.local") ||
+    low.endsWith("@agency.horecago.local") ||
+    low.endsWith("@horecago.local")
+  );
 }
 
 export function parseCoord(raw: FormDataEntryValue | string | number | null | undefined): number | null {

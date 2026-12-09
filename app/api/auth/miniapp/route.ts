@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSession, getCurrentUser } from "@/lib/auth";
+import { createSession } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import {
   getMiniAppBotToken,
   resolveMiniAppUser,
@@ -13,6 +14,9 @@ import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
  * Бесшовная криптографическая авторизация для Telegram и MAX Mini Apps.
  */
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
+
   const rl = checkRateLimit({
     key: `miniapp-auth:${clientIpOf(req)}`,
     windowMs: 10 * 60_000,
@@ -45,11 +49,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: verified.error }, { status: 401 });
   }
 
-  const currentUser = await getCurrentUser();
+  // Безопасность: не привязываем мессенджер по текущей cookie-сессии (защита от CSRF
+  // при SameSite=None). Привязка веб-аккаунта выполняется только явно по подписанному токену.
   const resolved = await resolveMiniAppUser({
     platform,
     payload: verified.user,
-    currentUserId: currentUser?.id ?? null,
+    currentUserId: null,
     extraStartParam: typeof body.startParam === "string" ? body.startParam : null,
   });
 

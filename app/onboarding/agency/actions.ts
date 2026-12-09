@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createOrg } from "@/lib/domain/orgs";
 import { agencyIdsOf } from "@/lib/domain/access";
+import { normalizePhone } from "@/lib/format";
 
 export async function saveAgencyOnboarding(formData: FormData) {
   const user = await requireUser();
@@ -15,7 +16,8 @@ export async function saveAgencyOnboarding(formData: FormData) {
 
   const name = String(formData.get("name") ?? "").trim();
   const contactName = String(formData.get("contactName") ?? "").trim();
-  const phone = String(formData.get("phone") ?? "").trim() || null;
+  const rawPhone = String(formData.get("phone") ?? "").trim();
+  const phone = rawPhone ? normalizePhone(rawPhone) || null : null;
   const legalName = String(formData.get("legalName") ?? "").trim() || undefined;
   const inn = String(formData.get("inn") ?? "").trim() || undefined;
   const city = String(formData.get("city") ?? "").trim().slice(0, 80) || undefined;

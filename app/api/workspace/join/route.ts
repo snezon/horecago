@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, switchActiveWorkspace } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { requestJoinByCode } from "@/lib/domain/workspace";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -9,6 +10,9 @@ import { checkRateLimit } from "@/lib/rate-limit";
  * Если пользователь уже состоит в этой организации — сразу переключает сессию в неё.
  */
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Необходима авторизация" }, { status: 401 });
