@@ -33,7 +33,17 @@ export async function applyToShift(formData: FormData) {
 
   // Финальный блок СБ (REJECTED) или Чёрный список отеля запрещают отклик
   // (нейтральное уведомление без раскрытия решения СБ и без тихой перезагрузки)
+  if (shift.hrId === user.id) {
+    redirect(`/shift/${shiftId}?notice=unavailable`);
+  }
   if (shift.orgId) {
+    // FIN-3: сотрудник отеля не может откликаться на смены своего же отеля
+    const ownOrgMember = await prisma.membership.findUnique({
+      where: { userId_orgId: { userId: user.id, orgId: shift.orgId } },
+      select: { userId: true },
+    });
+    if (ownOrgMember) redirect(`/shift/${shiftId}?notice=unavailable`);
+
     const elig = await checkWorkerEligibility(shift.orgId, user.id);
     if (!elig.allowed) redirect(`/shift/${shiftId}?notice=unavailable`);
   }

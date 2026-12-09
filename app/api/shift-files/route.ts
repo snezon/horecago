@@ -11,6 +11,7 @@ import { verifySameOriginRequest } from "@/lib/csrf";
 import { matchesFileMagic } from "@/lib/file-magic";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { safeParseFormData } from "@/lib/validation/primitives";
+import { getUploadsDir } from "@/lib/uploads";
 
 const MAX_SHIFT_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_FILES_PER_SHIFT = 10;
@@ -91,7 +92,7 @@ export async function POST(req: NextRequest) {
   }
 
   const safeName = `${randomBytes(12).toString("hex")}${ext}`;
-  const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+  const uploadDir = getUploadsDir();
   await mkdir(uploadDir, { recursive: true });
   const diskPath = path.join(uploadDir, safeName);
   await writeFile(diskPath, buf);

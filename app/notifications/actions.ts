@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { requireUser, switchActiveWorkspace } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { markRead } from "@/lib/domain/notifications";
@@ -11,7 +12,11 @@ export async function openNotification(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const rawUrl = String(formData.get("url") || "/");
   const safeUrl = safeRelativePath(rawUrl) ?? "/";
-  if (id) await markRead(user.id, id);
+  if (id) {
+    await markRead(user.id, id);
+    revalidatePath("/notifications");
+    revalidatePath("/", "layout");
+  }
 
   // Если уведомление ведёт в кабинет отеля, проверяем целевую смену/организацию,
   // чтобы мульти-орг пользователь попадал именно в нужный отель без 404 (H-10).

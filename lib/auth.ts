@@ -17,12 +17,29 @@ export async function createSession(
 
   let resolvedOrgId = activeOrgId ?? null;
   if (!resolvedOrgId) {
-    const firstMembership = await prisma.membership.findFirst({
-      where: { userId },
-      orderBy: { createdAt: "asc" },
-      select: { orgId: true },
+    // UX-5: подбираем активную организацию строго в соответствии с текущей user.role
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
     });
-    resolvedOrgId = firstMembership?.orgId ?? null;
+    if (user?.role === "WORKER") {
+      resolvedOrgId = null;
+    } else if (user?.role === "AGENCY" || user?.role === "HR") {
+      const targetType = user.role === "AGENCY" ? "AGENCY" : "CLIENT";
+      const matchingMembership = await prisma.membership.findFirst({
+        where: { userId, org: { type: targetType } },
+        orderBy: { createdAt: "asc" },
+        select: { orgId: true },
+      });
+      resolvedOrgId = matchingMembership?.orgId ?? null;
+    } else {
+      const firstMembership = await prisma.membership.findFirst({
+        where: { userId },
+        orderBy: { createdAt: "asc" },
+        select: { orgId: true },
+      });
+      resolvedOrgId = firstMembership?.orgId ?? null;
+    }
   }
 
   await prisma.session.create({

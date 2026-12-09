@@ -3,7 +3,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { verifySameOriginRequest } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
-import { parseBrunoXlsx } from "@/lib/domain/bruno";
+import { detectShiftAnomalies, parseBrunoXlsx } from "@/lib/domain/bruno";
+import { plannedHoursOf } from "@/lib/domain/vms";
 import { safeParseFormData } from "@/lib/validation/primitives";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -117,6 +118,7 @@ export async function POST(req: Request) {
   let appliedCount = 0;
   const matchedRows = [];
   const usedAppIds = new Set<string>();
+  const now = new Date();
 
   for (const row of parsed.shifts) {
     const candidates = apps.filter(
@@ -130,33 +132,57 @@ export async function POST(req: Request) {
     // При неоднозначном совпадении (>1 смены в этот день) не перезаписываем случайную
     const match = candidates.length === 1 ? candidates[0] : undefined;
     if (match) usedAppIds.add(match.id);
-    const hasHardAnomaly = row.anomalies.some((an) => an.severity === "error");
+
+    // Пересчитываем аномалии с учётом плановой длительности найденной смены (OVER_PLANNED)
+    const anomalies = match
+      ? detectShiftAnomalies({
+          actualMinutes: row.durationMinutes,
+          plannedMinutes: Math.round(plannedHoursOf(match.shift) * 60),
+          remarks: row.remarks,
+          startLocation: row.startLocation,
+          endLocation: row.endLocation,
+        })
+      : row.anomalies;
+
+    const hasHardAnomaly = anomalies.some((an) => an.severity === "error");
+    const isFutureShift = Boolean(match && match.shift.shiftStart.getTime() > now.getTime());
 
     let applied = false;
-    // Не перезаписываем уже подтверждённые супервайзером, находящиеся в выплате или оплаченные смены
+    // Не перезаписываем уже отмеченные (outcome), подтверждённые супервайзером, будущие или оплаченные смены
     const isLocked =
       !match ||
+      isFutureShift ||
+      match.outcome !== null ||
       match.supervisorConfirmedAt !== null ||
       match.payoutStatus === "PAID" ||
       match.payoutStatus === "PROCESSING";
     if (applyClean && !isLocked && !hasHardAnomaly) {
-      await prisma.application.update({
-        where: { id: match.id },
+      const updated = await prisma.application.updateMany({
+        where: {
+          id: match.id,
+          status: "HIRED",
+          outcome: null,
+          supervisorConfirmedAt: null,
+          payoutStatus: { notIn: ["PAID", "PROCESSING"] },
+        },
         data: {
           actualMinutes: row.durationMinutes,
           outcome: "SHOWED",
-          outcomeAt: new Date(),
-          supervisorConfirmedAt: new Date(),
+          outcomeAt: now,
+          supervisorConfirmedAt: now,
           supervisorNote: `Импорт Bruno (${row.startTime}–${row.endTime}, ${row.startLocation})`,
           ...(match.payoutChannel === "JUMP_DIRECT" ? { payoutStatus: "READY" } : {}),
         },
       });
-      applied = true;
-      appliedCount += 1;
+      if (updated.count > 0) {
+        applied = true;
+        appliedCount += 1;
+      }
     }
 
     matchedRows.push({
       ...row,
+      anomalies,
       matchedAppId: match?.id ?? null,
       matchedShiftTitle: match?.shift.title ?? null,
       applied,

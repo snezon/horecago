@@ -18,6 +18,8 @@ import { isAdmin } from "@/lib/domain/access";
 import { notify } from "@/lib/domain/notify";
 import { isAgencyPlaceholderEmail, isSyntheticEmail, parseCoord } from "@/lib/format";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { getUploadsDir } from "@/lib/uploads";
+import { resubmitRevisionClearances } from "@/lib/domain/clearances";
 
 function parseWorkerFormData(formData: FormData) {
   return agencyWorkerFormSchema.safeParse({
@@ -33,8 +35,9 @@ function parseWorkerFormData(formData: FormData) {
     passportNumber: String(formData.get("passportNumber") ?? ""),
     medBookNumber: String(formData.get("medBookNumber") ?? ""),
     hasMedBook: Boolean(formData.get("hasMedBook")) || Boolean(String(formData.get("medBookNumber") ?? "").trim()),
-    jumpContractorId: String(formData.get("jumpContractorId") ?? ""),
-    npdStatus: String(formData.get("npdStatus") ?? ""),
+    // FIN-5: npdStatus и jumpContractorId никогда не принимаем от клиента — только от серверного Jump.Finance
+    jumpContractorId: "",
+    npdStatus: "",
   });
 }
 
@@ -484,8 +487,14 @@ export async function updateAgencyWorker(formData: FormData) {
     logNonCriticalError("agency.updateWorker.reindex", err),
   );
 
+  // UX-1: если по кандидату СБ ранее вернула замечание REVISION, автоматически возвращаем его в очередь СБ (PENDING)
+  await resubmitRevisionClearances(workerId, agencyId).catch((err) =>
+    logNonCriticalError("agency.updateWorker.resubmitRevision", err),
+  );
+
   revalidatePath("/agency/workers");
   revalidatePath("/agency/shifts");
+  revalidatePath("/hr/security");
   redirect("/agency/workers?ok=updated");
 }
 
@@ -643,7 +652,7 @@ export async function deleteAgencyWorkerDocument(formData: FormData) {
 
   const doc = await prisma.document.findUnique({
     where: { id: docId },
-    select: { id: true, workerId: true, url: true },
+    select: { id: true, workerId: true, url: true, uploadedById: true },
   });
   if (!doc) redirect("/agency/workers");
 
@@ -653,9 +662,18 @@ export async function deleteAgencyWorkerDocument(formData: FormData) {
   });
   if (!activeRep) redirect("/agency/workers?error=validation");
 
+  // H-1: агентство может удалять только сканы, загруженные сотрудниками ЭТОГО агентства
+  // (не личные документы работника и не сканы конкурирующего агентства).
+  if (!doc.uploadedById) redirect("/agency/workers?error=validation");
+  const uploaderMember = await prisma.membership.findUnique({
+    where: { userId_orgId: { userId: doc.uploadedById, orgId: agencyId } },
+    select: { userId: true },
+  });
+  if (!uploaderMember) redirect("/agency/workers?error=validation");
+
   // Сначала удаляем запись из БД, затем чистим файл с диска
   await prisma.document.delete({ where: { id: doc.id } });
-  const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+  const uploadDir = getUploadsDir();
   await unlink(path.join(uploadDir, path.basename(doc.url))).catch(() => {});
 
   revalidatePath("/agency/workers");

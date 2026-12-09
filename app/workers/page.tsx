@@ -94,6 +94,17 @@ export default async function WorkersPage({
       ? Number(searchParams.position)
       : null;
 
+  // M-7: для многодневной DAILY-смены shift.payment — это итог за весь период,
+  // а minPayment исполнителя — дневная ставка за одну смену, поэтому делим на число дней.
+  const shiftDailyPayment = shift
+    ? shift.kind === "DAILY"
+      ? Math.round(
+          shift.payment /
+            Math.max(1, Math.round((shift.shiftEnd.getTime() - shift.shiftStart.getTime()) / 86_400_000)),
+        )
+      : shift.payment
+    : null;
+
   // Условия смены — только начальное значение отбора: заказчик может поправить
   // их прямо здесь, и тогда мы берём то, что он ввёл (метка edited), а не то,
   // что записано в смене.
@@ -105,11 +116,11 @@ export default async function WorkersPage({
           metro: shift.metro,
           medBook: shift.requireMedBook,
           workPermit: shift.requireWorkPermit,
-          maxPayment: shift.payment,
+          maxPayment: shiftDailyPayment,
         }
       : {
           ...filtersFromParams(searchParams),
-          maxPayment: shift ? shift.payment : null,
+          maxPayment: shiftDailyPayment,
         };
   const matchOn = shift ? shift.shiftStart : new Date();
 

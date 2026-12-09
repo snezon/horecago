@@ -45,9 +45,9 @@ let configuredVapidKey: string | null = null;
  * боевых секретов.
  */
 function configure(): boolean {
-  const publicKey = process.env.VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT ?? "mailto:noreply@horecago.tech";
+  const publicKey = process.env.VAPID_PUBLIC_KEY?.trim();
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
+  const subject = process.env.VAPID_SUBJECT?.trim() || "mailto:noreply@horecago.tech";
   if (!publicKey || !privateKey) return false;
   const fingerprint = `${subject}|${publicKey}|${privateKey}`;
   if (configuredVapidKey !== fingerprint) {

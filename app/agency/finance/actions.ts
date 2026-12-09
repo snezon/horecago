@@ -7,8 +7,17 @@ import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { parseMskDateEnd, parseMskDateStart } from "@/lib/datetime";
 
+async function requireAgencyFinanceAdmin(userId: string, agencyId: string): Promise<boolean> {
+  const membership = await prisma.membership.findUnique({
+    where: { userId_orgId: { userId, orgId: agencyId } },
+    select: { role: true },
+  });
+  return membership?.role === "OWNER" || membership?.role === "ADMIN";
+}
+
 /**
  * Отмечает отдельное подтверждённое начисление как оплаченное или возвращает в «К оплате».
+ * Доступно только владельцу/админу агентства.
  * Защищает статус PROCESSING от перезаписи и не требует shiftEnd <= now, если супервайзер уже подтвердил смену.
  */
 export async function toggleApplicationPaid(formData: FormData) {
@@ -16,6 +25,7 @@ export async function toggleApplicationPaid(formData: FormData) {
   if (user.role !== "AGENCY") redirect("/");
   const [agencyId] = await agencyIdsOf(user.id);
   if (!agencyId) redirect("/onboarding/agency");
+  if (!(await requireAgencyFinanceAdmin(user.id, agencyId))) return;
 
   const applicationId = String(formData.get("applicationId") ?? "").trim();
   const nextStatus = formData.get("paid") === "1" ? "PAID" : "READY";
@@ -54,6 +64,7 @@ export async function markHotelPayoutPaid(formData: FormData) {
   if (user.role !== "AGENCY") redirect("/");
   const [agencyId] = await agencyIdsOf(user.id);
   if (!agencyId) redirect("/onboarding/agency");
+  if (!(await requireAgencyFinanceAdmin(user.id, agencyId))) return;
 
   const hotelId = String(formData.get("hotelId") ?? "").trim();
   const nextStatus = formData.get("paid") === "1" ? "PAID" : "READY";

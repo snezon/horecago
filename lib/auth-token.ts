@@ -21,7 +21,7 @@ function ttlLabel(ttlMinutes: number) {
 
 // "HR" остаётся в объединении, пока Task 5 не переведёт вызовы на "CLIENT":
 // без него сборка сломается между задачами.
-export type MagicLinkPurpose = "LOGIN" | "EMAIL_CHANGE" | "REGISTER_VERIFY";
+export type MagicLinkPurpose = "LOGIN" | "EMAIL_CHANGE" | "REGISTER_VERIFY" | "PASSWORD_RESET";
 
 export async function createMagicLink(
   email: string,
@@ -53,47 +53,60 @@ export async function createMagicLink(
   const isAgencyInvite = Boolean(agencyId);
   const isEmailChange = purpose === "EMAIL_CHANGE";
   const isRegisterVerify = purpose === "REGISTER_VERIFY";
-  const subject = isEmailChange
-    ? "Подтверждение смены почты в Horeca.tech"
-    : isRegisterVerify
-      ? "Подтвердите регистрацию аккаунта в Horeca.tech"
-      : isAgencyInvite
-        ? "Приглашение на платформу Horeca.tech"
-        : "Подтверждение почты и вход в Horeca.tech";
+  const isPasswordReset = purpose === "PASSWORD_RESET";
+  const subject = isPasswordReset
+    ? "Сброс пароля в Horeca.tech"
+    : isEmailChange
+      ? "Подтверждение смены почты в Horeca.tech"
+      : isRegisterVerify
+        ? "Подтвердите регистрацию аккаунта в Horeca.tech"
+        : isAgencyInvite
+          ? "Приглашение на платформу Horeca.tech"
+          : "Подтверждение почты и вход в Horeca.tech";
   const { html, text } = renderBrandedEmail({
-    badge: isEmailChange
-      ? "Смена почты"
+    badge: isPasswordReset
+      ? "Сброс пароля"
+      : isEmailChange
+        ? "Смена почты"
       : isRegisterVerify
         ? "Регистрация"
         : isAgencyInvite
           ? "Приглашение"
           : "Подтверждение и вход",
-    heading: isEmailChange
-      ? "Подтвердите смену почты аккаунта"
+    heading: isPasswordReset
+      ? "Сброс пароля аккаунта"
+      : isEmailChange
+        ? "Подтвердите смену почты аккаунта"
       : isRegisterVerify
         ? "Подтвердите регистрацию аккаунта"
         : isAgencyInvite
           ? "Вас пригласили в Horeca.tech"
           : "Подтвердите почту и войдите в Horeca.tech",
     paragraphs: [
-      isEmailChange
-        ? `В существующем аккаунте Horeca.tech запрошена смена адреса электронной почты на этот адрес. Если это были вы — нажмите кнопку ниже (ссылка действует ${ttlMinutes} мин.). Все остальные активные сессии будут завершены.`
+      isPasswordReset
+        ? `Вы запросили сброс текущего пароля в Horeca.tech. Переход по кнопке ниже сбросит старый пароль, завершит остальные сессии и откроет форму задания нового пароля (ссылка действует ${ttlMinutes} мин.).`
+        : isEmailChange
+          ? `В существующем аккаунте Horeca.tech запрошена смена адреса электронной почты на этот адрес. Если это были вы — нажмите кнопку ниже (ссылка действует ${ttlMinutes} мин.). Все остальные активные сессии будут завершены.`
         : isRegisterVerify
           ? `На этот адрес зарегистрирован новый аккаунт Horeca.tech с паролем. Переход по кнопке ниже подтвердит почту и активирует созданный аккаунт (ссылка действует ${ttlLabel(ttlMinutes)}).`
           : isAgencyInvite
             ? `HR-агентство пригласило вас на платформу Horeca.tech. Перейдите по кнопке ниже, чтобы подтвердить профиль и видеть смены (ссылка действует ${ttlLabel(ttlMinutes)}).`
             : `Нажмите на кнопку ниже, чтобы подтвердить адрес электронной почты и войти в личный кабинет Horeca.tech. Ссылка действует ${ttlLabel(ttlMinutes)}.`,
     ],
-    ctaLabel: isEmailChange
-      ? "Подтвердить смену почты"
+    ctaLabel: isPasswordReset
+      ? "Сбросить пароль"
+      : isEmailChange
+        ? "Подтвердить смену почты"
       : isRegisterVerify
         ? "Подтвердить регистрацию"
         : isAgencyInvite
           ? "Принять приглашение"
           : "Подтвердить и войти",
     ctaUrl: url,
-    footnote: isEmailChange
-      ? "Если вы не запрашивали смену почты — НЕ нажимайте кнопку и просто удалите это письмо."
+    footnote: isPasswordReset
+      ? "Если вы не запрашивали сброс пароля — НЕ нажимайте кнопку и просто удалите это письмо."
+      : isEmailChange
+        ? "Если вы не запрашивали смену почты — НЕ нажимайте кнопку и просто удалите это письмо."
       : isRegisterVerify
         ? "Если вы не регистрировались в Horeca.tech — НЕ нажимайте кнопку и просто удалите письмо."
         : "Если вы не запрашивали это письмо — просто проигнорируйте его.",

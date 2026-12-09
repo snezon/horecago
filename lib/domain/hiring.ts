@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { effectiveHourlyRate } from "@/lib/domain/vms";
 
 export type HireResult =
   | "HIRED"
@@ -6,7 +7,9 @@ export type HireResult =
   | "ALREADY"
   | "NOT_FOUND"
   | "BLOCKED"
-  | "CONFLICT";
+  | "CONFLICT"
+  | "RATE_CHANGED"
+  | "SELF_HIRE";
 
 /**
  * Единственная точка найма на смену. Обеспечивает, что нельзя нанять больше
@@ -30,7 +33,11 @@ export async function hireApplication(
   applicationId: string,
   expectHrId?: string,
   expectOrgId?: string,
-  opts?: { now?: Date; disallowInitiator?: string },
+  opts?: {
+    now?: Date;
+    disallowInitiator?: string;
+    expectedQuotedHourlyRate?: number | null;
+  },
 ): Promise<HireResult> {
   for (let attempt = 0; attempt < 6; attempt++) {
     let res: HireResult | "RETRY";
@@ -38,7 +45,15 @@ export async function hireApplication(
       res = await prisma.$transaction(async (tx): Promise<HireResult | "RETRY"> => {
       const application = await tx.application.findUnique({
         where: { id: applicationId },
-        include: { shift: true },
+        include: {
+          shift: {
+            include: {
+              position: { select: { name: true } },
+              department: { select: { name: true } },
+              grade: { select: { serviceName: true } },
+            },
+          },
+        },
       });
       if (!application) return "NOT_FOUND";
       if (expectOrgId) {
@@ -53,6 +68,27 @@ export async function hireApplication(
       if (application.status !== "PENDING") return "NOT_FOUND";
 
       const shift = application.shift;
+
+      // Запрещаем самонайм: автор смены или участник команды отеля не может быть нанят на смену своего отеля
+      if (application.workerId === shift.hrId) {
+        return "SELF_HIRE";
+      }
+      if (shift.orgId) {
+        const selfMembership = await tx.membership.findUnique({
+          where: { userId_orgId: { userId: application.workerId, orgId: shift.orgId } },
+          select: { userId: true },
+        });
+        if (selfMembership) return "SELF_HIRE";
+      }
+
+      // Защита от подмены ставки в гонке (bait-and-switch): проверяем ставку, которую видел HR
+      if (
+        opts?.expectedQuotedHourlyRate !== undefined &&
+        (application.quotedHourlyRate ?? null) !== opts.expectedQuotedHourlyRate
+      ) {
+        return "RATE_CHANGED";
+      }
+
       if (opts?.now && shift.shiftEnd.getTime() <= opts.now.getTime()) {
         return "NOT_FOUND";
       }
@@ -103,9 +139,43 @@ export async function hireApplication(
       });
       if (claimed.count === 0) return "RETRY";
 
+      // Замораживаем финансовый снапшот договора/ставки на момент найма
+      const link =
+        shift.orgId && application.agencyId
+          ? await tx.hotelAgencyLink.findUnique({
+              where: {
+                clientOrgId_agencyOrgId: {
+                  clientOrgId: shift.orgId,
+                  agencyOrgId: application.agencyId,
+                },
+              },
+              select: { vatRate: true, commissionPct: true },
+            })
+          : null;
+      const snapshotHourlyRate = effectiveHourlyRate(application, shift);
+      const snapshotVatRate = link?.vatRate ?? 0;
+      const snapshotCommissionPct =
+        link?.commissionPct ?? (application.payoutChannel === "JUMP_DIRECT" ? 12 : 3);
+      const snapshotDepartmentName = shift.department?.name ?? "Без подразделения";
+      const snapshotServiceName =
+        shift.grade?.serviceName?.trim() || `Услуги персонала (${shift.position.name})`;
+
       const marked = await tx.application.updateMany({
-        where: { id: applicationId, status: "PENDING" },
-        data: { status: "HIRED" },
+        where: {
+          id: applicationId,
+          status: "PENDING",
+          ...(opts?.expectedQuotedHourlyRate !== undefined
+            ? { quotedHourlyRate: opts.expectedQuotedHourlyRate }
+            : {}),
+        },
+        data: {
+          status: "HIRED",
+          snapshotHourlyRate,
+          snapshotVatRate,
+          snapshotCommissionPct,
+          snapshotDepartmentName,
+          snapshotServiceName,
+        },
       });
       if (marked.count === 0) {
         await tx.shift.updateMany({

@@ -6,12 +6,15 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hasConsent } from "@/lib/domain/consent";
 import { canUploadFor } from "@/lib/domain/documents";
+import { agencyIdsOf } from "@/lib/domain/access";
+import { resubmitRevisionClearances } from "@/lib/domain/clearances";
 import { parseLocalDateInput } from "@/lib/datetime";
 import { appUrl } from "@/lib/app-url";
 import { verifySameOriginRequest } from "@/lib/csrf";
 import { matchesFileMagic } from "@/lib/file-magic";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { safeParseFormData } from "@/lib/validation/primitives";
+import { getUploadsDir } from "@/lib/uploads";
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAX_DOCS_PER_WORKER = 25;
@@ -121,7 +124,7 @@ export async function POST(req: NextRequest) {
   }
 
   const safeName = `${randomBytes(12).toString("hex")}${ext}`;
-  const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+  const uploadDir = getUploadsDir();
   await mkdir(uploadDir, { recursive: true });
   const diskPath = path.join(uploadDir, safeName);
   await writeFile(diskPath, buf);
@@ -148,6 +151,11 @@ export async function POST(req: NextRequest) {
     await unlink(diskPath).catch(() => {});
     throw err;
   }
+
+  // UX-1: после загрузки сканов автоматически возвращаем допуск СБ из REVISION обратно в PENDING
+  const uploaderAgencyId =
+    user.role === "AGENCY" ? (await agencyIdsOf(user.id))[0] ?? null : null;
+  await resubmitRevisionClearances(workerId, uploaderAgencyId).catch(() => {});
 
   const redirectTo = user.role === "AGENCY" ? "/agency/workers?ok=updated" : "/profile?doc=ok";
   return NextResponse.redirect(appUrl(redirectTo), 303);

@@ -117,7 +117,27 @@ export async function notifySecurityRejectedToAgency(params: {
         .filter((x): x is string => Boolean(x) && activeAgencySet.has(x!)),
     ),
   );
-  if (agencyIds.length === 0) return 0;
+  const isRevision = params.decision === "REVISION";
+  const reasonLine = params.reason?.trim() ? `Причина: ${params.reason.trim()}` : null;
+
+  // UX-1: если кандидат — прямой самозанятый (без агентства) и СБ вернула анкету на доработку (REVISION),
+  // уведомляем самого исполнителя, чтобы он загрузил/обновил документы в профиле.
+  // При финальном отказе REJECTED исполнителя по-прежнему НЕ уведомляем.
+  if (agencyIds.length === 0) {
+    if (!isRevision) return 0;
+    const res = await notify(params.workerId, {
+      kind: "SECURITY_REVISION",
+      title: `⚠️ Уточните данные для смены в «${params.orgName}»`,
+      body: [
+        `Отель «${params.orgName}» запросил уточнение или загрузку документов перед допуском на смену.`,
+        ...(reasonLine ? [reasonLine] : []),
+        "Загрузите недостающие сканы в разделе «Профиль» — после обновления анкета автоматически вернётся на проверку.",
+      ].join("\n"),
+      url: "/profile",
+      buttonText: "Открыть профиль",
+    });
+    return res.saved ? 1 : 0;
+  }
 
   const members = await prisma.membership.findMany({
     where: { orgId: { in: agencyIds } },
@@ -125,8 +145,6 @@ export async function notifySecurityRejectedToAgency(params: {
   });
   const uniqueUsers = Array.from(new Set(members.map((m) => m.userId)));
   const workerName = worker.name?.trim() || worker.email;
-  const isRevision = params.decision === "REVISION";
-  const reasonLine = params.reason?.trim() ? `Причина: ${params.reason.trim()}` : null;
 
   let sent = 0;
   await Promise.all(

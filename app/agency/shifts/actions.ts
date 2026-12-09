@@ -45,10 +45,8 @@ export async function submitAgencyCandidate(formData: FormData) {
   const homeAddress = String(formData.get("homeAddress") ?? "").trim().slice(0, 200) || null;
   let homeLat = parseCoord(formData.get("homeLat"));
   let homeLng = parseCoord(formData.get("homeLng"));
-  const jumpContractorId = String(formData.get("jumpContractorId") ?? "").trim().slice(0, 80) || null;
-  const rawNpdStatus = String(formData.get("npdStatus") ?? "").trim();
-  let npdStatus: string | null =
-    rawNpdStatus === "ACTIVE" || rawNpdStatus === "INACTIVE" ? rawNpdStatus : null;
+  // FIN-5: npdStatus и jumpContractorId заполняются только серверной синхронизацией с Jump.Finance, не из FormData
+  let npdStatus: string | null = null;
   const quotedHourlyRate = rateSchema.parse(formData.get("quotedHourlyRate"));
   const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
 
@@ -266,7 +264,7 @@ export async function submitAgencyCandidate(formData: FormData) {
     }
   }
 
-  let syncedJumpId = jumpContractorId;
+  let syncedJumpId: string | null = null;
   if (inn && validateRussianInn(inn)) {
     // Синхронизируем с общим Jump.Finance только для верифицированных агентств (H-1)
     const agencyOrg = await prisma.org.findUnique({
@@ -398,13 +396,12 @@ export async function submitAgencyCandidate(formData: FormData) {
   }
 
   // Если на смене включён авто-найм и окно сбора уже прошло — запускаем добор (H-6)
-  const autoHired = await autoHireOnApplication(submittedApp.id).catch(() => false);
+  await autoHireOnApplication(submittedApp.id).catch(() => false);
 
-  if (!autoHired) {
-    await notifyNewApplication(submittedApp.id).catch((err) =>
-      logNonCriticalError("agency.submitCandidate.notifyNewApp", err),
-    );
-  }
+  // M-2: уведомляем HR отеля и при обычном отклике, и при авто-найме (notifyNewApplication учитывает status === "HIRED")
+  await notifyNewApplication(submittedApp.id).catch((err) =>
+    logNonCriticalError("agency.submitCandidate.notifyNewApp", err),
+  );
   if (shift.orgId) {
     await notifySecurityPending({
       orgId: shift.orgId,

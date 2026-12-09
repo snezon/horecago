@@ -167,6 +167,8 @@ export async function getUserWorkspaces(
 
   // Личный кабинет исполнителя показываем только тем, у кого реально есть профиль исполнителя
   // или кто сейчас работает в роли WORKER (отелям и агентствам лишний пункт не нужен).
+  // UX-4: активным «Личный кабинет» считается только при userRole === "WORKER",
+  // иначе HR/AGENCY без организаций застревает в некликабельном пункте.
   if (workerProfile || userRole === "WORKER" || memberships.length === 0) {
     workspaces.push({
       orgId: null,
@@ -174,7 +176,7 @@ export async function getUserWorkspaces(
       orgType: "PERSONAL",
       roleLabel: "Исполнитель",
       department: null,
-      active: userRole === "WORKER" || effectiveActiveOrgId === null,
+      active: userRole === "WORKER",
     });
   }
 

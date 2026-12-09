@@ -8,7 +8,7 @@ const FALLBACK_ORIGIN = "http://localhost:3100";
  * в заголовке Location — человек после письма попадает в никуда.
  */
 export function appOrigin(): string {
-  return (process.env.APP_URL ?? FALLBACK_ORIGIN).replace(/\/+$/, "");
+  return (process.env.APP_URL?.trim() || FALLBACK_ORIGIN).replace(/\/+$/, "");
 }
 
 /** Абсолютный URL внутреннего пути вида `/onboarding/worker`. */

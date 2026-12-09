@@ -15,3 +15,71 @@ export async function setOrgVerified(formData: FormData) {
   await prisma.org.update({ where: { id: orgId }, data: { verified } });
   revalidatePath("/admin/orgs");
 }
+
+/**
+ * Аккредитация связи «Отель ↔ HR-агентство» администратором платформы (SEC-2 / UX-2).
+ */
+export async function adminLinkAgencyToHotel(formData: FormData) {
+  const user = await requireUser();
+  if (!user.emailVerifiedAt || !isAdmin(user.email)) return;
+
+  const clientOrgId = String(formData.get("clientOrgId") ?? "").trim();
+  const agencyOrgId = String(formData.get("agencyOrgId") ?? "").trim();
+  const contractNumber = String(formData.get("contractNumber") ?? "").trim() || null;
+  const contractDate = String(formData.get("contractDate") ?? "").trim() || null;
+  const rawComm = Number(String(formData.get("commissionPct") ?? "3").replace(",", "."));
+  const commissionPct = Number.isFinite(rawComm) ? Math.max(0, Math.min(30, rawComm)) : 3;
+  const rawVat = Number(formData.get("vatRate") ?? 0);
+  const vatRate = [0, 5, 7, 10, 20, 22].includes(rawVat) ? rawVat : 0;
+  const rawPayDays = Number(formData.get("paymentDays") ?? 14);
+  const paymentDays = Number.isFinite(rawPayDays) ? Math.min(90, Math.max(1, Math.round(rawPayDays))) : 14;
+  if (!clientOrgId || !agencyOrgId || clientOrgId === agencyOrgId) return;
+
+  const [clientOrg, agencyOrg] = await Promise.all([
+    prisma.org.findUnique({ where: { id: clientOrgId }, select: { type: true } }),
+    prisma.org.findUnique({ where: { id: agencyOrgId }, select: { type: true } }),
+  ]);
+  if (clientOrg?.type !== "CLIENT" || agencyOrg?.type !== "AGENCY") return;
+
+  await prisma.hotelAgencyLink.upsert({
+    where: { clientOrgId_agencyOrgId: { clientOrgId, agencyOrgId } },
+    update: {
+      contractNumber,
+      contractDate,
+      commissionPct,
+      vatRate,
+      paymentDays,
+      active: true,
+    },
+    create: {
+      clientOrgId,
+      agencyOrgId,
+      contractNumber,
+      contractDate,
+      commissionPct,
+      vatRate,
+      paymentDays,
+      active: true,
+    },
+  });
+  revalidatePath("/admin/orgs");
+  revalidatePath("/hr/settings");
+  revalidatePath("/agency/shifts");
+}
+
+export async function adminToggleAgencyLink(formData: FormData) {
+  const user = await requireUser();
+  if (!user.emailVerifiedAt || !isAdmin(user.email)) return;
+
+  const id = String(formData.get("id") ?? "").trim();
+  const active = String(formData.get("active")) === "true";
+  if (!id) return;
+
+  await prisma.hotelAgencyLink.updateMany({
+    where: { id },
+    data: { active },
+  });
+  revalidatePath("/admin/orgs");
+  revalidatePath("/hr/settings");
+  revalidatePath("/agency/shifts");
+}

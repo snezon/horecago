@@ -89,6 +89,8 @@ export async function leaveReview(
   }
 
   const subjectId = isEmployer ? application.workerId : shift.hrId;
+  // FIN-3: запрещаем оставлять отзыв самому себе
+  if (authorId === subjectId) return "NOT_PARTICIPANT";
   const workerId = application.workerId;
   const publishNow = blindOver(shift.shiftEnd, now);
 

@@ -271,41 +271,51 @@ export async function scanRussianDocumentWithYandex(params: {
     !passportNumber;
 
   if (needsLlm && fullText.trim().length >= 10) {
-    const gpt = await extractFieldsWithYandexGpt({
-      apiKey: params.apiKey,
-      folderId: params.folderId,
-      rawText: fullText,
-      kind: params.kind,
-    });
-    if (gpt) {
-      if (!fullName && gpt.fullName?.trim()) {
-        fullName = gpt.fullName
-          .trim()
-          .split(/\s+/)
-          .map(titleCaseRu)
-          .join(" ");
-      }
-      if (!birthDate && gpt.birthDate) {
-        birthDate = normalizeDateToIso(gpt.birthDate);
-      }
-      const gptSeries = (gpt.passportSeries ?? "").replace(/\D/g, "");
-      const gptNumber = (gpt.passportNumber ?? "").replace(/\D/g, "");
-      if (!passportSeries && gptSeries.length === 4) passportSeries = gptSeries;
-      if (!passportNumber && gptNumber.length === 6) passportNumber = gptNumber;
+    try {
+      const gpt = await extractFieldsWithYandexGpt({
+        apiKey: params.apiKey,
+        folderId: params.folderId,
+        rawText: fullText,
+        kind: params.kind,
+      });
+      if (gpt && typeof gpt === "object") {
+        // AI-3: безопасное приведение типов (LLM иногда возвращает числа без кавычек, например passportSeries: 4512)
+        const asStr = (v: unknown): string =>
+          typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "";
 
-      if (params.kind === "MED_BOOK") {
-        const gptLmk = (gpt.medBookNumber ?? "").replace(/\D/g, "");
-        if (gptLmk.length >= 6 && gptLmk.length <= 12) medBookNumber = gptLmk;
-        const gptExp = normalizeDateToIso(gpt.medBookExpiresAt);
-        if (gptExp) medBookExpiresAt = gptExp;
+        const gptFullName = asStr(gpt.fullName).trim();
+        if (!fullName && gptFullName) {
+          fullName = gptFullName
+            .split(/\s+/)
+            .map(titleCaseRu)
+            .join(" ");
+        }
+        const gptBirthDate = asStr(gpt.birthDate).trim();
+        if (!birthDate && gptBirthDate) {
+          birthDate = normalizeDateToIso(gptBirthDate);
+        }
+        const gptSeries = asStr(gpt.passportSeries).replace(/\D/g, "");
+        const gptNumber = asStr(gpt.passportNumber).replace(/\D/g, "");
+        if (!passportSeries && gptSeries.length === 4) passportSeries = gptSeries;
+        if (!passportNumber && gptNumber.length === 6) passportNumber = gptNumber;
+
+        if (params.kind === "MED_BOOK") {
+          const gptLmk = asStr(gpt.medBookNumber).replace(/\D/g, "");
+          if (gptLmk.length >= 6 && gptLmk.length <= 12) medBookNumber = gptLmk;
+          const gptExp = normalizeDateToIso(asStr(gpt.medBookExpiresAt));
+          if (gptExp) medBookExpiresAt = gptExp;
+        }
+        const gptHomeAddress = asStr(gpt.homeAddress).trim();
+        if (!homeAddress && gptHomeAddress) {
+          homeAddress = gptHomeAddress.slice(0, 200);
+        }
+        const gptInn = asStr(gpt.inn).replace(/\D/g, "");
+        if (!inn && gptInn.length === 12 && validateRussianInn(gptInn)) {
+          inn = gptInn;
+        }
       }
-      if (!homeAddress && gpt.homeAddress?.trim()) {
-        homeAddress = gpt.homeAddress.trim().slice(0, 200);
-      }
-      const gptInn = (gpt.inn ?? "").replace(/\D/g, "");
-      if (!inn && gptInn.length === 12 && validateRussianInn(gptInn)) {
-        inn = gptInn;
-      }
+    } catch (err) {
+      console.error("[yandex-ocr] GPT post-processing failed (preserving Vision/MRZ result):", err);
     }
   }
 

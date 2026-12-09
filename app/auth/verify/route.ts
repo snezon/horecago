@@ -157,6 +157,39 @@ export async function POST(req: NextRequest) {
     include: typeof include;
   }>>>;
 
+  // UX-3: Сброс забытого пароля по одноразовой ссылке purpose === "PASSWORD_RESET"
+  if (link.purpose === "PASSWORD_RESET") {
+    if (!link.targetUserId) {
+      return redirect303("/login?error=expired");
+    }
+    const targetOwner = await prisma.user.findUnique({
+      where: { id: link.targetUserId },
+      include,
+    });
+    if (!targetOwner || targetOwner.email.toLowerCase() !== link.email.toLowerCase()) {
+      return redirect303("/login?error=expired");
+    }
+    await prisma.$transaction([
+      prisma.session.deleteMany({ where: { userId: targetOwner.id } }),
+      prisma.user.update({
+        where: { id: targetOwner.id },
+        data: {
+          passwordHash: null,
+          failedLogins: 0,
+          lockedUntil: null,
+          emailVerifiedAt: targetOwner.emailVerifiedAt ?? new Date(),
+        },
+      }),
+    ]);
+    await createSession(targetOwner.id);
+    const resetTarget =
+      nextPath ||
+      (targetOwner.role === "AGENCY"
+        ? "/agency/settings?password=reset_ready"
+        : "/profile?password=reset_ready");
+    return redirect303(resetTarget);
+  }
+
   // Смена email разрешена СТРОГО по токену с purpose === "EMAIL_CHANGE" и targetUserId,
   // чтобы чужой pendingEmail не мог перехватить будущую обычную регистрацию жертвы.
   if (link.purpose === "EMAIL_CHANGE") {
@@ -255,6 +288,16 @@ export async function POST(req: NextRequest) {
         ? [
             prisma.messengerLinkToken.deleteMany({ where: { userId: targetId } }),
             prisma.pushSubscription.deleteMany({ where: { userId: targetId } }),
+            // SEC-1: если агентство предсоздало учётку с чужим реальным email и сразу повесило ACTIVE,
+            // при независимом входе настоящего владельца переводим такие связи в PENDING до его явного согласия 152-ФЗ.
+            prisma.representation.updateMany({
+              where: {
+                workerId: targetId,
+                status: "ACTIVE",
+                ...(link.agencyId ? { agencyId: { not: link.agencyId } } : {}),
+              },
+              data: { status: "PENDING", activatedAt: null },
+            }),
           ]
         : []),
       prisma.user.update({
@@ -277,6 +320,12 @@ export async function POST(req: NextRequest) {
       }),
     ]);
     user = (await prisma.user.findUnique({ where: { id: targetId }, include }))!;
+  } else if (user.failedLogins > 0 || user.lockedUntil) {
+    // UX-3: вход по магической ссылке снимает временную блокировку пароля
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { failedLogins: 0, lockedUntil: null },
+    });
   }
 
   // 152-ФЗ: автоматически активируем только приглашение того агентства, по ссылке которого

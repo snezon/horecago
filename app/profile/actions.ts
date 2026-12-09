@@ -14,6 +14,7 @@ import { unlinkMessenger } from "@/lib/domain/messenger-link";
 import { revokeRepresentation } from "@/lib/domain/representation";
 import { isSyntheticEmail, normalizePhone } from "@/lib/format";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { getUploadsDir } from "@/lib/uploads";
 
 export async function saveStaffProfile(formData: FormData) {
   const user = await requireUser();
@@ -142,7 +143,7 @@ export async function deleteDocument(formData: FormData) {
   const id = String(formData.get("id"));
   const doc = await prisma.document.findUnique({ where: { id } });
   if (!doc || doc.workerId !== user.id) return;
-  const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+  const uploadDir = getUploadsDir();
   const filePath = path.join(uploadDir, path.basename(doc.url));
   await unlink(filePath).catch(() => {});
   await prisma.document.delete({ where: { id } });

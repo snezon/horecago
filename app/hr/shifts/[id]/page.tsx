@@ -97,6 +97,7 @@ function CandidateDocuments({
               <a
                 href={d.url}
                 target="_blank"
+                rel="noopener noreferrer"
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-sm hover:bg-white ${expired ? "bg-red-50 border-red-300 text-red-800 hover:border-red-400" : "bg-ink-50 border-ink-200 text-ink-700 hover:border-ink-400"}`}
               >
                 <FileText className={`w-3.5 h-3.5 ${expired ? "text-red-500" : "text-ink-400"}`} />
@@ -284,14 +285,16 @@ export default async function HRShiftPage({
   const invitedPending = shift.applications.filter((a) => a.status === "PENDING" && a.initiator === "HR");
   const hired = shift.applications.filter((a) => a.status === "HIRED");
   const rejected = shift.applications.filter((a) => a.status === "REJECTED");
-  const isScheduleLocked = hired.some(
-    (a) =>
-      a.checkedInAt !== null ||
-      a.outcome !== null ||
-      a.supervisorConfirmedAt !== null ||
-      a.payoutStatus === "PAID" ||
-      a.payoutStatus === "PROCESSING",
-  );
+  const isScheduleLocked =
+    hired.length > 0 ||
+    hired.some(
+      (a) =>
+        a.checkedInAt !== null ||
+        a.outcome !== null ||
+        a.supervisorConfirmedAt !== null ||
+        a.payoutStatus === "PAID" ||
+        a.payoutStatus === "PROCESSING",
+    );
 
   const progress = (shift.hiredCount / shift.headcount) * 100;
 
@@ -325,7 +328,7 @@ export default async function HRShiftPage({
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>
             {searchParams.locked === "schedule"
-              ? "Описание и параметры смены сохранены, но расписание и ставка не изменены — по смене уже есть чекин, подтверждение или оплата."
+              ? "Описание и параметры смены сохранены, но расписание и ставка не изменены — на смену уже есть подтверждённые исполнители."
               : "Изменения смены сохранены."}
           </span>
         </div>
@@ -358,6 +361,21 @@ export default async function HRShiftPage({
       {searchParams.error === "invalid_time" && (
         <div className="card !bg-red-50 !border-red-200 text-sm text-red-800">
           Время окончания смены должно быть позже времени начала.
+        </div>
+      )}
+      {searchParams.error === "shift_started" && (
+        <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
+          Нельзя опубликовать заявку: время начала смены уже прошло. Перенесите дату/время и повторите публикацию.
+        </div>
+      )}
+      {searchParams.error === "rate_changed" && (
+        <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
+          Агентство изменило ставку кандидата, пока вы подтверждали заявку. Проверьте актуальную ставку ниже и подтвердите повторно.
+        </div>
+      )}
+      {searchParams.error === "self_hire" && (
+        <div className="card !bg-red-50 !border-red-200 text-sm text-red-800">
+          Нельзя нанять на смену участника команды этого же отеля.
         </div>
       )}
       {searchParams.file === "ok" && (
@@ -786,6 +804,11 @@ export default async function HRShiftPage({
                       <div className="flex gap-2 shrink-0">
                         <form action={hireApplicant}>
                           <input type="hidden" name="appId" value={a.id} />
+                          <input
+                            type="hidden"
+                            name="expectedQuotedHourlyRate"
+                            value={a.quotedHourlyRate ?? ""}
+                          />
                           <button className="btn-accent">
                             <CheckCircle2 className="w-4 h-4" />
                             Подтвердить

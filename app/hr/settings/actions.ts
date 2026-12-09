@@ -19,6 +19,7 @@ import { createMagicLink } from "@/lib/auth-token";
 import { sendEmail } from "@/lib/email";
 import { renderBrandedEmail } from "@/lib/email-template";
 import { isAdmin } from "@/lib/domain/access";
+import { requirePlatformAdmin } from "@/lib/guards";
 import { isSyntheticEmail } from "@/lib/format";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { appUrl } from "@/lib/app-url";
@@ -377,9 +378,15 @@ export async function deletePositionGrade(formData: FormData) {
   redirect("/hr/settings?tab=catalogs&saved=department");
 }
 
+/**
+ * SEC-2: Привязка аккредитованных агентств и настройка комиссии/НДС — только администратор платформы.
+ * Управление перенесено в `/admin/orgs` (adminLinkAgencyToHotel / adminToggleAgencyLink).
+ */
 export async function linkAgencyToHotel(formData: FormData) {
-  const { ctx } = await requireTeamAccess();
-  const agencyOrgId = String(formData.get("agencyOrgId") ?? "");
+  await requirePlatformAdmin();
+  const clientOrgId = String(formData.get("clientOrgId") ?? "").trim();
+  const agencyOrgId = String(formData.get("agencyOrgId") ?? "").trim();
+  if (!clientOrgId || !agencyOrgId || clientOrgId === agencyOrgId) return;
   const contractNumber = String(formData.get("contractNumber") ?? "").trim() || null;
   const contractDate = String(formData.get("contractDate") ?? "").trim() || null;
   const rawComm = Number(String(formData.get("commissionPct") ?? "3").replace(",", "."));
@@ -390,10 +397,9 @@ export async function linkAgencyToHotel(formData: FormData) {
   const paymentDays = Number.isFinite(rawPayDays) ? Math.min(90, Math.max(1, Math.round(rawPayDays))) : 14;
   const rawPriority = Number(formData.get("priority") ?? 1);
   const priority = Number.isFinite(rawPriority) ? Math.min(100, Math.max(1, Math.round(rawPriority))) : 1;
-  if (!agencyOrgId) return;
 
   await prisma.hotelAgencyLink.upsert({
-    where: { clientOrgId_agencyOrgId: { clientOrgId: ctx.org.id, agencyOrgId } },
+    where: { clientOrgId_agencyOrgId: { clientOrgId, agencyOrgId } },
     update: {
       contractNumber,
       contractDate,
@@ -404,7 +410,7 @@ export async function linkAgencyToHotel(formData: FormData) {
       active: true,
     },
     create: {
-      clientOrgId: ctx.org.id,
+      clientOrgId,
       agencyOrgId,
       contractNumber,
       contractDate,
@@ -415,19 +421,21 @@ export async function linkAgencyToHotel(formData: FormData) {
       active: true,
     },
   });
+  revalidatePath("/admin/orgs");
   revalidatePath("/hr/settings");
 }
 
 export async function toggleAgencyLink(formData: FormData) {
-  const { ctx } = await requireTeamAccess();
+  await requirePlatformAdmin();
   const id = String(formData.get("id") ?? "");
   const active = String(formData.get("active")) === "true";
   if (!id) return;
 
   await prisma.hotelAgencyLink.updateMany({
-    where: { id, clientOrgId: ctx.org.id },
+    where: { id },
     data: { active },
   });
+  revalidatePath("/admin/orgs");
   revalidatePath("/hr/settings");
 }
 

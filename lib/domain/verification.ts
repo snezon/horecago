@@ -133,9 +133,9 @@ export async function runCandidateVerification(params: {
           ? "WARN"
           : "FAIL";
   const passportMessage = pCheck.valid
-    ? `Паспорт ${profile?.passportSeries} ${profile?.passportNumber} — формат корректен${process.env.VERIFICATION_API_KEY ? " (передан в API МВД)" : " (ожидает API-ключ SpectrumData/CheckPerson для сверки с МВД)"}`
+    ? `Паспорт ${profile?.passportSeries} ${profile?.passportNumber} — формат корректен (предпроверка; внешняя сверка с базой МВД не подключена)`
     : passportDoc
-      ? "Скан паспорта есть — введите серию и номер (4+6 цифр) для автопроверки МВД и Jump"
+      ? "Скан паспорта есть — введите серию и номер (4+6 цифр) для предпроверки и Jump"
       : pCheck.reason || "Нет паспортных данных";
 
   // 2. ИНН + Jump.Finance (Т-Банк) / НПД
@@ -143,14 +143,21 @@ export async function runCandidateVerification(params: {
   const innOk = validateRussianInn(inn);
   let jumpRes: Awaited<ReturnType<typeof syncContractorToJump>> | null = null;
   if (innOk) {
-    jumpRes = await syncContractorToJump({
-      fullName: worker.name || worker.email,
-      phone: worker.phone || "",
-      inn,
-      birthDate: profile?.birthDate,
-      passportSeries: profile?.passportSeries,
-      passportNumber: profile?.passportNumber,
+    // SEC-6 / H-2: синхронизируем с общим Jump.Finance только для верифицированных организаций
+    const org = await prisma.org.findUnique({
+      where: { id: params.orgId },
+      select: { verified: true },
     });
+    if (org?.verified) {
+      jumpRes = await syncContractorToJump({
+        fullName: worker.name || worker.email,
+        phone: worker.phone || "",
+        inn,
+        birthDate: profile?.birthDate,
+        passportSeries: profile?.passportSeries,
+        passportNumber: profile?.passportNumber,
+      });
+    }
   }
 
   const innStatus: "OK" | "WARN" | "FAIL" = !inn

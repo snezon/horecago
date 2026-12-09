@@ -5,12 +5,16 @@ let cached: Transporter | null = null;
 
 function getTransport(): Transporter | null {
   if (cached) return cached;
-  const host = process.env.SMTP_HOST;
+  const host = process.env.SMTP_HOST?.trim();
   if (!host) return null;
+  const parsedPort = Number(process.env.SMTP_PORT?.trim());
+  const port = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : 465;
+  const rawSecure = process.env.SMTP_SECURE?.trim().toLowerCase();
+  const secure = rawSecure ? rawSecure === "true" : port === 465;
   cached = nodemailer.createTransport({
     host,
-    port: Number(process.env.SMTP_PORT ?? 465),
-    secure: (process.env.SMTP_SECURE ?? "true") === "true",
+    port,
+    secure,
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 15_000,

@@ -357,14 +357,18 @@ function ApplicationStatus({
           <div>
             <div className="font-semibold">Заявка отправлена</div>
             <p className="text-sm text-ink-600 mt-1">
-              Ожидайте подтверждения от отеля — прямые контакты менеджера откроются сразу после утверждения выхода.
+              {app.initiator === "AGENCY"
+                ? "Заявку подало ваше HR-агентство. Ожидайте подтверждения от отеля — для отмены свяжитесь с менеджером агентства."
+                : "Ожидайте подтверждения от отеля — прямые контакты менеджера откроются сразу после утверждения выхода."}
             </p>
           </div>
         </div>
-        <form action={withdrawApplication}>
-          <input type="hidden" name="appId" value={app.id} />
-          <button className="btn-secondary !py-1.5 !px-3.5 text-xs">Отозвать заявку</button>
-        </form>
+        {app.initiator === "WORKER" && (
+          <form action={withdrawApplication}>
+            <input type="hidden" name="appId" value={app.id} />
+            <button className="btn-secondary !py-1.5 !px-3.5 text-xs">Отозвать заявку</button>
+          </form>
+        )}
       </div>
     </div>
   );

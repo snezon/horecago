@@ -12,7 +12,10 @@ export default async function NotificationsPage() {
   if (!user) redirect("/login");
 
   const items = await listNotifications(user.id);
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
+  const publicKey =
+    process.env.VAPID_PUBLIC_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ||
+    "";
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">

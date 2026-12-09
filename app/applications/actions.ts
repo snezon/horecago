@@ -75,7 +75,15 @@ export async function declineInvitation(formData: FormData) {
   if (!app || app.workerId !== user.id) return;
   if (app.initiator !== "HR" || app.status !== "PENDING") return;
 
-  await prisma.application.update({ where: { id: appId }, data: { status: "REJECTED" } });
+  await prisma.application.updateMany({
+    where: {
+      id: appId,
+      workerId: user.id,
+      initiator: "HR",
+      status: "PENDING",
+    },
+    data: { status: "REJECTED" },
+  });
   revalidatePath("/applications");
   revalidatePath(`/shift/${app.shiftId}`);
 }

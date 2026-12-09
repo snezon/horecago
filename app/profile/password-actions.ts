@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCurrentSession, requireUser } from "@/lib/auth";
 import { setPassword, removePassword } from "@/lib/domain/password-auth";
+import { createMagicLink } from "@/lib/auth-token";
+import { isSyntheticEmail } from "@/lib/format";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 function resolvePasswordReturnPath(raw: FormDataEntryValue | null, role: string): string {
   const s = typeof raw === "string" ? raw.trim() : "";
@@ -36,4 +39,38 @@ export async function dropPassword(formData: FormData) {
 
   revalidatePath(basePath);
   redirect(`${basePath}?password=removed`);
+}
+
+/**
+ * UX-3: Отправка одноразовой ссылки для сброса забытого пароля на подтверждённую почту.
+ */
+export async function requestPasswordReset(formData: FormData) {
+  const user = await requireUser();
+  const basePath = resolvePasswordReturnPath(formData.get("returnTo"), user.role);
+
+  if (isSyntheticEmail(user.email)) {
+    redirect(`${basePath}?password=reset_need_email`);
+  }
+
+  const rl = checkRateLimit({
+    key: `password-reset:${user.id}`,
+    windowMs: 10 * 60_000,
+    max: 3,
+  });
+  if (!rl.allowed) {
+    redirect(`${basePath}?password=rate_limited`);
+  }
+
+  const magicRole =
+    user.role === "AGENCY" ? "AGENCY" : user.role === "HR" ? "CLIENT" : "WORKER";
+  await createMagicLink(
+    user.email,
+    magicRole,
+    undefined,
+    30,
+    `${basePath}?password=reset_ready`,
+    { purpose: "PASSWORD_RESET", targetUserId: user.id },
+  ).catch(() => {});
+
+  redirect(`${basePath}?password=reset_sent`);
 }

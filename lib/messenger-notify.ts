@@ -95,7 +95,10 @@ export async function sendTelegramNotification(
   if (!botToken || !chatId) return false;
 
   const targetUrl = appUrl(payload.url || "/").toString();
-  const text = `<b>${escapeHtml(payload.title)}</b>\n\n${escapeHtml(payload.body)}`;
+  // AI-6: обрезаем исходный plain text ДО escapeHtml(), чтобы никогда не разрезать HTML-теги/сущности
+  const safeTitle = escapeHtml(payload.title.slice(0, 300));
+  const safeBody = escapeHtml(payload.body.slice(0, 2800));
+  const text = `<b>${safeTitle}</b>\n\n${safeBody}`;
 
   try {
     const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
@@ -103,7 +106,7 @@ export async function sendTelegramNotification(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: chatId,
-        text: text.slice(0, 4000),
+        text,
         parse_mode: "HTML",
         disable_web_page_preview: true,
         reply_markup: {

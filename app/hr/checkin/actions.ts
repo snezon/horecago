@@ -152,8 +152,8 @@ export async function confirmCheckoutAndRate(
   }
 
   const now = new Date();
-  if (now.getTime() < app.shift.shiftStart.getTime() - 4 * 3_600_000) {
-    return { ok: false, error: "Смена ещё не началась — подтверждение часов станет доступно в день смены" };
+  if (now.getTime() < app.shift.shiftStart.getTime()) {
+    return { ok: false, error: "Смена ещё не началась — подтверждение часов и невыхода доступно после времени начала смены" };
   }
 
   const planned = plannedHoursOf(app.shift);
@@ -163,7 +163,10 @@ export async function confirmCheckoutAndRate(
     return { ok: false, error: "Укажите фактически отработанные часы (или 0 для невыхода)" };
   }
   const rawHours = Number(rawHoursStr);
-  const maxAllowedHours = app.shift.kind === "HOURLY" ? Math.max(24, Math.ceil(planned * 2)) : 240;
+  const maxAllowedHours =
+    app.shift.kind === "HOURLY"
+      ? Math.max(24, Math.ceil(planned * 2))
+      : Math.max(240, Math.ceil(planned * 1.5));
   if (!Number.isFinite(rawHours) || rawHours < 0 || rawHours > maxAllowedHours) {
     return {
       ok: false,
@@ -242,17 +245,20 @@ export async function confirmCheckoutAndRate(
 
       const existingHrReview = await tx.review.findFirst({
         where: { shiftId: app.shiftId, authorRole: "HR", subjectId: app.workerId },
-        select: { id: true },
+        select: { id: true, publishedAt: true },
       });
       if (existingHrReview) {
-        await tx.review.update({
-          where: { id: existingHrReview.id },
-          data: {
-            rating: supervisorRating,
-            text: supervisorNote,
-            ...(shouldPublish ? { publishedAt: now } : {}),
-          },
-        });
+        // Не перезаписываем уже опубликованный отзыв (защита слепоты отзывов, FIN-4)
+        if (!existingHrReview.publishedAt) {
+          await tx.review.update({
+            where: { id: existingHrReview.id },
+            data: {
+              rating: supervisorRating,
+              text: supervisorNote,
+              ...(shouldPublish ? { publishedAt: now } : {}),
+            },
+          });
+        }
       } else {
         await tx.review.create({
           data: {

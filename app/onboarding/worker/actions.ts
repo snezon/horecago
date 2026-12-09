@@ -13,6 +13,7 @@ import { geocodeAddress } from "@/lib/domain/geo";
 import { normalizeDigits, validateRussianInn } from "@/lib/domain/verification";
 import { syncContractorToJump } from "@/lib/domain/jump-finance";
 import { normalizePhone, parseCoord } from "@/lib/format";
+import { resubmitRevisionClearances } from "@/lib/domain/clearances";
 
 export async function saveWorkerOnboarding(formData: FormData) {
   const user = await requireUser();
@@ -175,6 +176,8 @@ export async function saveWorkerOnboarding(formData: FormData) {
     }
   });
   await reindexWorker(user.id, city, metro);
+  // UX-1: если по кандидату СБ ранее вернула REVISION, возвращаем анкету в очередь СБ после обновления профиля
+  await resubmitRevisionClearances(user.id).catch(() => {});
 
   if (consentTicked) {
     await recordConsent(user.id);

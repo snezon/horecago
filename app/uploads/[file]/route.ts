@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { canViewDocumentUrl } from "@/lib/domain/documents";
 import { recordPiiAccess } from "@/lib/audit";
 import { clientIpOf } from "@/lib/rate-limit";
+import { getUploadsDir } from "@/lib/uploads";
 
 const INLINE_IMAGE_MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -44,7 +45,7 @@ export async function GET(req: NextRequest, { params }: { params: { file: string
     });
   }
 
-  const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+  const uploadDir = getUploadsDir();
   const filePath = path.join(uploadDir, filename);
   const ext = path.extname(filename).toLowerCase();
   const inlineMime = INLINE_IMAGE_MIME[ext];

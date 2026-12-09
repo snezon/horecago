@@ -196,6 +196,17 @@ export async function setWorkerListStatus(formData: FormData) {
   if (!workerId || !["NONE", "TOP", "BLACKLIST"].includes(listStatus)) return;
   if (!(await workerRelatedToOrg(workerId, ctx.org.id))) return;
 
+  // SEC-5 / H-4: снятие с Чёрного списка (BLACKLIST -> NONE/TOP) разрешено только СБ (право SECURITY)
+  if (!ctx.can("SECURITY")) {
+    const existing = await prisma.workerOrgClearance.findUnique({
+      where: { orgId_workerId: { orgId: ctx.org.id, workerId } },
+      select: { listStatus: true },
+    });
+    if (existing?.listStatus === "BLACKLIST" && listStatus !== "BLACKLIST") {
+      redirect(ctx.can("CHECKIN") ? "/hr/checkin" : "/hr/analytics");
+    }
+  }
+
   await prisma.workerOrgClearance.upsert({
     where: { orgId_workerId: { orgId: ctx.org.id, workerId } },
     update: { listStatus, ...(gradeNote !== undefined ? { gradeNote } : {}) },

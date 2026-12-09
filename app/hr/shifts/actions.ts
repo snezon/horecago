@@ -20,6 +20,7 @@ import { geocodeAddress } from "@/lib/domain/geo";
 import { notify } from "@/lib/domain/notify";
 import { shiftLabel } from "@/lib/datetime";
 import { isAgencyPlaceholderEmail } from "@/lib/format";
+import { getUploadsDir } from "@/lib/uploads";
 
 function parseWhen(formData: FormData): {
   kind: ShiftKind;
@@ -300,7 +301,7 @@ export async function publishShiftToAgencies(formData: FormData) {
   if (!shift || shift.status !== "REQUESTED") return;
   const now = new Date();
   if (shift.shiftStart.getTime() <= now.getTime()) {
-    redirect(`/hr/shifts/${shift.id}?error=invalid_time`);
+    redirect(`/hr/shifts/${shift.id}?error=shift_started`);
   }
 
   await prisma.shift.update({
@@ -367,52 +368,58 @@ export async function cancelShift(formData: FormData) {
     if (deleted.count === 0) {
       redirect(`/hr/shifts/${id}`);
     }
-    const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+    const uploadDir = getUploadsDir();
     await Promise.all(
       files.map((f) => unlink(path.join(uploadDir, path.basename(f.url))).catch(() => {})),
     );
   } else {
-    // Запрещаем отменять смену, если по ней уже есть чекин, подтверждённый исход или оплата (H-7)
-    const activeBillingApp = await prisma.application.findFirst({
-      where: {
-        shiftId: shift.id,
-        status: "HIRED",
-        OR: [
-          { checkedInAt: { not: null } },
-          { outcome: { not: null } },
-          { supervisorConfirmedAt: { not: null } },
-          { payoutStatus: { in: ["PAID", "PROCESSING"] } },
-        ],
-      },
-      select: { id: true },
+    // Атомарная проверка и отмена смены внутри транзакции (защита от TOCTOU с чекином/оплатой)
+    const cancelTx = await prisma.$transaction(async (tx) => {
+      const activeBillingApp = await tx.application.findFirst({
+        where: {
+          shiftId: shift.id,
+          status: "HIRED",
+          OR: [
+            { checkedInAt: { not: null } },
+            { outcome: { not: null } },
+            { supervisorConfirmedAt: { not: null } },
+            { payoutStatus: { in: ["PAID", "PROCESSING"] } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (activeBillingApp) {
+        return { locked: true as const, hiredToReleaseIds: [] as string[] };
+      }
+      await tx.shift.update({
+        where: { id: shift.id },
+        data: { status: "CANCELLED" },
+      });
+      await tx.application.updateMany({
+        where: { shiftId: shift.id, status: "PENDING" },
+        data: { status: "REJECTED" },
+      });
+      const hiredToRelease = await tx.application.findMany({
+        where: {
+          shiftId: shift.id,
+          status: "HIRED",
+          checkedInAt: null,
+          outcome: null,
+          supervisorConfirmedAt: null,
+          payoutStatus: { notIn: ["PAID", "PROCESSING"] },
+        },
+        select: { id: true },
+      });
+      return { locked: false as const, hiredToReleaseIds: hiredToRelease.map((a) => a.id) };
     });
-    if (activeBillingApp) {
+
+    if (cancelTx.locked) {
       redirect(`/hr/shifts/${id}?error=cancel_locked`);
     }
-    // Отменяем смену отдельным статусом CANCELLED (не перегружая CLOSED) и снимаем неподтверждённые/неначатые заявки
-    await prisma.shift.update({
-      where: { id: shift.id },
-      data: { status: "CANCELLED" },
-    });
-    await prisma.application.updateMany({
-      where: { shiftId: shift.id, status: "PENDING" },
-      data: { status: "REJECTED" },
-    });
-    const hiredToRelease = await prisma.application.findMany({
-      where: {
-        shiftId: shift.id,
-        status: "HIRED",
-        checkedInAt: null,
-        outcome: null,
-        supervisorConfirmedAt: null,
-        payoutStatus: { notIn: ["PAID", "PROCESSING"] },
-      },
-      select: { id: true },
-    });
-    for (const app of hiredToRelease) {
-      const released = await releaseHire(app.id, user.id, ctx.org.id);
+    for (const appIdToRelease of cancelTx.hiredToReleaseIds) {
+      const released = await releaseHire(appIdToRelease, user.id, ctx.org.id);
       if (released === "RELEASED") {
-        await notifyHireReleased(app.id).catch(() => {});
+        await notifyHireReleased(appIdToRelease).catch(() => {});
       }
     }
   }
@@ -598,7 +605,8 @@ export async function updateShift(formData: FormData) {
       select: { id: true },
     });
 
-    const isLocked = Boolean(lockedApp);
+    // Блокируем изменение ставки и расписания, если уже есть нанятые исполнители (hiredCount > 0) или чекин/оплата
+    const isLocked = Boolean(lockedApp) || freshShift.hiredCount > 0;
     const finalHourlyRate = isLocked ? freshShift.hourlyRate : hourlyRate;
     const finalPayment = isLocked ? freshShift.payment : payment;
     const finalShiftStart = isLocked ? freshShift.shiftStart : shiftStart;
@@ -688,10 +696,29 @@ export async function hireApplicant(formData: FormData) {
   const app = await prisma.application.findUnique({ where: { id: appId } });
   if (!app || app.initiator === "HR") return;
 
+  // Защита от гонки подмены ставки (FIN-1): проверяем ставку, которую видел HR в момент клика
+  let expectedQuotedHourlyRate: number | null | undefined = undefined;
+  if (formData.has("expectedQuotedHourlyRate")) {
+    const rawExpected = String(formData.get("expectedQuotedHourlyRate") ?? "").trim();
+    if (rawExpected === "") {
+      expectedQuotedHourlyRate = null;
+    } else {
+      const parsed = Number(rawExpected);
+      expectedQuotedHourlyRate = Number.isFinite(parsed) ? Math.round(parsed) : null;
+    }
+  }
+
   const result = await hireApplication(appId, user.id, ctx.org.id, {
     now: new Date(),
     disallowInitiator: "HR",
+    expectedQuotedHourlyRate,
   });
+  if (result === "RATE_CHANGED") {
+    redirect(`/hr/shifts/${app.shiftId}?error=rate_changed`);
+  }
+  if (result === "SELF_HIRE") {
+    redirect(`/hr/shifts/${app.shiftId}?error=self_hire`);
+  }
   if (result === "NO_SEATS") {
     redirect(`/hr/shifts/${app.shiftId}?error=no_seats`);
   }
@@ -766,10 +793,26 @@ export async function inviteRecommendedWorker(
     }),
     prisma.user.findFirst({
       where: { id: workerId, role: "WORKER" },
-      select: { id: true, email: true, name: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        consentedAt: true,
+        workerProfile: { select: { isLookingForWork: true } },
+      },
     }),
   ]);
   if (!shift || !targetWorker) return { ok: false };
+  // M-5: запрещаем приглашать на уже начавшуюся или полностью укомплектованную смену
+  if (shift.shiftStart.getTime() <= Date.now() || shift.hiredCount >= shift.headcount) {
+    return { ok: false };
+  }
+  // Запрещаем самоприглашение участника команды отеля
+  const selfOrgMember = await prisma.membership.findUnique({
+    where: { userId_orgId: { userId: workerId, orgId: ctx.org.id } },
+    select: { userId: true },
+  });
+  if (selfOrgMember || workerId === shift.hrId) return { ok: false };
 
   // Проверяем допуск СБ и ЧС отеля — нельзя пригласить заблокированного исполнителя
   const elig = await checkWorkerEligibility(ctx.org.id, workerId);
@@ -820,6 +863,11 @@ export async function inviteRecommendedWorker(
     );
     revalidatePath(`/hr/shifts/${shift.id}`);
     return { ok: true, kind: "agency_notified" };
+  }
+
+  // 152-ФЗ (M-5): самостоятельного работника (без ACTIVE-агентства) можно приглашать только при наличии согласия и открытого профиля
+  if (!agencyId && (!targetWorker.consentedAt || !targetWorker.workerProfile?.isLookingForWork)) {
+    return { ok: false };
   }
 
   // Атомарная запись без TOCTOU-перезаписи параллельной HIRED или PENDING заявки (C-2)

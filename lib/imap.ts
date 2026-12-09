@@ -6,13 +6,16 @@ export interface RawMessage {
 }
 
 function config() {
+  const smtpHost = process.env.SMTP_HOST?.trim() || "";
   const host =
-    process.env.IMAP_HOST ??
-    (process.env.SMTP_HOST ?? "").replace(/^smtp\./, "imap.");
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+    process.env.IMAP_HOST?.trim() ||
+    smtpHost.replace(/^smtp\./, "imap.");
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.trim();
   if (!host || !user || !pass) return null;
-  return { host, port: Number(process.env.IMAP_PORT ?? 993), user, pass };
+  const parsedPort = Number(process.env.IMAP_PORT?.trim());
+  const port = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : 993;
+  return { host, port, user, pass };
 }
 
 /**

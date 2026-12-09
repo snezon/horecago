@@ -21,21 +21,23 @@ export function plannedHoursOf(shift: {
   workHoursPerDay: number | null;
 }): number {
   const rawHours = (shift.shiftEnd.getTime() - shift.shiftStart.getTime()) / 3_600_000;
-  if (shift.kind === "DAILY" && shift.workHoursPerDay) {
+  if (shift.kind === "DAILY") {
     const days = Math.max(1, Math.round(rawHours / 24));
-    return days * shift.workHoursPerDay;
+    const perDay = shift.workHoursPerDay && shift.workHoursPerDay > 0 ? shift.workHoursPerDay : 12;
+    return days * perDay;
   }
   return Math.max(1, Math.round(rawHours * 100) / 100);
 }
 
 /**
  * Итоговая часовая ставка для расчёта табеля и УПД:
- * 1) ставка, предложенная агентством в отклике (`quotedHourlyRate`),
- * 2) либо целевая часовая ставка смены (`shift.hourlyRate`),
- * 3) либо расчёт из `shift.payment / plannedHours`.
+ * 1) замороженная ставка на момент найма (`snapshotHourlyRate`),
+ * 2) ставка, предложенная агентством в отклике (`quotedHourlyRate`),
+ * 3) целевая часовая ставка смены (`shift.hourlyRate`),
+ * 4) расчёт из `shift.payment / plannedHours`.
  */
 export function effectiveHourlyRate(
-  app: { quotedHourlyRate: number | null },
+  app: { quotedHourlyRate: number | null; snapshotHourlyRate?: number | null },
   shift: {
     hourlyRate: number | null;
     payment: number;
@@ -45,6 +47,9 @@ export function effectiveHourlyRate(
     workHoursPerDay: number | null;
   },
 ): number {
+  if (app.snapshotHourlyRate && Number.isFinite(app.snapshotHourlyRate) && app.snapshotHourlyRate > 0) {
+    return Math.round(app.snapshotHourlyRate);
+  }
   if (app.quotedHourlyRate && Number.isFinite(app.quotedHourlyRate) && app.quotedHourlyRate > 0) {
     return Math.round(app.quotedHourlyRate);
   }
@@ -250,18 +255,24 @@ export async function buildHotelTimesheet(params: {
     const hourlyRate = effectiveHourlyRate(app, shift);
 
     const link = app.agencyId ? linkByAgencyId.get(app.agencyId) : undefined;
-    // Для открытого рынка (без индивидуального договора HotelAgencyLink) единый стандарт: НДС 0%, комиссия 3%, 14 дн.
-    const vatRate = link?.vatRate ?? 0;
-    const commissionPct = link?.commissionPct ?? (app.payoutChannel === "JUMP_DIRECT" ? 12 : 3);
+    // Используем замороженный на момент найма финансовый снапшот (если есть),
+    // иначе откатываемся к текущему договору или стандарту открытого рынка (НДС 0%, комиссия 3%/12%).
+    const vatRate = app.snapshotVatRate ?? link?.vatRate ?? 0;
+    const commissionPct =
+      app.snapshotCommissionPct ??
+      link?.commissionPct ??
+      (app.payoutChannel === "JUMP_DIRECT" ? 12 : 3);
 
     const subtotal = roundMoney(actualHours * hourlyRate);
     const vatAmount = roundMoney((subtotal * vatRate) / 100);
     const totalWithVat = roundMoney(subtotal + vatAmount);
     const commissionAmount = roundMoney((subtotal * commissionPct) / 100);
 
-    const departmentName = shift.department?.name ?? "Без подразделения";
+    const departmentName =
+      app.snapshotDepartmentName ?? shift.department?.name ?? "Без подразделения";
     const serviceName =
-      shift.grade?.serviceName?.trim() || `Услуги персонала (${shift.position.name})`;
+      app.snapshotServiceName ??
+      (shift.grade?.serviceName?.trim() || `Услуги персонала (${shift.position.name})`);
 
     const agencyKey =
       app.agencyId ?? (app.payoutChannel === "JUMP_DIRECT" ? "__JUMP_DIRECT__" : "__DIRECT__");

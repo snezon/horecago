@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/guards";
-import { setOrgVerified } from "./actions";
+import { setOrgVerified, adminLinkAgencyToHotel, adminToggleAgencyLink } from "./actions";
 
 const TYPE_LABELS: Record<string, string> = {
   CLIENT: "Заказчик",
@@ -12,12 +12,23 @@ export const dynamic = "force-dynamic";
 export default async function AdminOrgsPage() {
   await requirePlatformAdmin();
 
-  const orgs = await prisma.org.findMany({
-    orderBy: [{ verified: "asc" }, { createdAt: "desc" }],
-    include: {
-      memberships: { include: { user: true }, where: { role: "OWNER" } },
-    },
-  });
+  const [orgs, links] = await Promise.all([
+    prisma.org.findMany({
+      orderBy: [{ verified: "asc" }, { createdAt: "desc" }],
+      include: {
+        memberships: { include: { user: true }, where: { role: "OWNER" } },
+      },
+    }),
+    prisma.hotelAgencyLink.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        clientOrg: { select: { id: true, name: true } },
+        agencyOrg: { select: { id: true, name: true } },
+      },
+    }),
+  ]);
+  const clientOrgs = orgs.filter((o) => o.type === "CLIENT");
+  const agencyOrgs = orgs.filter((o) => o.type === "AGENCY");
 
   return (
     <div className="space-y-8">
@@ -77,6 +88,105 @@ export default async function AdminOrgsPage() {
           </table>
         </div>
       )}
+
+      <div className="space-y-4">
+        <div>
+          <h2 className="text-xl font-bold text-ink-900">Аккредитация «Отель ↔ Агентство»</h2>
+          <p className="text-sm text-ink-500">
+            Только администратор платформы привязывает агентства к отелям и задаёт ставку комиссии/НДС по договору.
+          </p>
+        </div>
+
+        {clientOrgs.length > 0 && agencyOrgs.length > 0 && (
+          <form action={adminLinkAgencyToHotel} className="card grid sm:grid-cols-6 gap-3 items-end">
+            <div className="sm:col-span-2">
+              <label className="label">Отель (заказчик)</label>
+              <select name="clientOrgId" className="input" required>
+                {clientOrgs.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">HR-агентство</label>
+              <select name="agencyOrgId" className="input" required>
+                {agencyOrgs.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">НДС (%)</label>
+              <select name="vatRate" defaultValue="0" className="input">
+                <option value="0">0%</option>
+                <option value="5">5%</option>
+                <option value="7">7%</option>
+                <option value="10">10%</option>
+                <option value="20">20%</option>
+                <option value="22">22%</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">Комиссия (%)</label>
+              <input name="commissionPct" type="number" step="0.5" min="0" max="30" defaultValue="3" className="input" />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Номер договора</label>
+              <input name="contractNumber" placeholder="№ 12/2026" className="input" />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Дата договора</label>
+              <input name="contractDate" placeholder="01.05.2026" className="input" />
+            </div>
+            <div className="sm:col-span-2">
+              <button className="btn-primary w-full">Сохранить связь</button>
+            </div>
+          </form>
+        )}
+
+        {links.length > 0 && (
+          <div className="card !p-0 overflow-hidden overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-ink-500 border-b border-ink-100">
+                  <th className="px-4 py-3 font-medium">Отель</th>
+                  <th className="px-4 py-3 font-medium">Агентство</th>
+                  <th className="px-4 py-3 font-medium">Договор</th>
+                  <th className="px-4 py-3 font-medium">НДС / Комиссия</th>
+                  <th className="px-4 py-3 font-medium">Статус</th>
+                  <th className="px-4 py-3 font-medium"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {links.map((l) => (
+                  <tr key={l.id} className="border-b border-ink-100 last:border-0">
+                    <td className="px-4 py-3 font-medium text-ink-900">{l.clientOrg.name}</td>
+                    <td className="px-4 py-3 text-ink-700">{l.agencyOrg.name}</td>
+                    <td className="px-4 py-3 text-ink-600">{l.contractNumber || "—"}</td>
+                    <td className="px-4 py-3 text-ink-700">{l.vatRate}% / {l.commissionPct}%</td>
+                    <td className="px-4 py-3">
+                      {l.active ? (
+                        <span className="badge-success">Активна</span>
+                      ) : (
+                        <span className="badge-warning">Приостановлена</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <form action={adminToggleAgencyLink}>
+                        <input type="hidden" name="id" value={l.id} />
+                        <input type="hidden" name="active" value={l.active ? "false" : "true"} />
+                        <button className="btn-secondary !px-3 !py-1.5 text-xs">
+                          {l.active ? "Отключить" : "Включить"}
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

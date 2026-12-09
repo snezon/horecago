@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { getCurrentUser, requireUser } from "@/lib/auth";
 import { agencyIdsOf, isAdmin } from "@/lib/domain/access";
 import { getHotelContext, type HotelContext, type Permission } from "@/lib/domain/permissions";
 
@@ -37,7 +37,8 @@ export async function requireAgencyContext(): Promise<{
  * требует подтверждённого email из ADMIN_EMAILS.
  */
 export async function requirePlatformAdmin() {
-  const user = await requireUser();
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
   if (!user.emailVerifiedAt || !isAdmin(user.email)) {
     redirect("/");
   }

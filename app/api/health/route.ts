@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { access } from "fs/promises";
-import path from "path";
 import { prisma } from "@/lib/db";
+import { getUploadsDir } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,7 @@ export async function GET() {
   const startedAt = Date.now();
   try {
     await prisma.$queryRawUnsafe("SELECT 1;");
-    const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+    const uploadDir = getUploadsDir();
     let uploadsOk = true;
     try {
       await access(uploadDir);

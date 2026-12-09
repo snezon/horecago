@@ -407,6 +407,14 @@ model Application {
   // Канал выплаты: агентство (Фаза 1) или прямой самозанятый через Jump Т-Банк (Фаза 2)
   payoutChannel String @default("AGENCY")  // "AGENCY" | "JUMP_DIRECT"
   payoutStatus  String @default("PENDING") // "PENDING" | "READY" | "PAID"
+
+  // Замороженный финансовый снапшот на момент найма (HIRED), защищает исторический биллинг от ретроактивных правок
+  snapshotHourlyRate     Int?
+  snapshotVatRate        Int?
+  snapshotCommissionPct  Float?
+  snapshotDepartmentName String?
+  snapshotServiceName    String?
+
   createdAt     DateTime @default(now())
 
   shift  Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
