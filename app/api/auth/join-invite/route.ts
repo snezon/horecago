@@ -64,6 +64,17 @@ export async function POST(req: NextRequest) {
   const redirectTo = targetRole === "AGENCY" ? "/agency/shifts" : "/hr";
 
   if (mode === "magic") {
+    const emailRl = checkRateLimit({
+      key: `join-invite-email:${email}`,
+      windowMs: 10 * 60_000,
+      max: 3,
+    });
+    if (!emailRl.allowed) {
+      return NextResponse.json(
+        { error: "Ссылка уже отправлялась на этот адрес. Подождите несколько минут." },
+        { status: 429 },
+      );
+    }
     const { url, delivery } = await createMagicLink(email, magicRole, undefined, undefined, nextPath);
     if (!delivery.ok) {
       return NextResponse.json(
@@ -119,8 +130,35 @@ export async function POST(req: NextRequest) {
 
   const existing = await prisma.user.findUnique({ where: { email } });
 
+  const sendNeutralMagicLink = async () => {
+    const emailRl = checkRateLimit({
+      key: `join-invite-email:${email}`,
+      windowMs: 10 * 60_000,
+      max: 3,
+    });
+    if (!emailRl.allowed) {
+      return NextResponse.json(
+        { error: "Ссылка уже отправлялась на этот адрес. Подождите несколько минут." },
+        { status: 429 },
+      );
+    }
+    const { url, delivery } = await createMagicLink(email, magicRole, undefined, undefined, nextPath);
+    if (!delivery.ok) {
+      return NextResponse.json(
+        { error: "Не удалось отправить письмо для подтверждения почты." },
+        { status: 502 },
+      );
+    }
+    return NextResponse.json({
+      ok: true,
+      magicSent: true,
+      message: `Мы отправили ссылку для подтверждения на ${email}. Перейдите по ней, чтобы присоединиться к «${invite.org.name}».`,
+      url: process.env.NODE_ENV === "development" && !process.env.SMTP_HOST ? url : undefined,
+    });
+  };
+
   if (existing) {
-    // Если аккаунт уже есть и пароль к нему подходит — сразу пускаем и подключаем к организации
+    // Если аккаунт уже есть и введён верный действующий пароль — сразу пускаем в организацию.
     if (existing.passwordHash) {
       const auth = await attemptPasswordLogin(email, password);
       if (auth.ok) {
@@ -138,38 +176,14 @@ export async function POST(req: NextRequest) {
         await createSession(existing.id, res.orgId);
         return NextResponse.json({ ok: true, redirectTo });
       }
-      return NextResponse.json(
-        {
-          switchToLogin: true,
-          error:
-            "Аккаунт с этой почтой уже зарегистрирован. Введите ваш действующий пароль или нажмите «Войти по ссылке на почту».",
-        },
-        { status: 409 },
-      );
     }
-
-    // Аккаунт уже существовал, но без пароля (например, вход был по ссылке или из Telegram):
-    // не позволяем чужому человеку перехватить его, а отправляем владельцу почты ссылку входа в 1 клик.
-    const { url, delivery } = await createMagicLink(email, magicRole, undefined, undefined, nextPath);
-    if (!delivery.ok) {
-      return NextResponse.json(
-        { error: "Не удалось отправить письмо для подтверждения почты." },
-        { status: 502 },
-      );
-    }
-    return NextResponse.json({
-      ok: true,
-      magicSent: true,
-      message: `Аккаунт с почтой ${email} уже существует без пароля. Мы отправили ссылку для входа на вашу почту — перейдите по ней, чтобы сразу подключиться к «${invite.org.name}» (пароль потом можно задать в Профиле).`,
-      url: process.env.NODE_ENV === "development" && !process.env.SMTP_HOST ? url : undefined,
-    });
+    // Не раскрываем, зарегистрирован ли email, есть ли у него пароль и т.п. — шлём нейтральную ссылку.
+    return sendNeutralMagicLink();
   }
 
   if (isAdmin(email)) {
-    return NextResponse.json(
-      { error: "Этот адрес требует входа по подтверждённой ссылке на почту." },
-      { status: 403 },
-    );
+    // Не раскрываем принадлежность адреса к ADMIN_EMAILS — шлём такую же ссылку подтверждения.
+    return sendNeutralMagicLink();
   }
 
   const newUser = await prisma.user.create({

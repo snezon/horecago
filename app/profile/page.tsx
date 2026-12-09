@@ -12,6 +12,7 @@ import { hasConsent } from "@/lib/domain/consent";
 import { saveWorkerOnboarding } from "@/app/onboarding/worker/actions";
 import {
   acceptAgencyRepresentation,
+  cancelPendingEmail,
   declineAgencyRepresentation,
   deleteDocument,
   revokeMyRepresentation,
@@ -42,6 +43,7 @@ export default async function ProfilePage({
     welcome?: string;
     saved?: string;
     emailStatus?: string;
+    verify?: string;
     agency?: string;
     error?: string;
   };
@@ -70,6 +72,7 @@ export default async function ProfilePage({
             Профиль сохранён.
           </div>
         )}
+        <VerifyBanner status={searchParams.verify} />
 
         {searchParams.welcome === "1" && (
           <WelcomeChecklist
@@ -139,7 +142,11 @@ export default async function ProfilePage({
           maxUsername={user.maxUsername}
         />
 
-        <EmailEditor email={user.email} status={searchParams.emailStatus} />
+        <EmailEditor
+          email={user.email}
+          pendingEmail={user.pendingEmail}
+          status={searchParams.emailStatus}
+        />
         <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
 
         {hotelCtx && (
@@ -159,6 +166,11 @@ export default async function ProfilePage({
             {searchParams.saved === "tariff" && (
               <div className="rounded-2xl bg-[#ECFCCB] px-3.5 py-2.5 text-xs text-[#3F6212]">
                 Тариф организации обновлён.
+              </div>
+            )}
+            {searchParams.saved === "tariff_request" && (
+              <div className="rounded-2xl bg-[#EEF2FF] px-3.5 py-2.5 text-xs text-[#3730A3]">
+                Подключение тарифа Premium выполняется через поддержку Horeca.tech — обратитесь к вашему менеджеру.
               </div>
             )}
 
@@ -214,6 +226,7 @@ export default async function ProfilePage({
           Профиль сохранён.
         </div>
       )}
+      <VerifyBanner status={searchParams.verify} />
       {searchParams.agency === "accepted" && (
         <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
           Согласие на обработку ПДн (152-ФЗ) подтверждено — HR-агентство добавлено в ваш профиль.
@@ -540,23 +553,76 @@ export default async function ProfilePage({
         maxUsername={user.maxUsername}
       />
 
-      <EmailEditor email={user.email} status={searchParams.emailStatus} />
+      <EmailEditor
+        email={user.email}
+        pendingEmail={user.pendingEmail}
+        status={searchParams.emailStatus}
+      />
 
       <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
     </div>
   );
 }
 
-function EmailEditor({ email, status }: { email: string; status?: string }) {
+function VerifyBanner({ status }: { status?: string }) {
+  if (!status) return null;
+  if (status === "sent") {
+    return (
+      <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
+        Письмо для подтверждения почты отправлено — проверьте «Входящие» и «Спам».
+      </div>
+    );
+  }
+  if (status === "rate") {
+    return (
+      <div className="rounded-2xl bg-[#FEF3C7] px-4 py-3 text-sm text-[#92400E]">
+        Письмо уже отправлялось недавно — подождите пару минут перед повторной отправкой.
+      </div>
+    );
+  }
+  if (status === "failed") {
+    return (
+      <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+        Не удалось отправить письмо подтверждения. Попробуйте ещё раз чуть позже.
+      </div>
+    );
+  }
+  return null;
+}
+
+function EmailEditor({
+  email,
+  pendingEmail,
+  status,
+}: {
+  email: string;
+  pendingEmail?: string | null;
+  status?: string;
+}) {
   return (
     <section id="email-section" className="card space-y-3 scroll-mt-24">
       <div>
         <h2 className="section-title">Почта (логин)</h2>
         <p className="text-xs text-black/55 mt-0.5">
-          На эту почту приходят уведомления и ссылки для входа. После смены адреса отправим письмо для подтверждения.
+          На эту почту приходят уведомления и ссылки для входа. Текущий адрес сохраняется, пока вы не перейдёте по ссылке подтверждения на новом адресе.
         </p>
       </div>
 
+      {status === "verified" && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-3.5 py-2.5 text-xs text-[#3F6212]">
+          Новый адрес <b>{email}</b> подтверждён и установлен как основной. Прочие сессии завершены.
+        </div>
+      )}
+      {status === "pending" && pendingEmail && (
+        <div className="rounded-2xl bg-[#EEF2FF] px-3.5 py-2.5 text-xs text-[#3730A3]">
+          Мы отправили письмо подтверждения на <b>{pendingEmail}</b>. Перейдите по ссылке в письме, чтобы завершить смену почты.
+        </div>
+      )}
+      {status === "cancelled" && (
+        <div className="rounded-2xl bg-black/[0.05] px-3.5 py-2.5 text-xs text-black/65">
+          Запрос на смену почты отменён.
+        </div>
+      )}
       {status === "updated" && (
         <div className="rounded-2xl bg-[#ECFCCB] px-3.5 py-2.5 text-xs text-[#3F6212]">
           Почта обновлена на <b>{email}</b>. Мы отправили письмо для подтверждения на новый адрес.
@@ -578,6 +644,19 @@ function EmailEditor({ email, status }: { email: string; status?: string }) {
         </div>
       )}
 
+      {pendingEmail && status !== "pending" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FEF3C7]/70 px-3.5 py-2.5 text-xs text-[#92400E]">
+          <span>
+            Ожидает подтверждения новый адрес: <b>{pendingEmail}</b>
+          </span>
+          <form action={cancelPendingEmail}>
+            <button type="submit" className="underline font-medium hover:text-[#111111]">
+              Отменить
+            </button>
+          </form>
+        </div>
+      )}
+
       <form action={updateUserEmail} className="flex flex-col sm:flex-row gap-2.5">
         <input
           type="email"
@@ -588,7 +667,7 @@ function EmailEditor({ email, status }: { email: string; status?: string }) {
           className="input flex-1"
         />
         <button type="submit" className="btn-secondary !py-2.5 !px-5 shrink-0">
-          Сохранить почту
+          Сменить почту
         </button>
       </form>
     </section>

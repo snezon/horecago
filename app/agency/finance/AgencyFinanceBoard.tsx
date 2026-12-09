@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { FileCode2, FileSpreadsheet, Building2, Check, RotateCcw } from "lucide-react";
 import { formatRub } from "@/lib/datetime";
 import { markHotelPayoutPaid, toggleApplicationPaid } from "./actions";
@@ -48,6 +49,8 @@ interface Props {
   monthFrom: string;
   monthTo: string;
   monthLabel: string;
+  periodKey: string;
+  periodOptions: Array<{ value: string; label: string }>;
 }
 
 type TabKey = "accruals" | "payouts" | "documents";
@@ -172,7 +175,10 @@ export function AgencyFinanceBoard({
   monthFrom,
   monthTo,
   monthLabel,
+  periodKey,
+  periodOptions,
 }: Props) {
+  const router = useRouter();
   const [tab, setTab] = useState<TabKey>("payouts");
   const [hotelFilter, setHotelFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
@@ -237,9 +243,21 @@ export function AgencyFinanceBoard({
           </p>
         </div>
 
-        <div className="text-xs font-light text-black/50 self-start sm:self-end">
-          Период: <span className="font-medium text-[#111111]">{monthLabel}</span>
-        </div>
+        <label className="flex items-center gap-2 text-xs font-light text-black/50 self-start sm:self-end">
+          <span>Период:</span>
+          <select
+            aria-label="Период начислений"
+            value={periodKey}
+            onChange={(e) => router.push(`/agency/finance?period=${encodeURIComponent(e.target.value)}`)}
+            className="rounded-xl border border-black/15 bg-white px-3 py-1.5 text-xs font-medium text-[#111111] focus:outline-none focus:border-[#4F46E5] cursor-pointer"
+          >
+            {periodOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {/* Сводка: чёткое разделение «К выплате» vs «Уже оплачено» */}

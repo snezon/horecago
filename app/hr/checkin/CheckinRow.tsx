@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Star, AlertCircle } from "lucide-react";
 import { SubmitButton } from "@/app/_components/SubmitButton";
@@ -220,6 +220,31 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
     ),
   );
   const [noteVal, setNoteVal] = useState(item.note ?? "");
+
+  // Синхронизируем локальный ввод при серверном обновлении строки (revalidatePath)
+  useEffect(() => {
+    setRating(item.rating ?? 5);
+    setListStatus(item.listStatus || "NONE");
+    setHoursVal(
+      String(
+        item.outcome === "NO_SHOW"
+          ? 0
+          : hasAnomaly
+            ? item.plannedHours
+            : item.actualHours,
+      ),
+    );
+    setNoteVal(item.note ?? "");
+  }, [
+    item.id,
+    item.rating,
+    item.listStatus,
+    item.outcome,
+    item.plannedHours,
+    item.actualHours,
+    item.note,
+    hasAnomaly,
+  ]);
 
   return (
     <li className="transition-colors hover:bg-[#FAFAFC]">

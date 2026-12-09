@@ -2,6 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { unlink } from "fs/promises";
+import path from "path";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hireApplication, releaseHire, syncShiftStatus } from "@/lib/domain/hiring";
@@ -338,6 +340,14 @@ export async function cancelShift(formData: FormData) {
   if (!allowed) redirect(`/hr/shifts/${id}`);
 
   if (shift.status === "REQUESTED" && shift.hiredCount === 0) {
+    const files = await prisma.shiftFile.findMany({
+      where: { shiftId: shift.id },
+      select: { url: true },
+    });
+    const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+    await Promise.all(
+      files.map((f) => unlink(path.join(uploadDir, path.basename(f.url))).catch(() => {})),
+    );
     await prisma.shift.delete({ where: { id: shift.id } });
   } else {
     // Отменяем смену отдельным статусом CANCELLED (не перегружая CLOSED) и снимаем неподтверждённые/неначатые заявки

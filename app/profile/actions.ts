@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { unlink } from "fs/promises";
 import path from "path";
-import { getCurrentSession, requireUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { createMagicLink } from "@/lib/auth-token";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
@@ -34,7 +34,6 @@ export async function saveStaffProfile(formData: FormData) {
 
 export async function updateUserEmail(formData: FormData) {
   const user = await requireUser();
-  const session = await getCurrentSession();
   const rl = checkRateLimit({
     key: `email-change:${user.id}`,
     windowMs: 60 * 60_000,
@@ -65,25 +64,35 @@ export async function updateUserEmail(formData: FormData) {
     redirect("/profile?emailStatus=taken#email-section");
   }
 
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: user.id },
-      data: { email: nextEmail, emailVerifiedAt: null },
-    }),
-    prisma.session.deleteMany({
-      where: {
-        userId: user.id,
-        ...(session?.token ? { token: { not: session.token } } : {}),
-      },
-    }),
-  ]);
+  // Сохраняем новый адрес в pendingEmail до явного подтверждения по ссылке из письма:
+  // опечатка не запрёт пользователя и нельзя занять чужой адрес без владения почтой.
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { pendingEmail: nextEmail },
+  });
 
   const magicRole =
     user.role === "AGENCY" ? "AGENCY" : user.role === "HR" ? "CLIENT" : "WORKER";
-  await createMagicLink(nextEmail, magicRole).catch(() => {});
+  await createMagicLink(
+    nextEmail,
+    magicRole,
+    undefined,
+    undefined,
+    "/profile?emailStatus=verified#email-section",
+  ).catch(() => {});
 
   revalidatePath("/profile");
-  redirect("/profile?emailStatus=updated#email-section");
+  redirect("/profile?emailStatus=pending#email-section");
+}
+
+export async function cancelPendingEmail() {
+  const user = await requireUser();
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { pendingEmail: null },
+  });
+  revalidatePath("/profile");
+  redirect("/profile?emailStatus=cancelled#email-section");
 }
 
 export async function updateOrgPlan(formData: FormData) {

@@ -12,16 +12,119 @@ import { redeemOrgInvite } from "@/lib/domain/workspace";
 import { appUrl } from "@/lib/app-url";
 import { safeRelativePath } from "@/lib/safe-redirect";
 
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function redirect303(path: string): NextResponse {
+  return NextResponse.redirect(appUrl(path), 303);
+}
+
+/**
+ * HEAD/GET не расходуют одноразовый токен (защита от почтовых антивирусов и префетчеров,
+ * которые переходят по ссылкам из писем раньше пользователя).
+ */
+export async function HEAD() {
+  return new NextResponse(null, {
+    status: 200,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
 export async function GET(req: NextRequest) {
-  const token = req.nextUrl.searchParams.get("token");
+  const token = req.nextUrl.searchParams.get("token")?.trim() || "";
   const nextPath = safeRelativePath(req.nextUrl.searchParams.get("next"));
-  const targetOrgId = req.nextUrl.searchParams.get("orgId")?.trim() || null;
+  const targetOrgId = req.nextUrl.searchParams.get("orgId")?.trim() || "";
   if (!token) return NextResponse.redirect(appUrl("/login"));
+
+  // Только чтение: не помечаем ссылку использованной на GET
+  const link = await prisma.magicLink.findUnique({
+    where: { token },
+    select: { email: true, used: true, expiresAt: true },
+  });
+  if (!link) return NextResponse.redirect(appUrl("/login?error=expired"));
+  if (link.used) return NextResponse.redirect(appUrl("/login?error=used"));
+  if (link.expiresAt < new Date()) return NextResponse.redirect(appUrl("/login?error=expired"));
+
+  const html = `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Подтверждение входа — Horeca.tech</title>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fff;color:#111;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px;}
+    .card{width:100%;max-width:420px;border:1px solid rgba(0,0,0,.08);border-radius:20px;padding:32px;box-sizing:border-box;text-align:center;}
+    .brand{font-size:15px;font-weight:700;letter-spacing:-.02em;margin-bottom:20px;}
+    h1{font-size:22px;font-weight:600;margin:0 0 8px;letter-spacing:-.02em;}
+    p{font-size:14px;color:rgba(0,0,0,.6);margin:0 0 24px;line-height:1.5;}
+    .email{color:#111;font-weight:500;word-break:break-all;}
+    button{width:100%;border:0;border-radius:9999px;background:#111;color:#fff;font-size:15px;font-weight:500;padding:13px 20px;cursor:pointer;}
+    button:hover{background:#27272a;}
+    .note{margin-top:16px;font-size:12px;color:rgba(0,0,0,.45);}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">Horeca.tech</div>
+    <h1>Подтвердите вход</h1>
+    <p>Нажмите кнопку ниже, чтобы войти под адресом <span class="email">${escapeHtml(link.email)}</span>.</p>
+    <form method="POST" action="/auth/verify">
+      <input type="hidden" name="token" value="${escapeHtml(token)}" />
+      ${nextPath ? `<input type="hidden" name="next" value="${escapeHtml(nextPath)}" />` : ""}
+      ${targetOrgId ? `<input type="hidden" name="orgId" value="${escapeHtml(targetOrgId)}" />` : ""}
+      <button type="submit">Войти в Horeca.tech</button>
+    </form>
+    <div class="note">Одноразовая ссылка защищена от автоматических почтовых сканеров.</div>
+  </main>
+</body>
+</html>`;
+
+  return new NextResponse(html, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "private, no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+    },
+  });
+}
+
+export async function POST(req: NextRequest) {
+  // Защита от cross-site form POST
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return redirect303("/login?error=expired");
+  }
+
+  let token = "";
+  let nextRaw: string | null = null;
+  let targetOrgId: string | null = null;
+
+  try {
+    const fd = await req.formData();
+    token = String(fd.get("token") ?? "").trim();
+    const n = fd.get("next");
+    nextRaw = typeof n === "string" ? n : null;
+    const o = fd.get("orgId");
+    targetOrgId = typeof o === "string" && o.trim() ? o.trim() : null;
+  } catch {
+    return redirect303("/login");
+  }
+
+  const nextPath = safeRelativePath(nextRaw);
+  if (!token) return redirect303("/login");
 
   const { link, reason } = await consumeMagicLink(token);
   if (!link) {
     const error = reason === "used" ? "used" : "expired";
-    return NextResponse.redirect(appUrl(`/login?error=${error}`));
+    return redirect303(`/login?error=${error}`);
   }
 
   const include = {
@@ -35,6 +138,35 @@ export async function GET(req: NextRequest) {
     include,
   });
 
+  // Если по новому адресу никто не зарегистрирован, проверяем ожидающую смену почты (`pendingEmail`).
+  if (!user) {
+    const pendingOwner = await prisma.user.findFirst({
+      where: { pendingEmail: link.email },
+      include,
+    });
+    if (pendingOwner) {
+      try {
+        await prisma.$transaction([
+          prisma.session.deleteMany({ where: { userId: pendingOwner.id } }),
+          prisma.user.update({
+            where: { id: pendingOwner.id },
+            data: {
+              email: link.email,
+              pendingEmail: null,
+              emailVerifiedAt: new Date(),
+            },
+          }),
+        ]);
+        user = await prisma.user.findUnique({
+          where: { id: pendingOwner.id },
+          include,
+        });
+      } catch {
+        return redirect303("/profile?emailStatus=taken#email-section");
+      }
+    }
+  }
+
   const isNewUser = !user;
   let roleJustSet = isNewUser;
   if (!user) {
@@ -42,15 +174,12 @@ export async function GET(req: NextRequest) {
       data: {
         email: link.email,
         role: userRoleFor(link.role),
-        // Ссылка дошла и была открыта — владение адресом доказано.
+        // Ссылка дошла и была подтверждена — владение адресом доказано.
         emailVerifiedAt: new Date(),
       },
       include,
     });
   } else {
-    // Роль раньше бралась из ссылки только при создании пользователя, и
-    // человек, заведённый когда-то пустой ссылкой, навсегда оставался
-    // работником: зарегистрировавшись отелем, он попадал в кабинет соискателя.
     const nextRole = resolveRoleChange(
       user.role,
       link.role,
@@ -71,8 +200,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Переход по ссылке — и есть подтверждение почты, в том числе для того,
-  // кто зарегистрировался паролем и письма ещё не открывал.
   // При первой верификации отзываем прежние неподтверждённые сессии (защита от pre-account takeover).
   if (!user.emailVerifiedAt) {
     await prisma.session.deleteMany({ where: { userId: user.id } });
@@ -84,12 +211,9 @@ export async function GET(req: NextRequest) {
   }
 
   // 152-ФЗ: автоматически активируем только приглашение того агентства, по ссылке которого
-  // пришёл пользователь (`link.agencyId`). Остальные приглашения переводятся в PENDING
-  // для явного подтверждения согласия в /profile.
+  // пришёл пользователь (`link.agencyId`). Остальные приглашения переводятся в PENDING.
   await acceptPendingInvites(user.id, user.email, link.agencyId);
 
-  // Если переход был из письма-приглашения в конкретную организацию — сразу активируем
-  // её в сессии и выставляем роль HR/AGENCY (даже если раньше аккаунт был WORKER).
   if (targetOrgId) {
     const membership = await prisma.membership.findUnique({
       where: { userId_orgId: { userId: user.id, orgId: targetOrgId } },
@@ -101,14 +225,10 @@ export async function GET(req: NextRequest) {
         await prisma.user.update({ where: { id: user.id }, data: { role: nextRole } });
       }
       await createSession(user.id, membership.org.id);
-      return NextResponse.redirect(
-        appUrl(nextRole === "AGENCY" ? "/agency/shifts" : "/hr"),
-      );
+      return redirect303(nextRole === "AGENCY" ? "/agency/shifts" : "/hr");
     }
   }
 
-  // Если ссылка входа несла целевой путь (например, /join/<token> из инвайт-ссылки),
-  // автоматически принимаем инвайт и переводим прямо в кабинет организации.
   if (nextPath) {
     const joinMatch = nextPath.match(/^\/join\/([A-Za-z0-9_-]+)$/);
     if (joinMatch) {
@@ -119,13 +239,11 @@ export async function GET(req: NextRequest) {
           await prisma.user.update({ where: { id: user.id }, data: { role: nextRole } });
         }
         await createSession(user.id, res.orgId);
-        return NextResponse.redirect(
-          appUrl(nextRole === "AGENCY" ? "/agency/shifts" : "/hr"),
-        );
+        return redirect303(nextRole === "AGENCY" ? "/agency/shifts" : "/hr");
       }
     }
     await createSession(user.id);
-    return NextResponse.redirect(appUrl(nextPath));
+    return redirect303(nextPath);
   }
 
   await createSession(user.id);
@@ -135,27 +253,25 @@ export async function GET(req: NextRequest) {
     roleJustSet,
   );
   if (target !== "/") {
-    return NextResponse.redirect(appUrl(target));
+    return redirect303(target);
   }
 
-  // Вернувшийся пользователь: если HR уже состоит в команде отеля по инвайту,
-  // не заставляем его заполнять онбординг создания нового отеля.
   if (user.role === "HR" && !user.hrProfile) {
     const hasHotelMembership = await prisma.membership.findFirst({
       where: { userId: user.id, org: { type: "CLIENT" } },
       select: { orgId: true },
     });
     if (!hasHotelMembership) {
-      return NextResponse.redirect(appUrl("/onboarding/hr"));
+      return redirect303("/onboarding/hr");
     }
   }
   if (user.role === "WORKER" && !user.workerProfile) {
-    return NextResponse.redirect(appUrl("/onboarding/worker"));
+    return redirect303("/onboarding/worker");
   }
   if (user.role === "AGENCY") {
-    return NextResponse.redirect(appUrl("/agency"));
+    return redirect303("/agency");
   }
 
   const dest = user.role === "HR" ? "/hr" : "/feed";
-  return NextResponse.redirect(appUrl(dest));
+  return redirect303(dest);
 }

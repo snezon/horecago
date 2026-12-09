@@ -18,13 +18,67 @@ function toYmd(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-export default async function AgencyFinancePage() {
+function buildPeriodOptions(now: Date): Array<{ value: string; label: string }> {
+  const opts: Array<{ value: string; label: string }> = [
+    { value: "quarter", label: "Последние 3 месяца" },
+  ];
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const label = d.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+    opts.push({ value: val, label: label.charAt(0).toUpperCase() + label.slice(1) });
+  }
+  opts.push({ value: "year", label: "Последние 12 месяцев" });
+  return opts;
+}
+
+function resolvePeriodRange(period: string | undefined, now: Date): {
+  key: string;
+  label: string;
+  start: Date;
+  end: Date;
+} {
+  const m = (period ?? "").match(/^(\d{4})-(\d{2})$/);
+  if (m) {
+    const year = Number(m[1]);
+    const monthIdx = Number(m[2]) - 1;
+    if (year >= 2020 && year <= 2100 && monthIdx >= 0 && monthIdx <= 11) {
+      const start = new Date(year, monthIdx, 1, 0, 0, 0, 0);
+      const end = new Date(year, monthIdx + 1, 0, 23, 59, 59, 999);
+      const raw = start.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+      return {
+        key: `${year}-${String(monthIdx + 1).padStart(2, "0")}`,
+        label: raw.charAt(0).toUpperCase() + raw.slice(1),
+        start,
+        end,
+      };
+    }
+  }
+  if (period === "year") {
+    const start = new Date(now.getFullYear(), now.getMonth() - 11, 1, 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    return { key: "year", label: "Последние 12 месяцев", start, end };
+  }
+  const start = new Date(now.getFullYear(), now.getMonth() - 2, 1, 0, 0, 0, 0);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+  return { key: "quarter", label: "Последние 3 месяца", start, end };
+}
+
+export default async function AgencyFinancePage({
+  searchParams,
+}: {
+  searchParams?: { period?: string };
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
   if (user.role !== "AGENCY") redirect("/");
 
   const [agencyId] = await agencyIdsOf(user.id);
   if (!agencyId) redirect("/onboarding/agency");
+
+  const now = new Date();
+  const period = resolvePeriodRange(searchParams?.period, now);
+  const periodOptions = buildPeriodOptions(now);
 
   const [agencyOrg, links, applications] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
@@ -37,9 +91,12 @@ export default async function AgencyFinancePage() {
       where: {
         agencyId,
         status: "HIRED",
+        shift: {
+          shiftStart: { gte: period.start, lte: period.end },
+        },
       },
       include: {
-        worker: { select: { name: true, email: true } },
+        worker: { select: { name: true } },
         shift: {
           include: {
             org: { select: { id: true, name: true } },
@@ -49,15 +106,14 @@ export default async function AgencyFinancePage() {
         },
       },
       orderBy: { shift: { shiftStart: "desc" } },
-      take: 300,
+      take: 2500,
     }),
   ]);
 
-  const now = new Date();
   const nowMs = now.getTime();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  const monthLabel = now.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+  const monthStart = period.start;
+  const monthEnd = period.end;
+  const monthLabel = period.label;
 
   const accruals: AccrualRow[] = applications.map((a) => {
     const isNoShow = a.outcome === "NO_SHOW";
@@ -92,7 +148,7 @@ export default async function AgencyFinancePage() {
 
     return {
       id: a.id,
-      workerName: a.worker.name || a.worker.email,
+      workerName: a.worker.name || "Исполнитель",
       shiftTitle: a.shift.title,
       positionName: a.shift.position.name,
       hotelId: a.shift.org?.id || "",
@@ -225,6 +281,8 @@ export default async function AgencyFinancePage() {
       monthFrom={toYmd(exportFrom)}
       monthTo={toYmd(exportTo)}
       monthLabel={monthLabel}
+      periodKey={period.key}
+      periodOptions={periodOptions}
     />
   );
 }

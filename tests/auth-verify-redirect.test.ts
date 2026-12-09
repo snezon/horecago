@@ -21,7 +21,7 @@ vi.mock("next/headers", () => {
   };
 });
 
-const { GET } = await import("@/app/auth/verify/route");
+const { GET, POST } = await import("@/app/auth/verify/route");
 const sendEmail = vi.mocked(sendEmailImpl);
 
 const APP_URL = "https://horecago.tech";
@@ -31,12 +31,22 @@ afterAll(() => {
   process.env.APP_URL = previousAppUrl;
 });
 
-/** Как запрос выглядит изнутри процесса за Caddy: свой же адрес, не домен. */
-async function verify(token: string | null) {
-  const url = token
-    ? `https://localhost:3100/auth/verify?token=${token}`
-    : "https://localhost:3100/auth/verify";
-  const res = await GET(new NextRequest(url));
+/** Как запрос выглядит изнутри процесса за Caddy: подтверждение через POST-форму. */
+async function verify(token: string | null, extra?: { next?: string; orgId?: string }) {
+  if (!token) {
+    const res = await GET(new NextRequest("https://localhost:3100/auth/verify"));
+    return res.headers.get("location") ?? "";
+  }
+  const fd = new FormData();
+  fd.set("token", token);
+  if (extra?.next) fd.set("next", extra.next);
+  if (extra?.orgId) fd.set("orgId", extra.orgId);
+  const res = await POST(
+    new NextRequest("https://localhost:3100/auth/verify", {
+      method: "POST",
+      body: fd,
+    }),
+  );
   return res.headers.get("location") ?? "";
 }
 
@@ -158,5 +168,54 @@ describe("переход по ссылке из письма", () => {
     const token = await linkFor("mail@example.com", "WORKER");
     const [, , html] = sendEmail.mock.calls.at(-1)!;
     expect(html).toContain(`${APP_URL}/auth/verify?token=${token}`);
+  });
+
+  it("GET /auth/verify не сжигает одноразовый токен (защита от почтовых сканеров)", async () => {
+    const token = await linkFor("scanner@example.com", "WORKER");
+    const getRes = await GET(
+      new NextRequest(`https://localhost:3100/auth/verify?token=${token}`),
+    );
+    expect(getRes.status).toBe(200);
+    const html = await getRes.text();
+    expect(html).toContain('method="POST"');
+    expect(html).toContain(token);
+
+    // Токен остался неиспользованным после GET
+    const linkRow = await prisma.magicLink.findUnique({ where: { token } });
+    expect(linkRow?.used).toBe(false);
+
+    // Последующий POST успешно завершает вход
+    const location = await verify(token);
+    expect(location).toBe(`${APP_URL}/onboarding/worker`);
+  });
+
+  it("POST /auth/verify завершает смену pendingEmail и отзывает старые сессии", async () => {
+    const user = await prisma.user.create({
+      data: {
+        email: "old-mail@example.com",
+        pendingEmail: "new-mail@example.com",
+        role: "HR",
+        emailVerifiedAt: new Date(),
+      },
+    });
+    const oldSession = await prisma.session.create({
+      data: {
+        token: "old-session-tok",
+        userId: user.id,
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+    });
+    expect(oldSession.id).toBeTruthy();
+
+    const token = await linkFor("new-mail@example.com", "CLIENT");
+    const location = await verify(token, { next: "/profile?emailStatus=verified#email-section" });
+    expect(location).toBe(`${APP_URL}/profile?emailStatus=verified#email-section`);
+
+    const updated = await prisma.user.findUnique({ where: { id: user.id } });
+    expect(updated?.email).toBe("new-mail@example.com");
+    expect(updated?.pendingEmail).toBeNull();
+
+    const remainingOld = await prisma.session.findUnique({ where: { token: "old-session-tok" } });
+    expect(remainingOld).toBeNull();
   });
 });
