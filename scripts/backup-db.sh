@@ -3,6 +3,7 @@
 # Обычный cp при включённом WAL теряет последние транзакции, поэтому копируем
 # средствами самого SQLite с проверкой целостности (PRAGMA integrity_check).
 set -euo pipefail
+umask 077
 
 DB="${DB_PATH:-/root/horecago-data/db/prod.db}"
 UPLOADS="${UPLOADS_DIR:-/root/horecago-data/uploads}"
@@ -11,6 +12,10 @@ KEEP_DAYS="${KEEP_DAYS:-14}"
 
 if ! command -v sqlite3 >/dev/null 2>&1; then
   echo "Не найдена утилита sqlite3 — установите пакет sqlite3" >&2
+  exit 1
+fi
+if [ ! -f "$DB" ]; then
+  echo "Файл базы данных не найден: $DB" >&2
   exit 1
 fi
 
@@ -27,7 +32,7 @@ FINAL_UPLOADS="$DEST/uploads-$STAMP.tar.gz"
 
 trap 'rm -f "$TMP_DB" "$TMP_GZ" "$TMP_UPLOADS"' EXIT
 
-sqlite3 "$DB" ".backup '$TMP_DB'"
+sqlite3 -cmd ".timeout 10000" "$DB" ".backup '$TMP_DB'"
 INTEGRITY=$(sqlite3 "$TMP_DB" "PRAGMA integrity_check;")
 if [ "$INTEGRITY" != "ok" ]; then
   echo "Ошибка целостности бэкапа SQLite: $INTEGRITY" >&2
@@ -37,18 +42,24 @@ gzip -f "$TMP_DB"
 mv "$TMP_GZ" "$FINAL_DB"
 chmod 600 "$FINAL_DB"
 
+CREATED_UPLOADS=""
 if [ -d "$UPLOADS" ]; then
   tar -czf "$TMP_UPLOADS" -C "$(dirname "$UPLOADS")" "$(basename "$UPLOADS")"
   mv "$TMP_UPLOADS" "$FINAL_UPLOADS"
   chmod 600 "$FINAL_UPLOADS"
+  CREATED_UPLOADS="$FINAL_UPLOADS"
 fi
 
 # Опциональная выгрузка во внешнее S3-хранилище в РФ (например, Yandex Object Storage / Timeweb S3)
-if [ -n "${RCLONE_REMOTE:-}" ] && command -v rclone >/dev/null 2>&1; then
+if [ -n "${RCLONE_REMOTE:-}" ]; then
+  if ! command -v rclone >/dev/null 2>&1; then
+    echo "RCLONE_REMOTE задан, но утилита rclone не найдена в PATH" >&2
+    exit 1
+  fi
   rclone copy "$FINAL_DB" "$RCLONE_REMOTE/db/"
-  [ -f "$FINAL_UPLOADS" ] && rclone copy "$FINAL_UPLOADS" "$RCLONE_REMOTE/uploads/"
+  [ -n "$CREATED_UPLOADS" ] && rclone copy "$CREATED_UPLOADS" "$RCLONE_REMOTE/uploads/"
 fi
 
 find "$DEST" -name 'prod-*.db.gz' -mtime "+$KEEP_DAYS" -delete
 find "$DEST" -name 'uploads-*.tar.gz' -mtime "+$KEEP_DAYS" -delete
-echo "Копия готова: $FINAL_DB${FINAL_UPLOADS:+ + $FINAL_UPLOADS}"
+echo "Копия готова: $FINAL_DB${CREATED_UPLOADS:+ + $CREATED_UPLOADS}"

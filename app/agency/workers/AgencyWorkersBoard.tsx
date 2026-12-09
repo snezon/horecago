@@ -480,6 +480,7 @@ export function AgencyWorkersBoard({
         open={editorOpen}
         editingWorker={editingWorker}
         positions={positions}
+        bannerError={bannerError}
         onClose={() => {
           setEditorOpen(false);
           setEditingWorkerId(null);

@@ -56,12 +56,19 @@ export function PushToggle({ publicKey }: { publicKey: string }) {
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToBuffer(publicKey),
       });
-      await fetch("/api/push/subscribe", {
+      const res = await fetch("/api/push/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(sub.toJSON()),
       });
+      if (!res.ok) {
+        await sub.unsubscribe().catch(() => {});
+        setState("off");
+        return;
+      }
       setState("on");
+    } catch {
+      setState("off");
     } finally {
       setBusy(false);
     }

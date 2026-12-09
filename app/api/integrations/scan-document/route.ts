@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import type { ScanDocKind } from "@/lib/domain/document-ocr";
 import { scanRussianDocumentWithYandex } from "@/lib/domain/yandex-ocr";
+import { isValidScanBuffer } from "@/lib/file-magic";
 import { safeParseFormData } from "@/lib/validation/primitives";
 
 const MAX_SCAN_BYTES = 10 * 1024 * 1024;
@@ -18,14 +19,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const maxPer10Min = user.role === "WORKER" ? 8 : 20;
   const rl = checkRateLimit({
     key: `doc-scan:${user.id}`,
     windowMs: 10 * 60_000,
-    max: 30,
+    max: maxPer10Min,
   });
-  if (!rl.allowed) {
+  const rlDaily = checkRateLimit({
+    key: `doc-scan-day:${user.id}`,
+    windowMs: 24 * 60 * 60_000,
+    max: user.role === "WORKER" ? 20 : 120,
+  });
+  if (!rl.allowed || !rlDaily.allowed) {
     return NextResponse.json(
-      { error: "Слишком много сканов подряд, подождите минуту" },
+      { error: "Слишком много сканов подряд, подождите немного" },
       { status: 429 },
     );
   }
@@ -53,6 +60,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
+    if (!isValidScanBuffer(buffer)) {
+      return NextResponse.json(
+        { error: "Загрузите корректное изображение (JPG, PNG, WEBP, HEIC) или PDF" },
+        { status: 400 },
+      );
+    }
     const fields = await scanRussianDocumentWithYandex({
       buffer,
       fileType: file.type || "image/jpeg",

@@ -10,7 +10,7 @@ import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
 import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { formatRuPhone } from "@/app/_components/PhoneInput";
-import { formatPassportFull } from "@/lib/format";
+import { formatPassportFull, isSyntheticEmail } from "@/lib/format";
 import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
 import type { ScannedDocumentFields } from "@/lib/domain/document-ocr";
 import { addAgencyWorker, removeAgencyWorker, updateAgencyWorker } from "./actions";
@@ -21,6 +21,7 @@ interface Props {
   open: boolean;
   editingWorker: AgencyWorkerRow | null;
   positions: { id: number; name: string }[];
+  bannerError?: string;
   onClose: () => void;
   onSubmitting: () => void;
 }
@@ -29,6 +30,7 @@ export function WorkerEditorModal({
   open,
   editingWorker,
   positions,
+  bannerError,
   onClose,
   onSubmitting,
 }: Props) {
@@ -51,6 +53,10 @@ export function WorkerEditorModal({
   const [formJumpId, setFormJumpId] = useState("");
   const [justScanned, setJustScanned] = useState<Record<string, boolean>>({});
 
+  const editingWorkerId = editingWorker?.id ?? null;
+
+  // Зависим только от `open` и стабильного `editingWorkerId`, чтобы при ошибке валидации
+  // серверный ререндер с новой ссылкой на объект не сбрасывал введённые поля.
   useEffect(() => {
     if (!open) return;
     setAddMode("quick");
@@ -58,9 +64,7 @@ export function WorkerEditorModal({
     if (editingWorker) {
       setFormName(editingWorker.name);
       setFormPhone(editingWorker.phone ? formatRuPhone(editingWorker.phone) : "");
-      setFormEmail(
-        editingWorker.email.endsWith("@agency.horecago.local") ? "" : editingWorker.email,
-      );
+      setFormEmail(isSyntheticEmail(editingWorker.email) ? "" : editingWorker.email);
       setFormInn(editingWorker.inn ?? "");
       setFormBirthDate(editingWorker.birthDate ?? "");
       setFormCity(editingWorker.city ?? "Москва");
@@ -102,7 +106,8 @@ export function WorkerEditorModal({
       setFormNpdStatus("");
       setFormJumpId("");
     }
-  }, [open, editingWorker]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingWorkerId]);
 
   const togglePositionId = (id: number) => {
     setFormPositionIds((prev) =>
@@ -170,8 +175,6 @@ export function WorkerEditorModal({
     setTimeout(() => setJustScanned({}), 4000);
   };
 
-  const editingWorkerId = editingWorker?.id ?? null;
-
   return (
     <Modal
       open={open}
@@ -184,6 +187,11 @@ export function WorkerEditorModal({
           : "Добавьте сотрудника в базу по фото паспорта/медкнижки или отправьте приглашение на email."
       }
     >
+      {bannerError && (
+        <div className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-3.5 py-2.5 text-xs text-[#9F1239]">
+          {bannerError}
+        </div>
+      )}
       {!editingWorkerId && (
         <div className="flex items-center gap-5 border-b border-black/[0.08]">
           <button

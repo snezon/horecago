@@ -80,6 +80,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "role" }, { status: 400 });
   }
 
+  // Защита от почтового флуда на конкретный email (per-email лимит на magic-link)
+  const emailRl = checkRateLimit({
+    key: `login-magic:${email.toLowerCase().trim()}`,
+    windowMs: 10 * 60_000,
+    max: 4,
+  });
+  if (!emailRl.allowed) {
+    return NextResponse.json({ error: "locked" }, { status: 429 });
+  }
+
   const safeNext = safeRelativePath(typeof next === "string" ? next : null);
   const { url, delivery } = await createMagicLink(email, validRole, undefined, undefined, safeNext);
   if (!delivery.ok) {

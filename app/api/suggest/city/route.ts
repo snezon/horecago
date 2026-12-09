@@ -2,23 +2,29 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { suggestCity } from "@/lib/dadata";
 import { searchCities } from "@/lib/data/cities-ru";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 /**
  * Подсказка города: DaData, а при её молчании — свой список городов РФ.
- *
- * Без входа отдаём только свой справочник: поиск подработки на главной нужен
- * и незалогиненному, а пускать анонимов в DaData значит отдать ей квоту на
- * растерзание — у нас её 10 000 запросов в сутки на всех.
  */
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
-  const query = (req.nextUrl.searchParams.get("q") ?? "").trim();
+  const query = (req.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 80);
 
-  if (!user) {
+  if (!user || query.length < 2) {
     return NextResponse.json({ cities: searchCities(query, 10), source: "offline" });
   }
 
-  const fromDadata = query ? await suggestCity(query) : null;
+  const rl = checkRateLimit({
+    key: `suggest-city:${user.id}`,
+    windowMs: 60_000,
+    max: 60,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json({ cities: searchCities(query, 10), source: "offline" });
+  }
+
+  const fromDadata = await suggestCity(query);
   if (fromDadata && fromDadata.length > 0) {
     return NextResponse.json({ cities: fromDadata, source: "dadata" });
   }

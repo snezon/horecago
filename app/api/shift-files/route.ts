@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir } from "fs/promises";
+import { writeFile, mkdir, unlink } from "fs/promises";
 import path from "path";
 import { randomBytes } from "crypto";
 import { getCurrentUser } from "@/lib/auth";
@@ -7,9 +7,12 @@ import { prisma } from "@/lib/db";
 import { isAllowedShiftFile } from "@/lib/domain/shift-files";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { appUrl } from "@/lib/app-url";
+import { matchesFileMagic } from "@/lib/file-magic";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { safeParseFormData } from "@/lib/validation/primitives";
 
 const MAX_SHIFT_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILES_PER_SHIFT = 10;
 
 function failShiftFile(req: NextRequest, shiftId: string, error: string, status: number) {
   if (req.headers.get("accept")?.includes("text/html")) {
@@ -32,6 +35,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const rl = checkRateLimit({
+    key: `shift-file:${user.id}`,
+    windowMs: 10 * 60_000,
+    max: 25,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Слишком много загрузок подряд" }, { status: 429 });
+  }
+
   const parsedForm = await safeParseFormData(req);
   if (!parsedForm.ok) return parsedForm.response;
   const form = parsedForm.formData;
@@ -48,8 +60,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Смена не найдена" }, { status: 404 });
   }
 
-  const file = form.get("file") as File | null;
-  if (!file) return failShiftFile(req, shift.id, "Выберите файл для загрузки", 400);
+  const file = form.get("file");
+  if (!(file instanceof File)) return failShiftFile(req, shift.id, "Выберите файл для загрузки", 400);
   if (file.size === 0 || file.size > MAX_SHIFT_FILE_BYTES) {
     return failShiftFile(req, shift.id, "Размер файла не должен превышать 10 МБ", 400);
   }
@@ -58,22 +70,38 @@ export async function POST(req: NextRequest) {
     return failShiftFile(req, shift.id, "Такой тип файла загрузить нельзя", 400);
   }
 
+  const existingFiles = await prisma.shiftFile.count({ where: { shiftId: shift.id } });
+  if (existingFiles >= MAX_FILES_PER_SHIFT) {
+    return failShiftFile(req, shift.id, `Максимум ${MAX_FILES_PER_SHIFT} файлов на смену`, 400);
+  }
+
   // Имя на диске случайное: исходное имя пользователя в путь не пускаем.
-  const ext = path.extname(file.name) || "";
+  const ext = (path.extname(file.name) || "").toLowerCase();
+  const buf = Buffer.from(await file.arrayBuffer());
+  if (!matchesFileMagic(buf, ext)) {
+    return failShiftFile(req, shift.id, "Содержимое файла не соответствует формату", 400);
+  }
+
   const safeName = `${randomBytes(12).toString("hex")}${ext}`;
   const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
   await mkdir(uploadDir, { recursive: true });
-  const buf = Buffer.from(await file.arrayBuffer());
-  await writeFile(path.join(uploadDir, safeName), buf);
+  const diskPath = path.join(uploadDir, safeName);
+  await writeFile(diskPath, buf);
 
-  await prisma.shiftFile.create({
-    data: {
-      shiftId: shift.id,
-      filename: file.name,
-      url: `/uploads/${safeName}`,
-      uploadedById: user.id,
-    },
-  });
+  const cleanFilename = path.basename(file.name).slice(0, 180) || `file${ext}`;
+  try {
+    await prisma.shiftFile.create({
+      data: {
+        shiftId: shift.id,
+        filename: cleanFilename,
+        url: `/uploads/${safeName}`,
+        uploadedById: user.id,
+      },
+    });
+  } catch (err) {
+    await unlink(diskPath).catch(() => {});
+    throw err;
+  }
 
   return NextResponse.redirect(appUrl(`/hr/shifts/${shift.id}?file=ok`), 303);
 }

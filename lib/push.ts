@@ -1,6 +1,35 @@
 import webpush from "web-push";
 import { prisma } from "@/lib/db";
 
+/** Проверяет, что WebPush endpoint использует HTTPS и не указывает на локальный/приватный хост (IPv4/IPv6 SSRF). */
+export function isSafePushEndpoint(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    const isIpv6Private =
+      host.includes(":") &&
+      (host === "::1" ||
+        host === "::" ||
+        /^(fc|fd)[0-9a-f]{0,2}:/.test(host) ||
+        host.startsWith("fe80:") ||
+        host.startsWith("::ffff:"));
+    if (
+      !host ||
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      /^127\.|^10\.|^192\.168\.|^169\.254\.|^0\.|^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      isIpv6Private
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let configuredVapidKey: string | null = null;
 
 /**
@@ -41,29 +70,32 @@ export async function sendPushToUser(
 
   const subscriptions = await prisma.pushSubscription.findMany({
     where: { userId },
+    take: 10,
   });
   const body = JSON.stringify(payload);
   let delivered = 0;
 
-  for (const sub of subscriptions) {
-    try {
-      await webpush.sendNotification(
-        {
-          endpoint: sub.endpoint,
-          keys: { p256dh: sub.p256dh, auth: sub.auth },
-        },
-        body,
-        { timeout: 5000 },
-      );
-      delivered += 1;
-    } catch (e) {
-      if (isGone(e)) {
-        await prisma.pushSubscription.delete({ where: { id: sub.id } });
-      } else {
-        console.error("Пуш не доставлен:", sub.endpoint, e);
+  await Promise.allSettled(
+    subscriptions.map(async (sub) => {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: { p256dh: sub.p256dh, auth: sub.auth },
+          },
+          body,
+          { timeout: 5000 },
+        );
+        delivered += 1;
+      } catch (e) {
+        if (isGone(e)) {
+          await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
+        } else {
+          console.error("Пуш не доставлен:", sub.endpoint, e);
+        }
       }
-    }
-  }
+    }),
+  );
 
   return delivered;
 }

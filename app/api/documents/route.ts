@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir } from "fs/promises";
+import { writeFile, mkdir, unlink } from "fs/promises";
 import path from "path";
 import { randomBytes } from "crypto";
 import { getCurrentUser } from "@/lib/auth";
@@ -8,9 +8,12 @@ import { hasConsent } from "@/lib/domain/consent";
 import { canUploadFor } from "@/lib/domain/documents";
 import { parseLocalDateInput } from "@/lib/datetime";
 import { appUrl } from "@/lib/app-url";
+import { matchesFileMagic } from "@/lib/file-magic";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { safeParseFormData } from "@/lib/validation/primitives";
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
+const MAX_DOCS_PER_WORKER = 25;
 const ALLOWED_DOC_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]);
 const ALLOWED_DOC_KINDS = new Set(["PASSPORT", "MED_BOOK", "OTHER"]);
 
@@ -30,6 +33,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const basePath = user.role === "AGENCY" ? "/agency/workers" : "/profile";
+
+  const rl = checkRateLimit({
+    key: `doc-upload:${user.id}`,
+    windowMs: 10 * 60_000,
+    max: 25,
+  });
+  if (!rl.allowed) {
+    return failDoc(req, basePath, "Слишком много загрузок подряд. Подождите пару минут.", 429);
+  }
 
   const parsedForm = await safeParseFormData(req);
   if (!parsedForm.ok) return parsedForm.response;
@@ -80,8 +92,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const file = form.get("file") as File | null;
-  if (!file) return failDoc(req, basePath, "Выберите файл документа", 400);
+  const file = form.get("file");
+  if (!(file instanceof File)) return failDoc(req, basePath, "Выберите файл документа", 400);
   if (file.size === 0 || file.size > MAX_DOC_BYTES) {
     return failDoc(req, basePath, "Размер файла не должен превышать 10 МБ", 400);
   }
@@ -90,22 +102,39 @@ export async function POST(req: NextRequest) {
   if (!ALLOWED_DOC_EXTS.has(ext)) {
     return failDoc(req, basePath, "Допустимы только PDF, JPG, PNG, WEBP или HEIC", 400);
   }
+
+  const existingCount = await prisma.document.count({ where: { workerId } });
+  if (existingCount >= MAX_DOCS_PER_WORKER) {
+    return failDoc(req, basePath, `Максимум ${MAX_DOCS_PER_WORKER} документов на сотрудника`, 400);
+  }
+
+  const buf = Buffer.from(await file.arrayBuffer());
+  if (!matchesFileMagic(buf, ext)) {
+    return failDoc(req, basePath, "Содержимое файла не соответствует заявленному формату", 400);
+  }
+
   const safeName = `${randomBytes(12).toString("hex")}${ext}`;
   const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
   await mkdir(uploadDir, { recursive: true });
-  const buf = Buffer.from(await file.arrayBuffer());
-  await writeFile(path.join(uploadDir, safeName), buf);
+  const diskPath = path.join(uploadDir, safeName);
+  await writeFile(diskPath, buf);
 
-  await prisma.document.create({
-    data: {
-      workerId,
-      kind,
-      filename: file.name,
-      url: `/uploads/${safeName}`,
-      expiresAt,
-      uploadedById: user.id,
-    },
-  });
+  const cleanFilename = path.basename(file.name).slice(0, 180) || `document${ext}`;
+  try {
+    await prisma.document.create({
+      data: {
+        workerId,
+        kind,
+        filename: cleanFilename,
+        url: `/uploads/${safeName}`,
+        expiresAt,
+        uploadedById: user.id,
+      },
+    });
+  } catch (err) {
+    await unlink(diskPath).catch(() => {});
+    throw err;
+  }
 
   const redirectTo = user.role === "AGENCY" ? "/agency/workers?ok=updated" : "/profile?doc=ok";
   return NextResponse.redirect(appUrl(redirectTo), 303);

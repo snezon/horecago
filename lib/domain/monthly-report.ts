@@ -35,11 +35,21 @@ const RU_MONTHS = [
   "Декабрь",
 ];
 
+const MSK_OFFSET_MS = 3 * 3_600_000;
+
 export function previousCalendarMonth(now: Date = new Date()): { year: number; month: number } {
-  const y = now.getFullYear();
-  const m = now.getMonth(); // 0..11; 0 = January
+  // Считаем календарный месяц строго по московскому времени (UTC+3), а не по UTC-часам сервера
+  const msk = new Date(now.getTime() + MSK_OFFSET_MS);
+  const y = msk.getUTCFullYear();
+  const m = msk.getUTCMonth(); // 0..11; 0 = January
   if (m === 0) return { year: y - 1, month: 12 };
   return { year: y, month: m };
+}
+
+function mskMonthRange(year: number, month: number): { from: Date; to: Date } {
+  const from = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0) - MSK_OFFSET_MS);
+  const to = new Date(Date.UTC(year, month, 1, 0, 0, 0) - MSK_OFFSET_MS - 1);
+  return { from, to };
 }
 
 type TimesheetDetailRow = Awaited<ReturnType<typeof buildHotelTimesheet>>["details"][number];
@@ -123,8 +133,7 @@ export async function buildHotelMonthlyReport(params: {
   });
   if (!org) return null;
 
-  const from = new Date(params.year, params.month - 1, 1, 0, 0, 0);
-  const to = new Date(params.year, params.month, 0, 23, 59, 59);
+  const { from, to } = mskMonthRange(params.year, params.month);
   const ts = await buildHotelTimesheet({ orgId: org.id, from, to });
 
   return summarizeTimesheetRows({
@@ -199,8 +208,7 @@ export async function sendHotelMonthlyReport(params: {
   }
 
   // Загружаем табель отеля ровно один раз и переиспользуем его в памяти для всех супервайзеров
-  const from = new Date(params.year, params.month - 1, 1, 0, 0, 0);
-  const to = new Date(params.year, params.month, 0, 23, 59, 59);
+  const { from, to } = mskMonthRange(params.year, params.month);
   const ts = await buildHotelTimesheet({ orgId: org.id, from, to });
 
   const hotelReport = summarizeTimesheetRows({
@@ -282,15 +290,15 @@ export async function sendHotelMonthlyReport(params: {
           details: ts.details,
           departmentFilter: m.department,
         });
-        if (deptReport.workerExitsCount > 0 || deptReport.noShowCount > 0) {
-          targetReport = deptReport;
+        // Не раскрываем супервайзеру чужие отделы и общий бюджет отеля при отсутствии активности его службы
+        if (!params.force && deptReport.workerExitsCount === 0 && deptReport.noShowCount === 0) {
+          skipped += 1;
+          continue;
         }
+        targetReport = deptReport;
       }
 
-      const { title, body } = formatMonthlyReportMessage(
-        targetReport,
-        isSupervisorWithDept ? hotelReport : null,
-      );
+      const { title, body } = formatMonthlyReportMessage(targetReport, null);
 
       const targetUrl =
         m.role === "OWNER" || perms.includes("TIMESHEET")

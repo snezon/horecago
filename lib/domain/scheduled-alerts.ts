@@ -256,7 +256,8 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
               : apps;
           if (relevant.length === 0) continue;
 
-          const dedupeKey = `FORGOT_CHECKOUT:${m.userId}:${orgId}:${dayKey}`;
+          const earliestShiftId = relevant[0]!.shiftId;
+          const dedupeKey = `FORGOT_CHECKOUT:${m.userId}:${orgId}:${dayKey}:${earliestShiftId}`;
           const sampleWorker = relevant[0]!.worker.name?.trim() || relevant[0]!.worker.email;
           const listLines = relevant
             .slice(0, 5)
@@ -483,7 +484,8 @@ export async function runDailyDigest(now: Date = new Date()): Promise<{
   for (const d of expiringDocs) {
     if (!d.expiresAt) continue;
     const prev = expiringByWorker.get(d.worker.user.id);
-    if (!prev || d.expiresAt < prev.expiresAt) {
+    // Берём наиболее свежую (максимальную) дату действия ЛМК, чтобы не слать ложные алерты после продления
+    if (!prev || d.expiresAt > prev.expiresAt) {
       expiringByWorker.set(d.worker.user.id, {
         workerId: d.worker.user.id,
         workerName: d.worker.user.name?.trim() || d.worker.user.email,

@@ -12,6 +12,7 @@ import {
   transferAgencyOwnership,
   updateAgencyRequisites,
 } from "./actions";
+import { ConfirmForm } from "@/components/ui/ConfirmForm";
 
 export const dynamic = "force-dynamic";
 
@@ -259,33 +260,31 @@ export default async function AgencySettingsPage({
                           : "Менеджер"}
                     </span>
                     {isOwner && m.userId !== user.id && m.role !== "OWNER" && (
-                      <form action={transferAgencyOwnership}>
-                        <input type="hidden" name="targetUserId" value={m.userId} />
-                        <button
-                          type="submit"
-                          className="inline-flex items-center gap-1 rounded-full border border-black/15 px-3 py-1 text-[11px] font-medium text-[#111111] hover:bg-[#F4F4F5]"
-                          title="Передать права владельца (вы станете Администратором)"
-                        >
-                          <Crown className="w-3 h-3 text-[#4F46E5]" />
-                          Передать владение
-                        </button>
-                      </form>
+                      <ConfirmForm
+                        action={transferAgencyOwnership}
+                        confirmMessage={`Передать права владельца агентства пользователю ${m.user.name || m.user.email}? Вы станете Администратором.`}
+                        hiddenFields={{ targetUserId: m.userId }}
+                        buttonClassName="inline-flex items-center gap-1 rounded-full border border-black/15 px-3 py-1 text-[11px] font-medium text-[#111111] hover:bg-[#F4F4F5]"
+                        buttonLabel={
+                          <>
+                            <Crown className="w-3 h-3 text-[#4F46E5]" />
+                            Передать владение
+                          </>
+                        }
+                      />
                     )}
                     {canManage &&
                       m.userId !== user.id &&
                       m.role !== "OWNER" &&
                       (m.role !== "ADMIN" || isOwner) && (
-                        <form action={removeAgencyTeamMember}>
-                        <input type="hidden" name="userId" value={m.userId} />
-                        <button
-                          type="submit"
-                          className="p-1.5 rounded-full text-black/40 hover:text-[#BE123C] hover:bg-[#FFF1F2]"
-                          title="Удалить из команды"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </form>
-                    )}
+                        <ConfirmForm
+                          action={removeAgencyTeamMember}
+                          confirmMessage={`Удалить ${m.user.name || m.user.email} из команды агентства?`}
+                          hiddenFields={{ userId: m.userId }}
+                          buttonClassName="p-1.5 rounded-full text-black/40 hover:text-[#BE123C] hover:bg-[#FFF1F2]"
+                          buttonLabel={<Trash2 className="w-3.5 h-3.5" />}
+                        />
+                      )}
                   </div>
                 </div>
               ))}

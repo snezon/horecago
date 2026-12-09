@@ -12,6 +12,7 @@ export default async function AgencyWorkersPage({
   searchParams: {
     ok?: string;
     error?: string;
+    docError?: string;
     tab?: string;
     sent?: string;
     failed?: string;
@@ -51,9 +52,11 @@ export default async function AgencyWorkersPage({
               ? "Напоминание отправлено сотруднику (на почту, в мессенджер и в личный кабинет Horeca.tech)."
               : undefined;
   const bannerError =
-    searchParams.error === "missing_fields"
-      ? "Укажите ФИО и корректный номер телефона сотрудника."
-      : undefined;
+    searchParams.docError
+      ? searchParams.docError
+      : searchParams.error === "missing_fields" || searchParams.error === "validation"
+        ? "Проверьте ФИО, корректный телефон и заполненные поля сотрудника."
+        : undefined;
 
   return (
     <AgencyWorkersBoard

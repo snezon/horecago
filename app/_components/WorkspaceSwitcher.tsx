@@ -98,6 +98,8 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
         const data = (await res.json()) as { redirectTo?: string };
         window.location.href = data.redirectTo || "/";
       }
+    } catch {
+      // Сеть недоступна — оставляем переключатель в рабочем состоянии
     } finally {
       setSwitching(null);
     }

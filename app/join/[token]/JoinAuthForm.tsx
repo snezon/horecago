@@ -26,34 +26,39 @@ export function JoinAuthForm({
     setLoading(true);
     setError(null);
 
-    const res = await fetch("/api/auth/join-invite", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        token,
-        mode: tab,
-        email,
-        password,
-        ...(tab === "register" ? { name } : {}),
-      }),
-    });
-    setLoading(false);
+    try {
+      const res = await fetch("/api/auth/join-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          mode: tab,
+          email,
+          password,
+          ...(tab === "register" ? { name } : {}),
+        }),
+      });
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (data.switchToLogin) {
-        setTab("login");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.switchToLogin) {
+          setTab("login");
+        }
+        setError(data.error ?? "Не удалось принять приглашение.");
+        return;
       }
-      setError(data.error ?? "Не удалось принять приглашение.");
-      return;
-    }
 
-    if (data.magicSent) {
-      setMagicSent({ message: data.message, url: data.url });
-      return;
-    }
+      if (data.magicSent) {
+        setMagicSent({ message: data.message, url: data.url });
+        return;
+      }
 
-    window.location.href = data.redirectTo ?? "/hr";
+      window.location.href = data.redirectTo ?? "/hr";
+    } catch {
+      setError("Ошибка сети. Проверьте подключение и попробуйте ещё раз.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function sendMagicLink() {
@@ -64,23 +69,28 @@ export function JoinAuthForm({
     setMagicLoading(true);
     setError(null);
 
-    const res = await fetch("/api/auth/join-invite", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        token,
-        mode: "magic",
-        email,
-      }),
-    });
-    setMagicLoading(false);
+    try {
+      const res = await fetch("/api/auth/join-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          mode: "magic",
+          email,
+        }),
+      });
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(data.error ?? "Не удалось отправить ссылку на почту.");
-      return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Не удалось отправить ссылку на почту.");
+        return;
+      }
+      setMagicSent({ message: data.message, url: data.url });
+    } catch {
+      setError("Ошибка сети. Проверьте подключение и попробуйте ещё раз.");
+    } finally {
+      setMagicLoading(false);
     }
-    setMagicSent({ message: data.message, url: data.url });
   }
 
   if (magicSent) {
