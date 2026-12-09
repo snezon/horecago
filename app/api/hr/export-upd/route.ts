@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import { generateUpdXml503 } from "@/lib/domain/diadoc-upd";
 import { safeDownloadFilename } from "@/lib/safe-redirect";
+import { mskMonthBounds, parseMskDateEnd, parseMskDateStart } from "@/lib/datetime";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -83,16 +84,10 @@ export async function GET(req: Request) {
   }
 
   const now = new Date();
-  const parsedFrom = fromStr ? new Date(`${fromStr}T00:00:00`) : null;
-  const parsedTo = toStr ? new Date(`${toStr}T23:59:59`) : null;
-  const from =
-    parsedFrom && !Number.isNaN(parsedFrom.getTime())
-      ? parsedFrom
-      : new Date(now.getFullYear(), now.getMonth(), 1);
-  const to =
-    parsedTo && !Number.isNaN(parsedTo.getTime())
-      ? parsedTo
-      : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const mskNow = new Date(now.getTime() + 3 * 3_600_000);
+  const monthBounds = mskMonthBounds(mskNow.getUTCFullYear(), mskNow.getUTCMonth());
+  const from = parseMskDateStart(fromStr) ?? monthBounds.start;
+  const to = parseMskDateEnd(toStr) ?? monthBounds.end;
 
   const ts = await buildHotelTimesheet({
     orgId: targetOrgId,

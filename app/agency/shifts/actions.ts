@@ -164,6 +164,17 @@ export async function submitAgencyCandidate(formData: FormData) {
       redirect("/agency/shifts?error=missing_worker");
     }
     if (existingUser.representations.length === 0) {
+      const priorRep = await prisma.representation.findUnique({
+        where: { workerId_agencyId: { workerId: existingUser.id, agencyId } },
+        select: { status: true, revokedAt: true },
+      });
+      if (
+        priorRep?.status === "REVOKED" &&
+        priorRep.revokedAt &&
+        Date.now() - priorRep.revokedAt.getTime() < 7 * 86_400_000
+      ) {
+        redirect("/agency/shifts?error=cooldown");
+      }
       const agencyOrg = await prisma.org.findUnique({
         where: { id: agencyId },
         select: { name: true },
@@ -203,9 +214,8 @@ export async function submitAgencyCandidate(formData: FormData) {
   if (existingApp && existingApp.status === "HIRED") {
     redirect("/agency/shifts?error=already_hired");
   }
-  if (existingApp && existingApp.status === "REJECTED") {
-    redirect("/agency/shifts?error=blocked");
-  }
+  // C-4: если кандидат был отклонён HR (REJECTED), но прошёл checkWorkerEligibility (СБ/ЧС не блокирует),
+  // разрешаем повторную подачу — upsert ниже переведёт заявку обратно в PENDING.
   if (existingApp && existingApp.status === "PENDING" && existingApp.agencyId !== agencyId) {
     redirect("/agency/shifts?error=already_applied");
   }

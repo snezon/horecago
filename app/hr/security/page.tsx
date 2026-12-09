@@ -241,6 +241,7 @@ export default async function SecurityQueuePage({
                   className="pt-3 border-t border-ink-100 space-y-2.5"
                 >
                   <input type="hidden" name="workerId" value={row.worker.id} />
+                  <input type="hidden" name="returnTab" value={tab} />
                   <div className="grid sm:grid-cols-6 gap-2">
                     <input
                       name="inn"

@@ -139,7 +139,12 @@ export function PushToggle({ publicKey }: { publicKey: string }) {
           <BellOff className="w-4 h-4" /> Выключить уведомления
         </button>
       ) : (
-        <button type="button" onClick={enable} disabled={busy} className="btn-primary">
+        <button
+          type="button"
+          onClick={enable}
+          disabled={busy || state === "unknown"}
+          className="btn-primary disabled:opacity-55"
+        >
           <Bell className="w-4 h-4" /> Включить уведомления
         </button>
       )}

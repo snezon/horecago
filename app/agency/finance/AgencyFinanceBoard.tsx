@@ -130,9 +130,13 @@ function ToggleRowPaidButton({
 function MarkHotelPaidButton({
   hotelId,
   allPaid,
+  from,
+  to,
 }: {
   hotelId: string;
   allPaid: boolean;
+  from: string;
+  to: string;
 }) {
   const [pending, startTransition] = useTransition();
   return (
@@ -143,6 +147,8 @@ function MarkHotelPaidButton({
         const fd = new FormData();
         fd.set("hotelId", hotelId);
         fd.set("paid", allPaid ? "0" : "1");
+        fd.set("from", from);
+        fd.set("to", to);
         startTransition(async () => {
           await markHotelPayoutPaid(fd);
         });
@@ -287,7 +293,7 @@ export function AgencyFinanceBoard({
           <div className="text-2xl font-medium text-[#111111] mt-1 tabular-nums">
             {formatRub(totals.totalCommission)} ₽
           </div>
-          <div className="text-[11px] font-light text-black/45 mt-0.5">3% от закрытых актов</div>
+          <div className="text-[11px] font-light text-black/45 mt-0.5">По условиям договоров</div>
         </div>
 
         <div className="lg:pl-6">
@@ -438,6 +444,8 @@ export function AgencyFinanceBoard({
                         <MarkHotelPaidButton
                           hotelId={h.hotelId}
                           allPaid={h.paymentStatus === "PAID"}
+                          from={monthFrom}
+                          to={monthTo}
                         />
                       )}
                     </div>

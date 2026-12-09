@@ -38,19 +38,24 @@ export function daysUntil(target: Date, now: Date): number {
 export async function cleanupExpiredAuthRecords(now: Date = new Date()): Promise<{
   cleanedSessions: number;
   cleanedMagicLinks: number;
+  cleanedMessengerTokens: number;
 }> {
   const magicCutoff = new Date(now.getTime() - 7 * 86_400_000);
-  const [sessions, magicLinks] = await Promise.all([
+  const [sessions, magicLinks, messengerTokens] = await Promise.all([
     prisma.session.deleteMany({
       where: { expiresAt: { lt: now } },
     }),
     prisma.magicLink.deleteMany({
       where: { expiresAt: { lt: magicCutoff } },
     }),
+    prisma.messengerLinkToken.deleteMany({
+      where: { OR: [{ expiresAt: { lt: now } }, { used: true }] },
+    }),
   ]);
   return {
     cleanedSessions: sessions.count,
     cleanedMagicLinks: magicLinks.count,
+    cleanedMessengerTokens: messengerTokens.count,
   };
 }
 
@@ -152,7 +157,10 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
       select: { userId: true, role: true, permissions: true },
     });
     const hrTargets = members.filter(
-      (m) => m.role === "OWNER" || parsePermissions(m.permissions).includes("AGENCIES"),
+      (m) =>
+        m.role === "OWNER" ||
+        m.role === "ADMIN" ||
+        parsePermissions(m.permissions).includes("AGENCIES"),
     );
     const shiftUrl = `/hr/shifts/${shift.id}`;
     const hoursLeft = Math.max(1, Math.round((shift.shiftStart.getTime() - now.getTime()) / 3_600_000));
@@ -241,6 +249,7 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
       const checkinMembers = members.filter(
         (m) =>
           m.role === "OWNER" ||
+          m.role === "ADMIN" ||
           m.role === "SUPERVISOR" ||
           parsePermissions(m.permissions).includes("CHECKIN"),
       );
@@ -362,6 +371,7 @@ export async function runDailyDigest(now: Date = new Date()): Promise<{
       const targets = members.filter(
         (m) =>
           m.role === "OWNER" ||
+          m.role === "ADMIN" ||
           m.role === "SUPERVISOR" ||
           parsePermissions(m.permissions).includes("CHECKIN") ||
           parsePermissions(m.permissions).includes("AGENCIES"),

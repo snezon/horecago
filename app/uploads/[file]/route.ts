@@ -55,6 +55,7 @@ export async function GET(req: NextRequest, { params }: { params: { file: string
       headers: {
         "Content-Type": inlineMime ?? "application/octet-stream",
         "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin",
         "Cache-Control": "private, no-store",
         ...(inlineMime ? {} : { "Content-Disposition": `attachment; filename="${filename}"` }),
       },

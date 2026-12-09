@@ -16,8 +16,9 @@ interface ConfirmFormProps {
 
 /**
  * Безопасная 2-шаговая обёртка для деструктивных Server Action форм.
- * Не использует нативный window.confirm() (который блокируется в Telegram/MAX WebView)
- * и вызывает onConfirmed только после ответа сервера.
+ * Не использует нативный window.confirm() (который блокируется в Telegram/MAX WebView).
+ * Колбэк onConfirmed вызывается при подтверждении непосредственно перед запуском action
+ * (поскольку Server Action может вызвать redirect()).
  */
 export function ConfirmForm({
   action,

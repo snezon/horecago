@@ -241,16 +241,27 @@ export async function confirmCheckoutAndRate(
     }
 
     if (["TOP", "BLACKLIST", "NONE"].includes(listAction)) {
-      await tx.workerOrgClearance.upsert({
+      const existingClearance = await tx.workerOrgClearance.findUnique({
         where: { orgId_workerId: { orgId: ctx.org.id, workerId: app.workerId } },
-        update: { listStatus: listAction, ...(supervisorNote ? { gradeNote: supervisorNote } : {}) },
-        create: {
-          orgId: ctx.org.id,
-          workerId: app.workerId,
-          listStatus: listAction,
-          gradeNote: supervisorNote,
-        },
+        select: { listStatus: true },
       });
+      // Супервайзер без права SECURITY не может снять уже установленный BLACKLIST через чекин (M-15)
+      const blockedBlacklistClear =
+        existingClearance?.listStatus === "BLACKLIST" &&
+        listAction !== "BLACKLIST" &&
+        !ctx.can("SECURITY");
+      if (!blockedBlacklistClear) {
+        await tx.workerOrgClearance.upsert({
+          where: { orgId_workerId: { orgId: ctx.org.id, workerId: app.workerId } },
+          update: { listStatus: listAction, ...(supervisorNote ? { gradeNote: supervisorNote } : {}) },
+          create: {
+            orgId: ctx.org.id,
+            workerId: app.workerId,
+            listStatus: listAction,
+            gradeNote: supervisorNote,
+          },
+        });
+      }
     }
   });
 

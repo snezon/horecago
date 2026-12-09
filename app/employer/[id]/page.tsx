@@ -22,10 +22,17 @@ export default async function EmployerPage({ params }: { params: { id: string } 
   });
   if (!employer || employer.role !== "HR") notFound();
 
-  const [reputation, reviews, shiftsPosted] = await Promise.all([
+  const [reputation, reviews, shiftsPosted, completedShifts] = await Promise.all([
     reputationFor(employer.id),
     visibleReviewsFor(employer.id),
     prisma.shift.count({ where: { hrId: employer.id } }),
+    prisma.application.count({
+      where: {
+        shift: { hrId: employer.id },
+        status: "HIRED",
+        outcome: "SHOWED",
+      },
+    }),
   ]);
 
   return (
@@ -39,7 +46,11 @@ export default async function EmployerPage({ params }: { params: { id: string } 
         </p>
       </div>
 
-      <ReputationCard reputation={reputation} />
+      <ReputationCard
+        reputation={reputation}
+        shiftsLabel="Проведено смен"
+        shiftsCountOverride={completedShifts}
+      />
 
       <section className="space-y-3">
         <h2 className="section-title">Отзывы работников</h2>

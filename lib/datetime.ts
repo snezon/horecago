@@ -119,6 +119,56 @@ export function startOfWeekMonday(d: Date): Date {
   return res;
 }
 
+const MSK_OFFSET_MS = 3 * 3_600_000;
+
+/** Дата YYYY-MM-DD в часовом поясе Москвы (UTC+3). */
+export function mskYmd(d: Date): string {
+  const msk = new Date(d.getTime() + MSK_OFFSET_MS);
+  const y = msk.getUTCFullYear();
+  const m = pad(msk.getUTCMonth() + 1);
+  const day = pad(msk.getUTCDate());
+  return `${y}-${m}-${day}`;
+}
+
+/** Начало суток по МСК (YYYY-MM-DDT00:00:00+03:00) или null при невалидной дате. */
+export function parseMskDateStart(ymd: string | null | undefined): Date | null {
+  if (!ymd || !DATE_INPUT_RE.test(ymd.trim())) return null;
+  const d = new Date(`${ymd.trim()}T00:00:00+03:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Конец суток по МСК (YYYY-MM-DDT23:59:59.999+03:00) или null при невалидной дате. */
+export function parseMskDateEnd(ymd: string | null | undefined): Date | null {
+  if (!ymd || !DATE_INPUT_RE.test(ymd.trim())) return null;
+  const d = new Date(`${ymd.trim()}T23:59:59.999+03:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Границы календарного месяца в МСК (`year`, `monthIndex` 0..11). */
+export function mskMonthBounds(year: number, monthIndex: number): {
+  start: Date;
+  end: Date;
+  firstYmd: string;
+  midEndYmd: string;
+  secondStartYmd: string;
+  lastYmd: string;
+} {
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const ym = `${year}-${pad(monthIndex + 1)}`;
+  const firstYmd = `${ym}-01`;
+  const midEndYmd = `${ym}-15`;
+  const secondStartYmd = `${ym}-16`;
+  const lastYmd = `${ym}-${pad(lastDay)}`;
+  return {
+    start: new Date(`${firstYmd}T00:00:00+03:00`),
+    end: new Date(`${lastYmd}T23:59:59.999+03:00`),
+    firstYmd,
+    midEndYmd,
+    secondStartYmd,
+    lastYmd,
+  };
+}
+
 export function addDays(d: Date, n: number): Date {
   const res = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   res.setDate(res.getDate() + n);

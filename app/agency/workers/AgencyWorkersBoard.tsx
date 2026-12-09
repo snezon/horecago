@@ -64,6 +64,8 @@ export function AgencyWorkersBoard({
     submittingRef.current = true;
   };
 
+  const prevInitialTabRef = useRef(initialTab);
+
   useEffect(() => {
     if (submittingRef.current) {
       submittingRef.current = false;
@@ -73,9 +75,10 @@ export function AgencyWorkersBoard({
         setSelectedPending(null);
       }
     }
-    if (initialTab) {
+    if (initialTab && initialTab !== prevInitialTabRef.current) {
       setTab(initialTab);
     }
+    prevInitialTabRef.current = initialTab;
   }, [renderedAt, initialTab, bannerError]);
 
   const counts = useMemo(() => {

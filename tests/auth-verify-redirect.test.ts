@@ -44,6 +44,7 @@ async function verify(token: string | null, extra?: { next?: string; orgId?: str
   const res = await POST(
     new NextRequest("https://localhost:3100/auth/verify", {
       method: "POST",
+      headers: { "sec-fetch-site": "same-origin" },
       body: fd,
     }),
   );

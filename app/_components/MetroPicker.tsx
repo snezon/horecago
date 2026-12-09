@@ -39,6 +39,17 @@ export function MetroPicker({
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setSuggestions([]);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
 
   const full = selected.length >= MAX_METRO_STATIONS;
 
@@ -111,7 +122,7 @@ export function MetroPicker({
         </div>
       )}
 
-      <div className="relative">
+      <div ref={wrapRef} className="relative">
         <input
           ref={inputRef}
           type="text"
@@ -120,6 +131,10 @@ export function MetroPicker({
           disabled={full}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setSuggestions([]);
+              return;
+            }
             if (e.key === "Enter") {
               // Форма не должна улетать на сервер от Enter в поиске станции.
               e.preventDefault();

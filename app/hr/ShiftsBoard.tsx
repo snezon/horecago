@@ -75,6 +75,13 @@ function statusPill(s: ShiftBoardItem): {
       barColor: "bg-[#A3D133]",
     };
   }
+  if (s.status === "CANCELLED") {
+    return {
+      label: "Отменена",
+      className: "bg-black/[0.06] text-black/50",
+      barColor: "bg-black/25",
+    };
+  }
   if (s.bucket === "archive") {
     if (s.isBurned || s.hiredCount < s.headcount) {
       return {
@@ -108,13 +115,6 @@ function statusPill(s: ShiftBoardItem): {
       label: "Укомплектована",
       className: "bg-[#A3D133] text-[#1A2E05]",
       barColor: "bg-[#A3D133]",
-    };
-  }
-  if (s.status === "CANCELLED") {
-    return {
-      label: "Отменена",
-      className: "bg-black/[0.06] text-black/50",
-      barColor: "bg-black/25",
     };
   }
   if (s.pendingCount > 0) {

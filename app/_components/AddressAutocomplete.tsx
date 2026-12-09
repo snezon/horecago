@@ -61,6 +61,7 @@ export function AddressAutocomplete({
 
   const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
   const [open, setOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(-1);
   const [loading, setLoading] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const skipNextFetchRef = useRef(false);
@@ -82,6 +83,8 @@ export function AddressAutocomplete({
     }
     const q = text.trim();
     if (q.length < 3 || !open) {
+      if (q.length < 3) setSuggestions([]);
+      setActiveIdx(-1);
       return;
     }
 
@@ -97,6 +100,7 @@ export function AddressAutocomplete({
         if (res.ok) {
           const data = (await res.json()) as { addresses?: SuggestionItem[] };
           setSuggestions(data.addresses ?? []);
+          setActiveIdx(-1);
         }
       } catch {
         // ignore abort/network
@@ -155,7 +159,25 @@ export function AddressAutocomplete({
           value={text}
           onChange={(e) => handleChange(e.target.value)}
           onFocus={() => {
-            if (text.trim().length >= 2) setOpen(true);
+            if (text.trim().length >= 3) setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setOpen(false);
+              return;
+            }
+            if (!open || suggestions.length === 0) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActiveIdx((i) => (i + 1) % suggestions.length);
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActiveIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              const picked = suggestions[activeIdx >= 0 ? activeIdx : 0];
+              if (picked) handlePick(picked);
+            }
           }}
           placeholder={placeholder}
           required={required}

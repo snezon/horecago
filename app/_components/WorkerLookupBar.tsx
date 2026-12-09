@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ShieldCheck, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
-import { formatRuPhone } from "@/app/_components/PhoneInput";
+import { nextRuPhoneValue } from "@/app/_components/PhoneInput";
 
 interface Props {
   inn: string;
@@ -41,13 +41,13 @@ export function WorkerLookupBar({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ inn: inn.trim(), phone: phone.trim() }),
       });
-      const data = (await res.json()) as WorkerLookupResult & { error?: string };
-      if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as Partial<WorkerLookupResult> & { error?: string };
+      if (!res.ok || !Array.isArray(data.sources)) {
         setError(data.error || "Ошибка запроса к сервису проверки");
         return;
       }
-      setLastResult(data);
-      onLookupResult(data);
+      setLastResult(data as WorkerLookupResult);
+      onLookupResult(data as WorkerLookupResult);
     } catch {
       setError("Не удалось связаться с сервисом проверки");
     } finally {
@@ -91,7 +91,7 @@ export function WorkerLookupBar({
             type="tel"
             inputMode="tel"
             value={phone}
-            onChange={(e) => onPhoneChange(formatRuPhone(e.target.value))}
+            onChange={(e) => onPhoneChange(nextRuPhoneValue(phone, e.target.value))}
             placeholder="+7 (926) 000-00-00"
             className="rounded-xl bg-white border border-black/[0.08] px-3 py-2 text-xs text-[#111111] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
           />

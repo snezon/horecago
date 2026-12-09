@@ -24,9 +24,11 @@ import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFiel
 import { ShiftScheduleAndPay } from "@/app/_components/ShiftScheduleAndPay";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 import { SubmitButton } from "@/app/_components/SubmitButton";
+import { ConfirmForm } from "@/components/ui/ConfirmForm";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { ReviewForm } from "@/app/_components/ReviewForm";
 import { submitOutcome } from "@/app/reviews/actions";
+import { REVIEW_WINDOW_DAYS } from "@/lib/domain/reviews";
 import { MatchBadge } from "@/app/_components/MatchBadge";
 import { shiftLabel, toDateInput, toTimeInput, formatRub } from "@/lib/datetime";
 import { representingAgencies } from "@/lib/domain/representation";
@@ -276,11 +278,13 @@ export default async function HRShiftPage({
   // Исход отмечают только после смены; отзыв заказчик пишет, когда хоть кто-то
   // вышел и он ещё не высказался по этой смене.
   const shiftIsOver = shift.shiftEnd.getTime() <= Date.now();
+  const reviewWindowOpen =
+    shiftIsOver && Date.now() - shift.shiftEnd.getTime() <= REVIEW_WINDOW_DAYS * 86_400_000;
   const showedUp = hired.filter((a) => a.outcome === "SHOWED");
   const reviewedWorkerIds = new Set(
     shift.reviews.filter((r) => r.authorRole === "HR").map((r) => r.subjectId),
   );
-  const unreviewedShowedUp = shiftIsOver
+  const unreviewedShowedUp = reviewWindowOpen
     ? showedUp.filter((a) => !reviewedWorkerIds.has(a.workerId))
     : [];
 
@@ -411,12 +415,18 @@ export default async function HRShiftPage({
             </Link>
           )}
           {canCancelShift && shift.status !== "CLOSED" && shift.status !== "CANCELLED" && (
-            <form action={cancelShift}>
-              <input type="hidden" name="id" value={shift.id} />
-              <button className="rounded-full border border-[#FBCFE8] bg-[#FFF1F2] text-[#9F1239] px-4 py-2 text-xs font-medium hover:bg-[#FFE4E6] transition-colors">
-                {shift.status === "REQUESTED" ? "Отменить запрос" : "Закрыть смену"}
-              </button>
-            </form>
+            <ConfirmForm
+              action={cancelShift}
+              hiddenFields={{ id: shift.id }}
+              confirmMessage={
+                shift.status === "REQUESTED"
+                  ? "Удалить черновик запроса? Восстановить его не получится."
+                  : "Отменить смену? Неподтверждённые заявки будут отклонены, а нанятые без чекина — сняты."
+              }
+              buttonLabel={shift.status === "REQUESTED" ? "Отменить запрос" : "Отменить смену"}
+              pendingLabel="Отменяем…"
+              buttonClassName="rounded-full border border-[#FBCFE8] bg-[#FFF1F2] text-[#9F1239] px-4 py-2 text-xs font-medium hover:bg-[#FFE4E6] transition-colors"
+            />
           )}
         </div>
 
@@ -588,7 +598,7 @@ export default async function HRShiftPage({
             {invitedPending.map((a) => (
               <div key={a.id} className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
                 <div>
-                  <span className="font-medium text-[#111111]">{a.worker.name ?? a.worker.email}</span>
+                  <span className="font-medium text-[#111111]">{a.worker.name || "Исполнитель"}</span>
                   <span className="ml-2 text-xs text-black/45">
                     {a.agency ? `Агентство: ${a.agency.name}` : "Прямой исполнитель"}
                   </span>
@@ -825,12 +835,14 @@ export default async function HRShiftPage({
                         </span>
                       )
                     ) : canManageAgencies ? (
-                      <form action={releaseApplicant}>
-                        <input type="hidden" name="appId" value={a.id} />
-                        <button className="btn-secondary !py-1 !px-2 text-xs" title="Снять найм — место вернётся в смену">
-                          Снять
-                        </button>
-                      </form>
+                      <ConfirmForm
+                        action={releaseApplicant}
+                        hiddenFields={{ appId: a.id }}
+                        confirmMessage={`Снять ${a.worker.name || "сотрудника"} со смены? Место вернётся в набор.`}
+                        buttonLabel="Снять"
+                        pendingLabel="Снимаем…"
+                        buttonClassName="btn-secondary !py-1 !px-2 text-xs"
+                      />
                     ) : null}
                   </div>
                   <WorkerCommitments

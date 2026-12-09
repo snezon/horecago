@@ -24,7 +24,9 @@ interface Props {
 export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
   const [switching, setSwitching] = useState<string | null>(null);
+  const [switchErr, setSwitchErr] = useState<string | null>(null);
   const [orgType, setOrgType] = useState<"CLIENT" | "AGENCY">("CLIENT");
   const [orgName, setOrgName] = useState("");
   const [orgCity, setOrgCity] = useState("Москва");
@@ -32,6 +34,11 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
   const [orgInn, setOrgInn] = useState("");
   const [createLoading, setCreateLoading] = useState(false);
   const [createErr, setCreateErr] = useState<string | null>(null);
+  const [joinCode, setJoinCode] = useState("");
+  const [joinNote, setJoinNote] = useState("");
+  const [joinLoading, setJoinLoading] = useState(false);
+  const [joinErr, setJoinErr] = useState<string | null>(null);
+  const [joinOkMsg, setJoinOkMsg] = useState<string | null>(null);
 
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -77,31 +84,81 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!createOpen) return;
+    if (!createOpen && !joinOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setCreateOpen(false);
+      if (e.key === "Escape") {
+        setCreateOpen(false);
+        setJoinOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [createOpen]);
+  }, [createOpen, joinOpen]);
 
   const handleSwitch = async (orgId: string | null) => {
+    if (switching !== null) return;
     const key = orgId ?? "PERSONAL";
     setSwitching(key);
+    setSwitchErr(null);
     try {
       const res = await fetch("/api/workspace/switch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orgId }),
       });
+      const data = (await res.json().catch(() => ({}))) as {
+        redirectTo?: string;
+        error?: string;
+      };
       if (res.ok) {
-        const data = (await res.json()) as { redirectTo?: string };
         window.location.href = data.redirectTo || "/";
+      } else {
+        setSwitchErr(data.error || "Не удалось переключить организацию.");
       }
     } catch {
-      // Сеть недоступна — оставляем переключатель в рабочем состоянии
+      setSwitchErr("Ошибка сети — попробуйте ещё раз.");
     } finally {
       setSwitching(null);
+    }
+  };
+
+  const handleJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!joinCode.trim()) return;
+    setJoinLoading(true);
+    setJoinErr(null);
+    setJoinOkMsg(null);
+    try {
+      const res = await fetch("/api/workspace/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: joinCode.trim(),
+          note: joinNote.trim() || undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        status?: string;
+        message?: string;
+        error?: string;
+        redirectTo?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setJoinErr(data.error || "Код организации не найден.");
+        return;
+      }
+      if (data.status === "ALREADY_MEMBER" && data.redirectTo) {
+        window.location.href = data.redirectTo;
+        return;
+      }
+      setJoinOkMsg(data.message || "Заявка отправлена руководителю организации.");
+      setJoinCode("");
+      setJoinNote("");
+    } catch {
+      setJoinErr("Ошибка сети — попробуйте ещё раз.");
+    } finally {
+      setJoinLoading(false);
     }
   };
 
@@ -179,7 +236,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
                   <button
                     key={key}
                     type="button"
-                    disabled={isBusy}
+                    disabled={switching !== null}
                     onClick={() => {
                       if (w.active) {
                         setMenuOpen(false);
@@ -232,7 +289,27 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
               </div>
             )}
 
-            <div className="pt-1 mt-1 border-t border-black/[0.06]">
+            {switchErr && (
+              <div className="mx-1 rounded-xl bg-[#FFF1F2] px-2.5 py-2 text-[11px] text-[#9F1239] flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{switchErr}</span>
+              </div>
+            )}
+
+            <div className="pt-1 mt-1 border-t border-black/[0.06] space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setJoinErr(null);
+                  setJoinOkMsg(null);
+                  setJoinOpen(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-2xl text-xs font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+              >
+                <Building2 className="w-3.5 h-3.5 shrink-0 text-[#4F46E5]" />
+                Войти по коду организации
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -261,7 +338,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
             aria-modal="true"
           >
             <div
-              className="w-full max-w-md rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-4">
@@ -391,6 +468,91 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
                     <Plus className="w-4 h-4" />
                   )}
                   Создать и открыть кабинет
+                </button>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Модалка вступления в организацию по коду */}
+      {joinOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
+            onClick={() => setJoinOpen(false)}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[24px] bg-white p-6 shadow-[0_24px_64px_rgba(0,0,0,0.16)] border border-black/[0.06] space-y-5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-medium text-[#111111]">
+                    Войти по коду организации
+                  </h2>
+                  <p className="text-xs font-light text-black/55 mt-1 leading-relaxed">
+                    Попросите код в разделе «Настройки → Команда» у руководителя отеля или HR-агентства.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setJoinOpen(false)}
+                  className="p-1.5 rounded-full text-black/45 hover:text-[#111111] hover:bg-black/[0.05]"
+                  aria-label="Закрыть"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleJoinSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-black/65 mb-1.5">
+                    Код организации *
+                  </label>
+                  <input
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    required
+                    placeholder="Например: COSMOS-4821"
+                    className="input !text-sm uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-black/65 mb-1.5">
+                    Подразделение / комментарий (опц.)
+                  </label>
+                  <input
+                    value={joinNote}
+                    onChange={(e) => setJoinNote(e.target.value)}
+                    placeholder="Например: Хаускипинг, супервайзер"
+                    className="input !text-sm"
+                  />
+                </div>
+
+                {joinErr && (
+                  <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239] flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{joinErr}</span>
+                  </div>
+                )}
+
+                {joinOkMsg && (
+                  <div className="rounded-2xl bg-[#ECFCCB] px-3.5 py-2.5 text-xs text-[#3F6212]">
+                    {joinOkMsg}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={joinLoading}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-60"
+                >
+                  {joinLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Отправить заявку
                 </button>
               </form>
             </div>

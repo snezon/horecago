@@ -192,13 +192,14 @@ describe("Wave 4 — глубокий аудит безопасности и л�
 
   it("H-3: токен привязки мессенджера одноразовый, привязан к платформе и не перезаписывает чужой ID", async () => {
     const user = await prisma.user.create({
-      data: { email: "tg-user@example.com", role: "WORKER" },
+      data: { email: "tg-user@example.com", role: "WORKER", emailVerifiedAt: new Date() },
     });
     const token = await issueMessengerLinkToken(user.id, "telegram");
+    expect(token).toBeTruthy();
 
     // Нельзя использовать TG-токен для MAX
     const wrongPlatform = await linkMessengerByToken({
-      token,
+      token: token!,
       platform: "max",
       externalId: "max-1",
     });
@@ -206,7 +207,7 @@ describe("Wave 4 — глубокий аудит безопасности и л�
 
     // Первый раз для telegram проходит
     const ok = await linkMessengerByToken({
-      token,
+      token: token!,
       platform: "telegram",
       externalId: "tg-111",
       username: "user111",
@@ -215,7 +216,7 @@ describe("Wave 4 — глубокий аудит безопасности и л�
 
     // Повторное использование того же токена отклонено
     const replay = await linkMessengerByToken({
-      token,
+      token: token!,
       platform: "telegram",
       externalId: "tg-222",
     });
@@ -223,8 +224,9 @@ describe("Wave 4 — глубокий аудит безопасности и л�
 
     // Новый токен НЕ перезаписывает уже привязанный telegramId
     const secondToken = await issueMessengerLinkToken(user.id, "telegram");
+    expect(secondToken).toBeTruthy();
     const overwrite = await linkMessengerByToken({
-      token: secondToken,
+      token: secondToken!,
       platform: "telegram",
       externalId: "tg-333",
     });

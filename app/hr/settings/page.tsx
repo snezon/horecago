@@ -26,6 +26,7 @@ import { appUrl } from "@/lib/app-url";
 import { OrgAccessPanel } from "./OrgAccessPanel";
 import { RequisitesForm } from "./RequisitesForm";
 import { PositionCatalogForm } from "./PositionCatalogForm";
+import { ConfirmForm } from "@/components/ui/ConfirmForm";
 import {
   updateMemberPermissions,
   removeTeamMember,
@@ -470,6 +471,10 @@ export default async function HotelSettingsPage({
             {members.map((m) => {
               const isOwner = m.role === "OWNER";
               const isAdmin = m.role === "ADMIN";
+              const canEditMember =
+                !isOwner &&
+                !(isAdmin && !amOwner) &&
+                !(m.userId === user.id && !amOwner);
               const perms = new Set(parsePermissions(m.permissions));
               return (
                 <div
@@ -499,28 +504,29 @@ export default async function HotelSettingsPage({
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
                       {amOwner && m.userId !== user.id && !isOwner && (
-                        <form action={transferOwnershipAction}>
-                          <input type="hidden" name="targetUserId" value={m.userId} />
-                          <button
-                            type="submit"
-                            className="inline-flex items-center gap-1 rounded-full border border-black/15 px-3 py-1 text-[11px] font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
-                            title="Передать права владельца этому сотруднику (вы станете Администратором)"
-                          >
-                            <Crown className="w-3 h-3 text-[#4F46E5]" />
-                            Передать владение
-                          </button>
-                        </form>
+                        <ConfirmForm
+                          action={transferOwnershipAction}
+                          hiddenFields={{ targetUserId: m.userId }}
+                          confirmMessage={`Передать права владельца сотруднику ${m.user.name || m.user.email}? Вы станете Администратором.`}
+                          buttonLabel={
+                            <span className="inline-flex items-center gap-1">
+                              <Crown className="w-3 h-3 text-[#4F46E5]" />
+                              Передать владение
+                            </span>
+                          }
+                          pendingLabel="Передаём…"
+                          buttonClassName="inline-flex items-center gap-1 rounded-full border border-black/15 px-3 py-1 text-[11px] font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+                        />
                       )}
                       {m.userId !== user.id && !isOwner && (!isAdmin || amOwner) && (
-                        <form action={removeTeamMember}>
-                          <input type="hidden" name="userId" value={m.userId} />
-                          <button
-                            className="btn-ghost !py-1 !px-2 text-xs text-red-600"
-                            title="Удалить из команды"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </form>
+                        <ConfirmForm
+                          action={removeTeamMember}
+                          hiddenFields={{ userId: m.userId }}
+                          confirmMessage={`Удалить ${m.user.name || m.user.email} из команды?`}
+                          buttonLabel={<Trash2 className="w-3.5 h-3.5" />}
+                          pendingLabel="Удаляем…"
+                          buttonClassName="btn-ghost !py-1 !px-2 text-xs text-red-600"
+                        />
                       )}
                     </div>
                   </div>
@@ -530,10 +536,11 @@ export default async function HotelSettingsPage({
                     <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
                       {PERMISSION_META.map((pm) => {
                         const checked = isOwner || isAdmin || perms.has(pm.key);
+                        const disabled = isOwner || isAdmin || !canEditMember;
                         return (
                           <label
                             key={pm.key}
-                            className={`flex items-start gap-2 p-2.5 rounded-xl border text-xs cursor-pointer ${
+                            className={`flex items-start gap-2 p-2.5 rounded-xl border text-xs ${disabled ? "cursor-default opacity-80" : "cursor-pointer"} ${
                               checked
                                 ? "bg-[#EEF2FF]/50 border-[#4F46E5]/25 text-[#111111]"
                                 : "bg-white border-black/[0.08] text-black/55"
@@ -543,7 +550,7 @@ export default async function HotelSettingsPage({
                               type="checkbox"
                               name={`perm_${pm.key}`}
                               defaultChecked={checked}
-                              disabled={isOwner || isAdmin}
+                              disabled={disabled}
                               className="mt-0.5 rounded"
                             />
                             <div>
@@ -556,7 +563,7 @@ export default async function HotelSettingsPage({
                         );
                       })}
                     </div>
-                    {!isOwner && (
+                    {canEditMember && (
                       <div className="flex items-center gap-2.5 flex-wrap">
                         <select
                           name="role"
@@ -564,7 +571,7 @@ export default async function HotelSettingsPage({
                           className="input !py-1.5 text-xs !w-auto max-w-full"
                           aria-label="Роль"
                         >
-                          <option value="ADMIN">Администратор (все права)</option>
+                          {amOwnerOrAdmin && <option value="ADMIN">Администратор (все права)</option>}
                           <option value="MANAGER">Менеджер / HR</option>
                           <option value="SUPERVISOR">Супервайзер</option>
                         </select>
@@ -652,12 +659,14 @@ export default async function HotelSettingsPage({
                           <span className="text-xs text-black/45 ml-2">({d.code})</span>
                         )}
                       </div>
-                      <form action={deleteDepartment}>
-                        <input type="hidden" name="id" value={d.id} />
-                        <button className="btn-ghost !p-1 text-black/40 hover:text-red-600">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </form>
+                      <ConfirmForm
+                        action={deleteDepartment}
+                        hiddenFields={{ id: d.id }}
+                        confirmMessage={`Удалить подразделение «${d.name}»?`}
+                        buttonLabel={<Trash2 className="w-3.5 h-3.5" />}
+                        pendingLabel="Удаляем…"
+                        buttonClassName="btn-ghost !p-1 text-black/40 hover:text-red-600"
+                      />
                     </li>
                   ))}
                 </ul>
@@ -734,12 +743,14 @@ export default async function HotelSettingsPage({
                           {g.serviceName ? ` · УПД: «${g.serviceName}»` : ""}
                         </div>
                       </div>
-                      <form action={deletePositionGrade}>
-                        <input type="hidden" name="id" value={g.id} />
-                        <button className="btn-ghost !p-1 text-black/40 hover:text-red-600">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </form>
+                      <ConfirmForm
+                        action={deletePositionGrade}
+                        hiddenFields={{ id: g.id }}
+                        confirmMessage={`Удалить грейд «${g.position.name} · ${g.name}»?`}
+                        buttonLabel={<Trash2 className="w-3.5 h-3.5" />}
+                        pendingLabel="Удаляем…"
+                        buttonClassName="btn-ghost !p-1 text-black/40 hover:text-red-600"
+                      />
                     </li>
                   ))}
                 </ul>

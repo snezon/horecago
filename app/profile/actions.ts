@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { isAdmin } from "@/lib/domain/access";
 import { recordConsent } from "@/lib/domain/consent";
+import { unlinkMessenger } from "@/lib/domain/messenger-link";
 import { revokeRepresentation } from "@/lib/domain/representation";
 import { isSyntheticEmail, normalizePhone } from "@/lib/format";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -40,7 +41,7 @@ export async function updateUserEmail(formData: FormData) {
     max: 5,
   });
   if (!rl.allowed) {
-    redirect("/profile?emailStatus=invalid#email-section");
+    redirect("/profile?emailStatus=rate#email-section");
   }
 
   const nextEmail = String(formData.get("email") ?? "").trim().toLowerCase();
@@ -94,6 +95,16 @@ export async function cancelPendingEmail() {
   });
   revalidatePath("/profile");
   redirect("/profile?emailStatus=cancelled#email-section");
+}
+
+export async function unlinkMessengerAction(formData: FormData) {
+  const user = await requireUser();
+  const raw = String(formData.get("platform") ?? "");
+  if (raw !== "telegram" && raw !== "max") return;
+  await unlinkMessenger(user.id, raw);
+  revalidatePath("/profile");
+  revalidatePath("/agency/settings");
+  revalidatePath("/notifications");
 }
 
 export async function updateOrgPlan(formData: FormData) {

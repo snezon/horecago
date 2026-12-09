@@ -199,7 +199,7 @@ export default async function ShiftPage({
       )}
 
       {myApp ? (
-        <ApplicationStatus app={myApp} shift={shift} isClosed={isClosed} />
+        <ApplicationStatus app={myApp} shift={shift} isClosed={isClosed} isPast={isPast} />
       ) : !user ? (
         <Link
           href={`/login?role=WORKER&next=${encodeURIComponent(`/shift/${shift.id}`)}`}
@@ -245,10 +245,12 @@ function ApplicationStatus({
   app,
   shift,
   isClosed,
+  isPast,
 }: {
   app: { id: string; status: string; initiator: string; message: string | null };
   shift: any;
   isClosed: boolean;
+  isPast: boolean;
 }) {
   if (app.status === "HIRED") {
     return (
@@ -284,7 +286,20 @@ function ApplicationStatus({
     return (
       <div className="card text-center">
         <p className="text-sm text-ink-600">
-          Смена закрыта — все места набраны. <Link href="/feed" className="text-ink-900 font-medium underline">Открыть ленту</Link>
+          {shift.status === "CANCELLED"
+            ? "Смена отменена заказчиком."
+            : "Смена закрыта — все места набраны."}{" "}
+          <Link href="/feed" className="text-ink-900 font-medium underline">Открыть ленту</Link>
+        </p>
+      </div>
+    );
+  }
+  if (isPast && app.status === "PENDING") {
+    return (
+      <div className="card text-center">
+        <p className="text-sm text-ink-600">
+          Смена уже началась — принять приглашение или подтвердить участие больше нельзя.{" "}
+          <Link href="/feed" className="text-ink-900 font-medium underline">Открыть ленту</Link>
         </p>
       </div>
     );

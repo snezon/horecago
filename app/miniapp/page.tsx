@@ -13,18 +13,21 @@ function MiniAppEntryInner() {
     "detecting",
   );
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [infoText, setInfoText] = useState<string | null>(null);
   const [platformLabel, setPlatformLabel] = useState<string>("мессенджере");
 
   useEffect(() => {
     let cancelled = false;
     let attempts = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let navTimer: ReturnType<typeof setTimeout> | undefined;
 
     const tryAuth = async () => {
       const app = detectMiniApp();
       if (!app) {
         attempts += 1;
         if (attempts < 12 && !cancelled) {
-          setTimeout(tryAuth, 180);
+          retryTimer = setTimeout(tryAuth, 180);
           return;
         }
         if (!cancelled) setStatus("browser");
@@ -49,9 +52,10 @@ function MiniAppEntryInner() {
             startParam: startAppQuery || app.startParam || undefined,
           }),
         });
-        const data = (await res.json()) as {
+        const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           redirectTo?: string;
+          joinMessage?: string;
           error?: string;
         };
         if (cancelled) return;
@@ -60,7 +64,15 @@ function MiniAppEntryInner() {
           setStatus("error");
           return;
         }
-        window.location.href = data.redirectTo || "/feed";
+        const dest = data.redirectTo || "/feed";
+        if (data.joinMessage) {
+          setInfoText(data.joinMessage);
+          navTimer = setTimeout(() => {
+            if (!cancelled) window.location.href = dest;
+          }, 1200);
+          return;
+        }
+        window.location.href = dest;
       } catch {
         if (!cancelled) {
           setErrorText("Ошибка соединения с сервером Horeca.tech");
@@ -72,6 +84,8 @@ function MiniAppEntryInner() {
     tryAuth();
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (navTimer) clearTimeout(navTimer);
     };
   }, [startAppQuery]);
 
@@ -91,7 +105,7 @@ function MiniAppEntryInner() {
                 : "Подключаем Mini App…"}
             </h1>
             <p className="text-xs font-light text-black/50">
-              Проверяем подпись и открываем ваше рабочее пространство.
+              {infoText || "Проверяем подпись и открываем ваше рабочее пространство."}
             </p>
           </div>
         )}

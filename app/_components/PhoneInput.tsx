@@ -42,6 +42,18 @@ export function formatRuPhone(raw: string): string {
   return formatted;
 }
 
+export function nextRuPhoneValue(prev: string, nextRaw: string): string {
+  if (nextRaw.length < prev.length && nextRaw.replace(/\D/g, "") === prev.replace(/\D/g, "")) {
+    const stripped = nextRaw.replace(/\D/g, "").slice(0, -1);
+    return stripped.length <= 1 ? "" : formatRuPhone(stripped);
+  }
+  const nextDigits = nextRaw.replace(/\D/g, "");
+  if (!nextDigits || (nextRaw.length < prev.length && (nextDigits === "7" || nextDigits === "8"))) {
+    return "";
+  }
+  return formatRuPhone(nextRaw);
+}
+
 interface PhoneInputProps {
   name?: string;
   defaultValue?: string | null;

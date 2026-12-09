@@ -230,11 +230,17 @@ export async function resolveMiniAppUser(params: {
   let explicitRedirect: string | undefined;
 
   // Deep-link поддержка:
-  // `join_<token>` принимаем ТОЛЬКО из подписанного `payload.startParam` (не из query URL)
-  // и переводим на явный экран подтверждения `/join/<token>`, без молчаливого вступления.
+  // `join_<token>` безопасно принимает токен и из query web_app кнопки бота (/start join_<token>),
+  // потому что мы лишь переводим на явный экран подтверждения `/join/<token>` (без молчаливого вступления).
+  // А вот `code_` (создание заявки) принимаем строго из подписанного `payload.startParam`.
   const signedStartParam = (payload.startParam ?? "").trim();
-  if (signedStartParam.startsWith("join_")) {
-    const token = signedStartParam.slice("join_".length).trim();
+  const joinCandidate = signedStartParam.startsWith("join_")
+    ? signedStartParam
+    : startParam.startsWith("join_")
+      ? startParam
+      : "";
+  if (joinCandidate.startsWith("join_")) {
+    const token = joinCandidate.slice("join_".length).trim();
     if (/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
       explicitRedirect = `/join/${encodeURIComponent(token)}`;
     }

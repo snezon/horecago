@@ -9,6 +9,8 @@ import { generateTimesheetCsvFor1C } from "@/lib/domain/diadoc-upd";
 import { safeDownloadFilename } from "@/lib/safe-redirect";
 import { recordPiiAccess } from "@/lib/audit";
 import { clientIpOf } from "@/lib/rate-limit";
+import { appUrl } from "@/lib/app-url";
+import { mskMonthBounds, mskYmd, parseMskDateEnd, parseMskDateStart } from "@/lib/datetime";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -28,6 +30,10 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     }
     if (!(await canAccessSensitiveWorkerPii(user.id, ctx.org.id))) {
+      const accept = req.headers.get("accept") ?? "";
+      if (accept.includes("text/html")) {
+        return NextResponse.redirect(appUrl("/hr/timesheet?verifyRequired=1"));
+      }
       return NextResponse.json({ error: "EMAIL_OR_ORG_VERIFICATION_REQUIRED" }, { status: 403 });
     }
     targetOrgId = ctx.org.id;
@@ -67,22 +73,16 @@ export async function GET(req: Request) {
   }
 
   const now = new Date();
-  const parsedFrom = fromStr ? new Date(`${fromStr}T00:00:00`) : null;
-  const parsedTo = toStr ? new Date(`${toStr}T23:59:59`) : null;
-  const from =
-    parsedFrom && !Number.isNaN(parsedFrom.getTime())
-      ? parsedFrom
-      : new Date(now.getFullYear(), now.getMonth(), 1);
-  const to =
-    parsedTo && !Number.isNaN(parsedTo.getTime())
-      ? parsedTo
-      : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const mskNow = new Date(now.getTime() + 3 * 3_600_000);
+  const monthBounds = mskMonthBounds(mskNow.getUTCFullYear(), mskNow.getUTCMonth());
+  const from = parseMskDateStart(fromStr) ?? monthBounds.start;
+  const to = parseMskDateEnd(toStr) ?? monthBounds.end;
 
   const ts = await buildHotelTimesheet({ orgId: targetOrgId, from, to, agencyId: targetAgencyId });
   const csv = generateTimesheetCsvFor1C(ts.details);
 
-  const fileFrom = from.toISOString().slice(0, 10);
-  const fileTo = to.toISOString().slice(0, 10);
+  const fileFrom = mskYmd(from);
+  const fileTo = mskYmd(to);
   const filename = safeDownloadFilename(`tabel-1c-${fileFrom}_${fileTo}.csv`, "tabel-1c.csv");
 
   await recordPiiAccess({

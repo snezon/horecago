@@ -23,7 +23,10 @@ function post(body: Record<string, unknown>) {
     new NextRequest("https://horecago.tech/api/auth/login", {
       method: "POST",
       body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "sec-fetch-site": "same-origin",
+      },
     }),
   );
 }

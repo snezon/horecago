@@ -15,9 +15,11 @@ const MESSAGES: Record<string, { text: string; bad?: boolean }> = {
 export function PasswordSection({
   hasPassword,
   status,
+  returnTo,
 }: {
   hasPassword: boolean;
   status?: string;
+  returnTo?: "/profile" | "/agency/settings";
 }) {
   const message = status ? MESSAGES[status] : undefined;
 
@@ -39,6 +41,7 @@ export function PasswordSection({
       )}
 
       <form action={savePassword} className="space-y-3">
+        {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
         {hasPassword && (
           <div>
             <label className="label">Текущий пароль</label>
@@ -75,6 +78,7 @@ export function PasswordSection({
           action={dropPassword}
           className="flex flex-wrap items-end gap-3 pt-3 border-t border-ink-200/70"
         >
+          {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
           <div className="flex-1 min-w-[200px]">
             <label className="label">Удалить пароль</label>
             <input

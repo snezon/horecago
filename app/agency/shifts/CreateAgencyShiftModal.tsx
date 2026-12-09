@@ -22,6 +22,7 @@ export function CreateAgencyShiftModal({
   defaultDate,
   partnerHotels,
   positions,
+  bannerError,
   onClose,
   onSubmitting,
 }: {
@@ -29,6 +30,7 @@ export function CreateAgencyShiftModal({
   defaultDate: string;
   partnerHotels: CreateShiftHotelOption[];
   positions: CreateShiftPositionOption[];
+  bannerError?: string;
   onClose: () => void;
   onSubmitting: () => void;
 }) {
@@ -45,6 +47,11 @@ export function CreateAgencyShiftModal({
       subtitle="Создайте смену для аккредитованного отеля — сразу сможете назначить сотрудников."
     >
       <form action={createAgencyShift} onSubmit={onSubmitting} className="space-y-4">
+        {bannerError && (
+          <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
+            {bannerError}
+          </div>
+        )}
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium text-black/65 mb-1.5">

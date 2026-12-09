@@ -10,11 +10,16 @@ import type { Reputation } from "@/lib/domain/reputation";
 export function ReputationCard({
   reputation,
   showNoShows,
+  shiftsLabel = "Смен отработано",
+  shiftsCountOverride,
 }: {
   reputation: Reputation;
   showNoShows?: boolean;
+  shiftsLabel?: string;
+  shiftsCountOverride?: number;
 }) {
   const { rating, reviewCount, shiftsDone, noShows } = reputation;
+  const shownShifts = shiftsCountOverride ?? shiftsDone;
 
   return (
     <div className="card">
@@ -29,7 +34,7 @@ export function ReputationCard({
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-600 mt-3">
         <span>
-          Смен отработано: <b className="text-ink-900">{shiftsDone}</b>
+          {shiftsLabel}: <b className="text-ink-900">{shownShifts}</b>
         </span>
         {showNoShows && (
           <span>

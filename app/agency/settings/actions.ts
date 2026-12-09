@@ -122,25 +122,31 @@ export async function approveAgencyJoinRequest(formData: FormData) {
   });
   if (!req) return;
 
-  const targetUser = await prisma.user.findUnique({
-    where: { id: req.userId },
-    select: { role: true, workerProfile: { select: { userId: true } } },
-  });
-
-  await prisma.$transaction([
-    prisma.membership.upsert({
-      where: { userId_orgId: { userId: req.userId, orgId: agencyId } },
-      update: {
-        role,
-        ...(req.note ? { department: req.note } : {}),
-      },
-      create: {
-        userId: req.userId,
-        orgId: agencyId,
-        role,
-        department: req.note,
-      },
+  const [targetUser, existingMembership] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: req.userId },
+      select: { role: true, workerProfile: { select: { userId: true } } },
     }),
+    prisma.membership.findUnique({
+      where: { userId_orgId: { userId: req.userId, orgId: agencyId } },
+      select: { role: true },
+    }),
+  ]);
+
+  // H-3: не перезаписываем роль/права уже действующего участника агентства через старый OrgJoinRequest
+  await prisma.$transaction([
+    ...(!existingMembership
+      ? [
+          prisma.membership.create({
+            data: {
+              userId: req.userId,
+              orgId: agencyId,
+              role,
+              department: req.note,
+            },
+          }),
+        ]
+      : []),
     prisma.orgJoinRequest.update({
       where: { id: req.id },
       data: {

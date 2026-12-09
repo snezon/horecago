@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { plannedHoursOf } from "@/lib/domain/vms";
+import { mskMonthBounds, mskYmd } from "@/lib/datetime";
 import {
   AgencyFinanceBoard,
   type AccrualRow,
@@ -12,20 +13,20 @@ import {
 export const dynamic = "force-dynamic";
 
 function toYmd(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return mskYmd(d);
 }
 
 function buildPeriodOptions(now: Date): Array<{ value: string; label: string }> {
+  const mskNow = new Date(now.getTime() + 3 * 3_600_000);
+  const baseYear = mskNow.getUTCFullYear();
+  const baseMonth = mskNow.getUTCMonth();
   const opts: Array<{ value: string; label: string }> = [
     { value: "quarter", label: "Последние 3 месяца" },
   ];
   for (let i = 0; i < 12; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const label = d.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+    const d = new Date(Date.UTC(baseYear, baseMonth - i, 15));
+    const val = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    const label = d.toLocaleDateString("ru-RU", { month: "long", year: "numeric", timeZone: "Europe/Moscow" });
     opts.push({ value: val, label: label.charAt(0).toUpperCase() + label.slice(1) });
   }
   opts.push({ value: "year", label: "Последние 12 месяцев" });
@@ -38,30 +39,34 @@ function resolvePeriodRange(period: string | undefined, now: Date): {
   start: Date;
   end: Date;
 } {
+  const mskNow = new Date(now.getTime() + 3 * 3_600_000);
+  const curYear = mskNow.getUTCFullYear();
+  const curMonth = mskNow.getUTCMonth();
   const m = (period ?? "").match(/^(\d{4})-(\d{2})$/);
   if (m) {
     const year = Number(m[1]);
     const monthIdx = Number(m[2]) - 1;
     if (year >= 2020 && year <= 2100 && monthIdx >= 0 && monthIdx <= 11) {
-      const start = new Date(year, monthIdx, 1, 0, 0, 0, 0);
-      const end = new Date(year, monthIdx + 1, 0, 23, 59, 59, 999);
-      const raw = start.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+      const bounds = mskMonthBounds(year, monthIdx);
+      const mid = new Date(Date.UTC(year, monthIdx, 15));
+      const raw = mid.toLocaleDateString("ru-RU", { month: "long", year: "numeric", timeZone: "Europe/Moscow" });
       return {
         key: `${year}-${String(monthIdx + 1).padStart(2, "0")}`,
         label: raw.charAt(0).toUpperCase() + raw.slice(1),
-        start,
-        end,
+        start: bounds.start,
+        end: bounds.end,
       };
     }
   }
+  const endBounds = mskMonthBounds(curYear, curMonth);
   if (period === "year") {
-    const start = new Date(now.getFullYear(), now.getMonth() - 11, 1, 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    return { key: "year", label: "Последние 12 месяцев", start, end };
+    const startRef = new Date(Date.UTC(curYear, curMonth - 11, 15));
+    const startBounds = mskMonthBounds(startRef.getUTCFullYear(), startRef.getUTCMonth());
+    return { key: "year", label: "Последние 12 месяцев", start: startBounds.start, end: endBounds.end };
   }
-  const start = new Date(now.getFullYear(), now.getMonth() - 2, 1, 0, 0, 0, 0);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-  return { key: "quarter", label: "Последние 3 месяца", start, end };
+  const startRef = new Date(Date.UTC(curYear, curMonth - 2, 15));
+  const startBounds = mskMonthBounds(startRef.getUTCFullYear(), startRef.getUTCMonth());
+  return { key: "quarter", label: "Последние 3 месяца", start: startBounds.start, end: endBounds.end };
 }
 
 export default async function AgencyFinancePage({

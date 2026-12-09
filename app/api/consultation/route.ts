@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { sendTelegramNotification } from "@/lib/telegram";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 
@@ -8,6 +9,8 @@ function clean(value: unknown, maxLen: number): string {
 }
 
 export async function POST(request: Request) {
+  const csrfDenied = verifySameOriginJson(request);
+  if (csrfDenied) return csrfDenied;
   let payload: Record<string, unknown>;
   try {
     payload = (await request.json()) as Record<string, unknown>;

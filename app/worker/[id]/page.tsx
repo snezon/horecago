@@ -56,9 +56,9 @@ export default async function WorkerPage({
   });
   if (!worker || worker.role !== "WORKER" || !worker.workerProfile) notFound();
 
-  // Открытые смены активного отеля (для выпадашки приглашения)
+  // Будущие открытые смены активного отеля (для выпадашки приглашения — уже начавшиеся исключаем, H-11)
   const myShifts = await prisma.shift.findMany({
-    where: { orgId: ctx.org.id, status: "OPEN", shiftEnd: { gte: new Date() } },
+    where: { orgId: ctx.org.id, status: "OPEN", shiftStart: { gt: new Date() } },
     include: { position: true },
     orderBy: { shiftStart: "asc" },
   });
@@ -202,12 +202,12 @@ export default async function WorkerPage({
                 <Mail className="w-4 h-4 text-ink-400" /> {worker.email}
               </a>
             </div>
-          ) : !canSeeContactsBase ? (
-            <ContactsLocked />
-          ) : (
+          ) : !hasConsentedApp ? (
             <p className="text-sm text-ink-500">
               152-ФЗ: прямые контакты откроются после отклика исполнителя или принятия вашего приглашения на смену.
             </p>
+          ) : (
+            <ContactsLocked />
           )}
         </div>
 
@@ -236,16 +236,15 @@ export default async function WorkerPage({
           <p className="text-sm text-ink-500">{representedNotice(agencies)}</p>
         ) : (
           <>
-            {availableShifts.length === 0 && existingApps.length > 0 && (
+            {myShifts.length === 0 ? (
+              <p className="text-sm text-ink-500">
+                У вас пока нет будущих открытых смен. <Link href="/hr/shifts/new" className="text-ink-900 underline">Создать</Link>
+              </p>
+            ) : availableShifts.length === 0 && existingApps.length > 0 ? (
               <p className="text-sm text-ink-500">
                 Все ваши открытые смены уже отправлены этому кандидату.
               </p>
-            )}
-            {myShifts.length === 0 && (
-              <p className="text-sm text-ink-500">
-                У вас пока нет открытых смен. <Link href="/hr/shifts/new" className="text-ink-900 underline">Создать</Link>
-              </p>
-            )}
+            ) : null}
 
             {availableShifts.length > 0 && (
               <form action={inviteWorker} className="space-y-4">

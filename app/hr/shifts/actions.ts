@@ -19,6 +19,7 @@ import { checkWorkerEligibility, isUrgentShift, plannedHoursOf } from "@/lib/dom
 import { geocodeAddress } from "@/lib/domain/geo";
 import { notify } from "@/lib/domain/notify";
 import { shiftLabel } from "@/lib/datetime";
+import { isSyntheticEmail } from "@/lib/format";
 
 function parseWhen(formData: FormData): {
   kind: ShiftKind;
@@ -244,7 +245,7 @@ export async function createShift(formData: FormData) {
     const hrTargets = members.filter(
       (m) =>
         m.userId !== user.id &&
-        (m.role === "OWNER" || parsePermissions(m.permissions).includes("AGENCIES")),
+        (m.role === "OWNER" || m.role === "ADMIN" || parsePermissions(m.permissions).includes("AGENCIES")),
     );
     const authorName = user.name?.trim() || user.email;
     await Promise.all(
@@ -392,6 +393,7 @@ export async function updateShift(formData: FormData) {
   const canEdit =
     v &&
     ctx &&
+    v.status !== "CANCELLED" &&
     v.orgId === ctx.org.id &&
     (ctx.can("AGENCIES") ||
       (ctx.can("SHIFTS") && v.status === "REQUESTED" && v.hrId === user.id));
@@ -578,7 +580,7 @@ export async function updateShift(formData: FormData) {
       headcount,
       shiftStart: finalShiftStart,
       shiftEnd: finalShiftEnd,
-      isUrgent: isUrgentShift(finalShiftStart, new Date()),
+      isUrgent: lockedApp ? v.isUrgent : isUrgentShift(finalShiftStart, new Date()),
       kind: when.kind,
       workHoursPerDay: when.workHoursPerDay,
       ...requirements,
@@ -591,10 +593,10 @@ export async function updateShift(formData: FormData) {
 
   const changes = describeShiftChanges(v, {
     title,
-    shiftStart,
-    shiftEnd,
+    shiftStart: finalShiftStart,
+    shiftEnd: finalShiftEnd,
     address,
-    payment,
+    payment: finalPayment,
     kind: when.kind,
     workHoursPerDay: when.workHoursPerDay,
   });
@@ -693,7 +695,7 @@ export async function inviteRecommendedWorker(formData: FormData) {
     }),
     prisma.user.findFirst({
       where: { id: workerId, role: "WORKER" },
-      select: { id: true },
+      select: { id: true, email: true, name: true },
     }),
   ]);
   if (!shift || !targetWorker) return;
@@ -717,6 +719,29 @@ export async function inviteRecommendedWorker(formData: FormData) {
       },
     });
     agencyId = rep?.agencyId ?? null;
+  }
+
+  // C-6: синтетический работник (@agency.horecago.local) не имеет личного кабинета и не может принять
+  // приглашение сам — уведомляем его HR-агентство подать этого сотрудника на смену вместо блокировки заявки.
+  if (isSyntheticEmail(targetWorker.email) && agencyId) {
+    const agencyMembers = await prisma.membership.findMany({
+      where: { orgId: agencyId },
+      select: { userId: true },
+    });
+    const workerLabel = targetWorker.name?.trim() || "сотрудника из вашей базы";
+    await Promise.all(
+      agencyMembers.map((m) =>
+        notify(m.userId, {
+          kind: "SHIFT_INVITED",
+          title: `Запрос сотрудника от «${ctx.org.name}»: ${workerLabel}`,
+          body: `Отель просит подать ${workerLabel} на смену «${shift.title}». Откройте раздел «Смены», чтобы назначить кандидата.`,
+          url: "/agency/shifts",
+          buttonText: "Открыть смены",
+        }).catch(() => {}),
+      ),
+    );
+    revalidatePath(`/hr/shifts/${shift.id}`);
+    return;
   }
 
   // Не перезаписываем уже существующую HIRED или PENDING (например, агентскую) заявку

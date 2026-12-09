@@ -172,12 +172,13 @@ export async function releaseHire(
       return "NOT_FOUND";
     }
     if (application.status !== "HIRED") return "NOT_HIRED";
-    // Защита от удаления из табеля уже начатых, подтверждённых или оплаченных смен
+    // Защита от удаления из табеля уже начатых, подтверждённых, в выплате или оплаченных смен
     if (
       application.checkedInAt !== null ||
       application.outcome !== null ||
       application.supervisorConfirmedAt !== null ||
-      application.payoutStatus === "PAID"
+      application.payoutStatus === "PAID" ||
+      application.payoutStatus === "PROCESSING"
     ) {
       return "LOCKED";
     }

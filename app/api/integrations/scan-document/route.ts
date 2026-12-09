@@ -25,8 +25,9 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  const maxPer10Min = user.role === "WORKER" ? 8 : 20;
+  const isUnverifiedReal = !user.emailVerifiedAt && !user.email.endsWith(".local");
+  const maxPer10Min = isUnverifiedReal ? 2 : user.role === "WORKER" ? 8 : 20;
+  const maxPerDay = isUnverifiedReal ? 3 : user.role === "WORKER" ? 20 : 120;
   const rl = checkRateLimit({
     key: `doc-scan:${user.id}`,
     windowMs: 10 * 60_000,
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
   const rlDaily = checkRateLimit({
     key: `doc-scan-day:${user.id}`,
     windowMs: 24 * 60 * 60_000,
-    max: user.role === "WORKER" ? 20 : 120,
+    max: maxPerDay,
   });
   if (!rl.allowed || !rlDaily.allowed) {
     return NextResponse.json(

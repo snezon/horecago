@@ -59,6 +59,14 @@ export function WorkerPassportFields({
         const cb = document.querySelector<HTMLInputElement>('input[name="hasMedBook"]');
         if (cb) cb.checked = true;
       }
+      if (f.homeAddress) {
+        const addrInput = document.querySelector<HTMLInputElement>('input[name="homeAddress"]');
+        if (addrInput) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+          setter?.call(addrInput, f.homeAddress);
+          addrInput.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
     }
   };
 

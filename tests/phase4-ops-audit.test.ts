@@ -166,7 +166,11 @@ describe("Этап 4 — аудит ПДн, крон-лок, healthcheck и де
     });
 
     const cleaned = await cleanupExpiredAuthRecords(now);
-    expect(cleaned).toEqual({ cleanedSessions: 1, cleanedMagicLinks: 1 });
+    expect(cleaned).toEqual({
+      cleanedSessions: 1,
+      cleanedMagicLinks: 1,
+      cleanedMessengerTokens: 0,
+    });
 
     expect(await prisma.session.findUnique({ where: { token: "active-sess" } })).not.toBeNull();
     expect(await prisma.magicLink.findUnique({ where: { token: "recent-magic" } })).not.toBeNull();

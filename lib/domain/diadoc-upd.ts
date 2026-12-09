@@ -11,24 +11,29 @@ function escapeXml(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
+const MSK_OFFSET_MS = 3 * 3_600_000;
+
 function fmtDateRu(d: Date): string {
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
+  const msk = new Date(d.getTime() + MSK_OFFSET_MS);
+  const dd = String(msk.getUTCDate()).padStart(2, "0");
+  const mm = String(msk.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = msk.getUTCFullYear();
   return `${dd}.${mm}.${yyyy}`;
 }
 
 function fmtDateCompact(d: Date): string {
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
+  const msk = new Date(d.getTime() + MSK_OFFSET_MS);
+  const dd = String(msk.getUTCDate()).padStart(2, "0");
+  const mm = String(msk.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = msk.getUTCFullYear();
   return `${yyyy}${mm}${dd}`;
 }
 
 function fmtTimeDot(d: Date): string {
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  const ss = String(d.getSeconds()).padStart(2, "0");
+  const msk = new Date(d.getTime() + MSK_OFFSET_MS);
+  const hh = String(msk.getUTCHours()).padStart(2, "0");
+  const mm = String(msk.getUTCMinutes()).padStart(2, "0");
+  const ss = String(msk.getUTCSeconds()).padStart(2, "0");
   return `${hh}.${mm}.${ss}`;
 }
 
@@ -144,8 +149,13 @@ export function generateUpdXml503(input: GenerateUpdInput): {
   const buyerInn = input.buyer.inn || "0000000000";
   const buyerKpp = input.buyer.kpp || "000000000";
 
-  const buyerEdo = input.buyer.edoId || `2BM-${buyerInn}-${buyerKpp}`;
-  const sellerEdo = seller.agencyEdoId || `2BM-${sellerInn}-${sellerKpp}`;
+  const sellerIsIp = sellerInn.replace(/\D/g, "").length === 12;
+  const buyerIsIp = buyerInn.replace(/\D/g, "").length === 12;
+  const buyerEdo = input.buyer.edoId || (buyerIsIp ? `2BM-${buyerInn}` : `2BM-${buyerInn}-${buyerKpp}`);
+  const sellerEdo = seller.agencyEdoId || (sellerIsIp ? `2BM-${sellerInn}` : `2BM-${sellerInn}-${sellerKpp}`);
+  const sellerComposerLabel = sellerIsIp
+    ? `${sellerName}, ИНН ${sellerInn}`
+    : `${sellerName}, ИНН/КПП ${sellerInn}/${sellerKpp}`;
   const guid = crypto.randomUUID();
   const idFile = `ON_NSCHFDOPPR_${buyerEdo}_${sellerEdo}_${fmtDateCompact(now)}_${guid}_0_0_0_0_0_00`;
 
@@ -195,7 +205,7 @@ export function generateUpdXml503(input: GenerateUpdInput): {
   const sellerPartyXml = formatPartyIdXml(sellerName, sellerInn, sellerKpp);
   const buyerPartyXml = formatPartyIdXml(input.buyer.legalName, buyerInn, buyerKpp);
 
-  const xml = `<?xml version="1.0" encoding="windows-1251"?>\r\n<Файл ИдФайл="${escapeXml(idFile)}" ВерсФорм="5.03" ВерсПрог="Horeca.tech VMS 1.0">\r\n  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="${fmtDateRu(now)}" ВремИнфПр="${fmtTimeDot(now)}" НаимЭконСубСост="${escapeXml(`${sellerName}, ИНН/КПП ${sellerInn}/${sellerKpp}`)}">\r\n    <СвСчФакт НомерДок="${escapeXml(input.docNumber)}" ДатаДок="${fmtDateRu(input.docDate)}">\r\n      <СвПрод>\r\n        <ИдСв>\r\n          ${sellerPartyXml}\r\n        </ИдСв>\r\n      </СвПрод>\r\n      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${escapeXml(input.docNumber)}" РеквДатаДок="${fmtDateRu(input.docDate)}" />\r\n      <СвПокуп>\r\n        <ИдСв>\r\n          ${buyerPartyXml}\r\n        </ИдСв>\r\n      </СвПокуп>\r\n      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль" />\r\n    </СвСчФакт>\r\n    <ТаблСчФакт>\r\n${rowsXml}\r\n      <ВсегоОпл СтТовБезНДСВсего="${fmtDec(seller.subtotal)}" СтТовУчНалВсего="${fmtDec(seller.totalWithVat)}">\r\n        ${totalVatBlock}\r\n      </ВсегоОпл>\r\n    </ТаблСчФакт>\r\n    <СвПродПер>\r\n      <СвПер СодОпер="Товары переданы, работы сданы, услуги оказаны" ДатаПер="${fmtDateRu(input.docDate)}">\r\n        ${osnPerXml}\r\n      </СвПер>\r\n    </СвПродПер>\r\n  </Документ>\r\n</Файл>\r\n`;
+  const xml = `<?xml version="1.0" encoding="windows-1251"?>\r\n<Файл ИдФайл="${escapeXml(idFile)}" ВерсФорм="5.03" ВерсПрог="Horeca.tech VMS 1.0">\r\n  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="${fmtDateRu(now)}" ВремИнфПр="${fmtTimeDot(now)}" НаимЭконСубСост="${escapeXml(sellerComposerLabel)}">\r\n    <СвСчФакт НомерДок="${escapeXml(input.docNumber)}" ДатаДок="${fmtDateRu(input.docDate)}">\r\n      <СвПрод>\r\n        <ИдСв>\r\n          ${sellerPartyXml}\r\n        </ИдСв>\r\n      </СвПрод>\r\n      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${escapeXml(input.docNumber)}" РеквДатаДок="${fmtDateRu(input.docDate)}" />\r\n      <СвПокуп>\r\n        <ИдСв>\r\n          ${buyerPartyXml}\r\n        </ИдСв>\r\n      </СвПокуп>\r\n      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль" />\r\n    </СвСчФакт>\r\n    <ТаблСчФакт>\r\n${rowsXml}\r\n      <ВсегоОпл СтТовБезНДСВсего="${fmtDec(seller.subtotal)}" СтТовУчНалВсего="${fmtDec(seller.totalWithVat)}">\r\n        ${totalVatBlock}\r\n      </ВсегоОпл>\r\n    </ТаблСчФакт>\r\n    <СвПродПер>\r\n      <СвПер СодОпер="Товары переданы, работы сданы, услуги оказаны" ДатаПер="${fmtDateRu(input.docDate)}">\r\n        ${osnPerXml}\r\n      </СвПер>\r\n    </СвПродПер>\r\n  </Документ>\r\n</Файл>\r\n`;
 
   return {
     filename: `${idFile}.xml`,

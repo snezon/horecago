@@ -62,12 +62,22 @@ export async function upsertClientOrgForUser(
     city?: string | null;
     lat?: number | null;
     lng?: number | null;
+    preferredOrgId?: string | null;
   },
 ) {
-  const membership = await prisma.membership.findFirst({
-    where: { userId, org: { type: "CLIENT" } },
-    include: { org: true },
-  });
+  let membership = extra?.preferredOrgId
+    ? await prisma.membership.findFirst({
+        where: { userId, orgId: extra.preferredOrgId, org: { type: "CLIENT" } },
+        include: { org: true },
+      })
+    : null;
+
+  if (!membership) {
+    membership = await prisma.membership.findFirst({
+      where: { userId, org: { type: "CLIENT" } },
+      include: { org: true },
+    });
+  }
 
   if (!membership) {
     return createOrg({

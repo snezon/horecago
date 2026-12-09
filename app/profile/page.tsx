@@ -97,7 +97,11 @@ export default async function ProfilePage({
           pendingEmail={user.pendingEmail}
           status={searchParams.emailStatus}
         />
-        <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
+        <PasswordSection
+          hasPassword={Boolean(user.passwordHash)}
+          status={searchParams.password}
+          returnTo="/profile"
+        />
       </div>
     );
   }
@@ -149,10 +153,10 @@ export default async function ProfilePage({
             </div>
             <div>
               <label className="label">Название отеля или ресторана</label>
-              <input name="hotelName" className="input" defaultValue={user.hrProfile?.hotelName ?? hotelCtx?.org.name ?? ""} required />
+              <input name="hotelName" className="input" defaultValue={hotelCtx?.org.name ?? user.hrProfile?.hotelName ?? ""} required />
             </div>
             <LocationFields
-              defaultCity={user.hrProfile?.city ?? hotelCtx?.org.city ?? ""}
+              defaultCity={hotelCtx?.org.city ?? user.hrProfile?.city ?? ""}
               defaultMetro=""
               metroCities={[]}
               cityOnly
@@ -163,7 +167,7 @@ export default async function ProfilePage({
             </p>
             <div>
               <label className="label">Адрес</label>
-              <input name="address" className="input" defaultValue={user.hrProfile?.address ?? hotelCtx?.org.address ?? ""} required />
+              <input name="address" className="input" defaultValue={hotelCtx?.org.address ?? user.hrProfile?.address ?? ""} required />
             </div>
             <button className="btn-primary">Сохранить</button>
           </form>
@@ -197,7 +201,11 @@ export default async function ProfilePage({
           pendingEmail={user.pendingEmail}
           status={searchParams.emailStatus}
         />
-        <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
+        <PasswordSection
+          hasPassword={Boolean(user.passwordHash)}
+          status={searchParams.password}
+          returnTo="/profile"
+        />
 
         {hotelCtx && (
           <section id="tariff-section" className="card space-y-4 scroll-mt-24">
@@ -686,6 +694,11 @@ function EmailEditor({
       {status === "invalid" && (
         <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
           Введите корректный адрес электронной почты.
+        </div>
+      )}
+      {status === "rate" && (
+        <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
+          Слишком много запросов на смену почты. Попробуйте снова через час.
         </div>
       )}
       {status === "same" && (

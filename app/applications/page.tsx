@@ -118,12 +118,20 @@ export default async function ApplicationsPage({
 }
 
 function InvitationCard({ a }: { a: any }) {
-  const isClosed = a.shift.status === "CLOSED";
+  const isCancelled = a.shift.status === "CANCELLED";
+  const isClosed = a.shift.status === "CLOSED" || isCancelled;
+  const isPast = new Date(a.shift.shiftStart).getTime() <= Date.now();
   const showLabel =
-    a.status === "PENDING" && isClosed ? "Смена закрыта" : STATUS_LABEL[a.status];
+    a.status === "PENDING" && isCancelled
+      ? "Смена отменена"
+      : a.status === "PENDING" && isClosed
+        ? "Смена закрыта"
+        : a.status === "PENDING" && isPast
+          ? "Смена уже началась"
+          : STATUS_LABEL[a.status];
   const showClass =
-    a.status === "PENDING" && isClosed ? "badge-muted" : STATUS_CLASS[a.status];
-  const canAct = a.status === "PENDING" && !isClosed;
+    a.status === "PENDING" && (isClosed || isPast) ? "badge-muted" : STATUS_CLASS[a.status];
+  const canAct = a.status === "PENDING" && !isClosed && !isPast;
 
   return (
     <li className="card">

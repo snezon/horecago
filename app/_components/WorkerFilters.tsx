@@ -31,6 +31,14 @@ export function WorkerFiltersForm({
   hidden?: Record<string, string | undefined>;
 }) {
   const formKey = `${filters.city ?? ""}|${filters.metro ?? ""}|${filters.medBook ? "1" : "0"}|${filters.workPermit ? "1" : "0"}`;
+  const hasActiveFilter = Boolean(
+    filters.city || filters.metro || filters.medBook || filters.workPermit,
+  );
+  const resetQuery = new URLSearchParams();
+  for (const [k, v] of Object.entries(hidden)) {
+    if (v) resetQuery.set(k, v);
+  }
+  const resetHref = resetQuery.toString() ? `${action}?${resetQuery.toString()}` : action;
   return (
     <form key={formKey} action={action} className="card !p-4 flex flex-wrap items-end gap-3">
       {Object.entries(hidden).map(([name, value]) =>
@@ -61,7 +69,14 @@ export function WorkerFiltersForm({
         Разрешение на работу
       </label>
 
-      <button className="btn-secondary h-10">Показать</button>
+      <div className="flex items-center gap-2">
+        <button className="btn-secondary h-10">Показать</button>
+        {hasActiveFilter && (
+          <a href={resetHref} className="btn-ghost h-10 inline-flex items-center text-sm">
+            Сбросить
+          </a>
+        )}
+      </div>
     </form>
   );
 }

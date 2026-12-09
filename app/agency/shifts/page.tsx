@@ -85,10 +85,10 @@ export default async function AgencyShiftsPage({
       orderBy: { shiftStart: "asc" },
       take: 200,
     }),
-    // 2) Свежий архив завершённых смен, в которых агентство участвовало (от последних вниз)
+    // 2) Свежий архив завершённых или отменённых смен, в которых агентство участвовало
     prisma.shift.findMany({
       where: {
-        shiftEnd: { lte: now },
+        OR: [{ shiftEnd: { lte: now } }, { status: "CANCELLED" }],
         applications: { some: { agencyId } },
       },
       include: agencyShiftInclude,
@@ -272,6 +272,7 @@ export default async function AgencyShiftsPage({
     not_accredited: "Отель временно приостановил работу с вашим агентством.",
     missing_worker: "Выберите сотрудника из базы или заполните ФИО и телефон.",
     invalid_shift: "Заполните все обязательные поля смены.",
+    cooldown: "Сотрудник недавно отозвал согласие на сотрудничество — повторный запрос можно отправить через 7 дней.",
   };
   const bannerError = searchParams.error
     ? searchParams.msg

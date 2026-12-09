@@ -157,11 +157,17 @@ export function MiniAppBridge({ isAuthenticated }: { isAuthenticated: boolean })
         recentReload = false;
       }
 
+      const isManualAuthPage =
+        pathname === "/miniapp" ||
+        pathname === "/login" ||
+        pathname === "/register" ||
+        pathname.startsWith("/join/");
+
       if (
         !isAuthenticated &&
         !wasLoggedOut &&
         !recentReload &&
-        pathname !== "/miniapp" &&
+        !isManualAuthPage &&
         !authAttemptedRef.current
       ) {
         authAttemptedRef.current = true;

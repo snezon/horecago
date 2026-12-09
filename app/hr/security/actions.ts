@@ -71,6 +71,7 @@ export async function saveAndVerifyCandidate(formData: FormData) {
   if (!(await canAccessSensitiveWorkerPii(user.id, ctx.org.id))) redirect("/hr/security");
 
   const workerId = String(formData.get("workerId") ?? "");
+  const returnTab = String(formData.get("returnTab") ?? "PENDING");
   if (!workerId) return;
   if (!(await workerRelatedToOrg(workerId, ctx.org.id))) return;
 
@@ -113,7 +114,7 @@ export async function saveAndVerifyCandidate(formData: FormData) {
 
   revalidatePath("/hr/security");
   revalidatePath("/hr");
-  redirect("/hr/security?saved=1");
+  redirect(`/hr/security?tab=${encodeURIComponent(returnTab)}&saved=1`);
 }
 
 export async function setSecurityStatus(formData: FormData) {
@@ -183,6 +184,9 @@ export async function setWorkerListStatus(formData: FormData) {
   const ctx = await getHotelContext(user.id);
   if (!ctx || (!ctx.can("SECURITY") && !ctx.can("CHECKIN") && !ctx.can("ANALYTICS"))) {
     redirect("/hr");
+  }
+  if (!(await canAccessSensitiveWorkerPii(user.id, ctx.org.id))) {
+    redirect(ctx.can("SECURITY") ? "/hr/security" : "/hr");
   }
 
   const workerId = String(formData.get("workerId") ?? "");

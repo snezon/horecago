@@ -1,18 +1,27 @@
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
+import { isSyntheticEmail } from "@/lib/format";
 
 const LINK_TOKEN_TTL_MS = 15 * 60_000;
 const REUSE_WINDOW_MS = 2 * 60_000;
 
 /**
  * Выдаёт одноразовый 15-минутный токен привязки для конкретной платформы (`telegram` | `max`).
- * Повторный рендер карточки в течение 2 минут переиспользует свежий неиспользованный токен,
- * чтобы не засорять таблицу при навигации.
+ * Запрещает выдачу токена для неподтверждённого реального email (защита от pre-takeover C-1).
  */
 export async function issueMessengerLinkToken(
   userId: string,
   platform: "telegram" | "max",
-): Promise<string> {
+): Promise<string | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, emailVerifiedAt: true },
+  });
+  if (!user) return null;
+  if (!user.emailVerifiedAt && !isSyntheticEmail(user.email)) {
+    return null;
+  }
+
   const now = new Date();
   const existing = await prisma.messengerLinkToken.findFirst({
     where: {
@@ -36,6 +45,25 @@ export async function issueMessengerLinkToken(
     },
   });
   return token;
+}
+
+/** Явная отвязка Telegram или MAX от аккаунта пользователя (H-5). */
+export async function unlinkMessenger(
+  userId: string,
+  platform: "telegram" | "max",
+): Promise<void> {
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data:
+        platform === "telegram"
+          ? { telegramId: null, telegramUsername: null }
+          : { maxUserId: null, maxUsername: null },
+    }),
+    prisma.messengerLinkToken.deleteMany({
+      where: { userId, platform },
+    }),
+  ]);
 }
 
 export async function linkMessengerByToken(params: {
@@ -74,9 +102,14 @@ export async function linkMessengerByToken(params: {
 
   const targetUser = await prisma.user.findUnique({
     where: { id: tokenRow.userId },
-    select: { id: true, name: true, email: true, telegramId: true, maxUserId: true },
+    select: { id: true, name: true, email: true, emailVerifiedAt: true, telegramId: true, maxUserId: true },
   });
   if (!targetUser) return { ok: false, reason: "user_not_found" };
+
+  // Запрещаем привязку TG/MAX к неподтверждённому реальному email (C-1)
+  if (!targetUser.emailVerifiedAt && !isSyntheticEmail(targetUser.email)) {
+    return { ok: false, reason: "invalid_token" };
+  }
 
   // Запрещаем перезаписывать уже привязанный мессенджер без явной отвязки
   if (

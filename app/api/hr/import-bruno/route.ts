@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { parseBrunoXlsx } from "@/lib/domain/bruno";
 import { safeParseFormData } from "@/lib/validation/primitives";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 function normalizeName(s: string): string {
   return s.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
@@ -42,6 +43,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
 
+  const rl = checkRateLimit({
+    key: `import-bruno:${ctx.org.id}`,
+    windowMs: 10 * 60_000,
+    max: 20,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Слишком много загрузок Bruno. Попробуйте через несколько минут." },
+      { status: 429 },
+    );
+  }
+
   const parsedForm = await safeParseFormData(req);
   if (!parsedForm.ok) return parsedForm.response;
   const formData = parsedForm.formData;
@@ -58,6 +71,13 @@ export async function POST(req: Request) {
   let parsed;
   try {
     const buf = Buffer.from(await file.arrayBuffer());
+    // Проверка ZIP/XLSX magic bytes (PK\x03\x04) перед передачей в парсер (M-1)
+    if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b || buf[2] !== 0x03 || buf[3] !== 0x04) {
+      return NextResponse.json(
+        { error: "Некорректный формат файла: требуется подлинный Excel .xlsx из Bruno." },
+        { status: 400 },
+      );
+    }
     parsed = parseBrunoXlsx(buf);
   } catch (e) {
     return NextResponse.json(
@@ -140,6 +160,8 @@ export async function POST(req: Request) {
       matchedAppId: match?.id ?? null,
       matchedShiftTitle: match?.shift.title ?? null,
       applied,
+      alreadyConfirmed: Boolean(match) && isLocked && !applied,
+      applicable: Boolean(match) && !isLocked && !hasHardAnomaly && !applied,
     });
   }
 
@@ -147,6 +169,7 @@ export async function POST(req: Request) {
     ...parsed,
     shifts: matchedRows,
     matchedCount: matchedRows.filter((r) => Boolean(r.matchedAppId)).length,
+    applicableCount: matchedRows.filter((r) => r.applicable).length,
     appliedCount,
   });
 }

@@ -7,7 +7,6 @@ function allowedOrigins(req: Request): Set<string> {
   allowed.add(primary);
   try {
     const u = new URL(primary);
-    // Допускаем www-алиас доменного имени до редиректа в Caddy
     if (u.hostname.startsWith("www.")) {
       allowed.add(`${u.protocol}//${u.hostname.slice(4)}${u.port ? `:${u.port}` : ""}`);
     } else if (u.hostname !== "localhost" && !/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname)) {
@@ -25,8 +24,13 @@ function allowedOrigins(req: Request): Set<string> {
 }
 
 /**
- * Проверка CSRF / same-origin для любых изменяющих POST/PUT/DELETE-роутов
- * (включая multipart/form-data и application/x-www-form-urlencoded при SameSite=None cookie).
+ * Fail-closed CSRF / same-origin проверка для любых изменяющих POST/PUT/DELETE-роутов
+ * (критично при глобальной SameSite=None cookie для Mini Apps).
+ *
+ * 1) Запрещает `Sec-Fetch-Site: cross-site`.
+ * 2) Проверяет `Origin`, затем `Referer` по белому списку доменов.
+ * 3) Если ни `Origin`, ни `Referer` не переданы — пропускает только при явном `Sec-Fetch-Site: same-origin`
+ *    (fail-closed против кросс-сайтовых форм с `referrer-policy: no-referrer` / stripped Origin).
  */
 export function verifySameOriginRequest(req: Request): NextResponse | null {
   const fetchSite = (req.headers.get("sec-fetch-site") ?? "").toLowerCase();
@@ -50,17 +54,22 @@ export function verifySameOriginRequest(req: Request): NextResponse | null {
       if (!allowed.has(refOrigin)) {
         return NextResponse.json({ error: "Недопустимый Referer" }, { status: 403 });
       }
+      return null;
     } catch {
       return NextResponse.json({ error: "Недопустимый Referer" }, { status: 403 });
     }
   }
 
-  return null;
+  if (fetchSite === "same-origin") {
+    return null;
+  }
+
+  return NextResponse.json({ error: "Отсутствует заголовок Origin / Referer" }, { status: 403 });
 }
 
 /**
  * Проверка CSRF / same-origin для изменяющих JSON API-роутов:
- * требует `Content-Type: application/json` + same-origin проверку.
+ * требует `Content-Type: application/json` + fail-closed same-origin проверку.
  */
 export function verifySameOriginJson(req: Request): NextResponse | null {
   const ct = (req.headers.get("content-type") ?? "").toLowerCase();

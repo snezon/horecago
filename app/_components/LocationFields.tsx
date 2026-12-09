@@ -28,6 +28,7 @@ export function LocationFields({
 }) {
   const [city, setCity] = useState(defaultCity);
 
+  const cityChanged = city.trim().toLowerCase() !== defaultCity.trim().toLowerCase();
   const hasMetro = metroCities.some(
     (c) => c.toLowerCase() === city.trim().toLowerCase(),
   );
@@ -39,12 +40,17 @@ export function LocationFields({
       {cityOnly ? null : hasMetro ? (
         <div>
           <label className="label">{metroLabel}</label>
-          <MetroPicker name="metro" defaultValue={defaultMetro} city={city} hint={metroHint} />
+          <MetroPicker
+            key={city.trim().toLowerCase()}
+            name="metro"
+            defaultValue={cityChanged ? "" : defaultMetro}
+            city={city}
+            hint={metroHint}
+          />
         </div>
       ) : (
-        // Станции без города не спрашиваем: в городе без метро поле бессмысленно,
-        // а прежний выбор сохраняем скрытым — вдруг город указали по ошибке.
-        <input type="hidden" name="metro" value={defaultMetro} />
+        // При смене на город без метро (например, Сочи) очищаем станции прежнего города (M-4)
+        <input type="hidden" name="metro" value={cityChanged ? "" : defaultMetro} />
       )}
     </>
   );

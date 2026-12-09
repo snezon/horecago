@@ -19,12 +19,15 @@ interface BrunoImportResponse {
       matchedAppId: string | null;
       matchedShiftTitle: string | null;
       applied: boolean;
+      alreadyConfirmed?: boolean;
+      applicable?: boolean;
     }
   >;
   totalReportedMinutes: number;
   anomalyCount: number;
   cleanMinutes: number;
   matchedCount: number;
+  applicableCount?: number;
   appliedCount: number;
 }
 
@@ -52,12 +55,14 @@ export function BrunoImporter() {
     else setLoading(true);
     try {
       const res = await fetch("/api/hr/import-bruno", { method: "POST", body: fd });
-      const json = await res.json();
-      if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as Partial<BrunoImportResponse> & {
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(json.shifts)) {
         setError(json.error || "Ошибка разбора файла Bruno");
       } else {
-        setData(json);
-        if (applyClean && json.appliedCount > 0) {
+        setData(json as BrunoImportResponse);
+        if (applyClean && (json.appliedCount ?? 0) > 0) {
           router.refresh();
         }
       }
@@ -83,8 +88,18 @@ export function BrunoImporter() {
 
   const savedMinutes = data ? data.totalReportedMinutes - data.cleanMinutes : 0;
   const cleanMatchedCount = data
+    ? data.applicableCount ??
+      data.shifts.filter(
+        (s) =>
+          Boolean(s.matchedAppId) &&
+          !s.alreadyConfirmed &&
+          !s.applied &&
+          !s.anomalies.some((a) => a.severity === "error"),
+      ).length
+    : 0;
+  const alreadyConfirmedCleanCount = data
     ? data.shifts.filter(
-        (s) => Boolean(s.matchedAppId) && !s.anomalies.some((a) => a.severity === "error"),
+        (s) => Boolean(s.matchedAppId) && s.alreadyConfirmed && !s.anomalies.some((a) => a.severity === "error"),
       ).length
     : 0;
 
@@ -171,6 +186,10 @@ export function BrunoImporter() {
                   ? "Применяем..."
                   : `Применить чистые смены в табель (${cleanMatchedCount})`}
               </button>
+            </div>
+          ) : alreadyConfirmedCleanCount > 0 ? (
+            <div className="p-3.5 rounded-xl bg-black/[0.04] text-xs text-black/65">
+              Все совпавшие чистые смены ({alreadyConfirmedCleanCount}) уже подтверждены в табеле или переданы в оплату.
             </div>
           ) : null}
 

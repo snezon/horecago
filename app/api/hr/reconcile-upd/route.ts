@@ -9,6 +9,8 @@ import {
   reconcileUpdWithTimesheet,
 } from "@/lib/domain/diadoc-upd";
 import { safeParseFormData } from "@/lib/validation/primitives";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { mskMonthBounds, parseMskDateEnd, parseMskDateStart } from "@/lib/datetime";
 
 export async function POST(req: Request) {
   const csrfDenied = verifySameOriginRequest(req);
@@ -20,6 +22,18 @@ export async function POST(req: Request) {
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("TIMESHEET")) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
+
+  const rl = checkRateLimit({
+    key: `reconcile-upd:${ctx.org.id}`,
+    windowMs: 10 * 60_000,
+    max: 30,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Слишком много загрузок УПД. Попробуйте через несколько минут." },
+      { status: 429 },
+    );
   }
 
   const parsedForm = await safeParseFormData(req);
@@ -48,12 +62,10 @@ export async function POST(req: Request) {
   }
 
   const now = new Date();
-  const defaultFrom = new Date(now.getFullYear(), now.getMonth(), 1);
-  const defaultTo = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
-  const parsedFrom = fromStr ? new Date(`${fromStr}T00:00:00`) : defaultFrom;
-  const parsedTo = toStr ? new Date(`${toStr}T23:59:59`) : defaultTo;
-  const from = Number.isNaN(parsedFrom.getTime()) ? defaultFrom : parsedFrom;
-  const to = Number.isNaN(parsedTo.getTime()) ? defaultTo : parsedTo;
+  const mskNow = new Date(now.getTime() + 3 * 3_600_000);
+  const monthBounds = mskMonthBounds(mskNow.getUTCFullYear(), mskNow.getUTCMonth());
+  const from = parseMskDateStart(fromStr) ?? monthBounds.start;
+  const to = parseMskDateEnd(toStr) ?? monthBounds.end;
 
   const ts = await buildHotelTimesheet({ orgId: ctx.org.id, from, to });
   const result = reconcileUpdWithTimesheet(upd, ts.byAgency, ctx.org.inn);

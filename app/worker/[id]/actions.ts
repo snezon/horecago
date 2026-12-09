@@ -19,7 +19,7 @@ export async function inviteWorker(formData: FormData) {
 
   const [shift, targetWorker] = await Promise.all([
     prisma.shift.findFirst({
-      where: { id: shiftId, orgId: ctx.org.id, status: "OPEN" },
+      where: { id: shiftId, orgId: ctx.org.id, status: "OPEN", shiftStart: { gt: new Date() } },
     }),
     prisma.user.findFirst({
       where: { id: workerId, role: "WORKER" },

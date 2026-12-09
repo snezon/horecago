@@ -2,25 +2,26 @@ import { redirect } from "next/navigation";
 import { Download, FileCode2, FileSpreadsheet, Send, CheckCircle2 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
+import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
-import { formatRub } from "@/lib/datetime";
+import {
+  formatRub,
+  mskMonthBounds,
+  mskYmd,
+  parseMskDateEnd,
+  parseMskDateStart,
+} from "@/lib/datetime";
 import { UpdReconciler } from "./UpdReconciler";
 import { BrunoImporter } from "./BrunoImporter";
 import { sendMonthlyReportNowAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-function toYmd(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 export default async function TimesheetPage({
   searchParams,
 }: {
-  searchParams: { from?: string; to?: string; reportSent?: string };
+  searchParams: { from?: string; to?: string; reportSent?: string; verifyRequired?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -29,21 +30,22 @@ export default async function TimesheetPage({
   if (!ctx || !ctx.can("TIMESHEET")) redirect("/hr");
 
   const now = new Date();
-  const firstHalfFrom = toYmd(new Date(now.getFullYear(), now.getMonth(), 1));
-  const firstHalfTo = toYmd(new Date(now.getFullYear(), now.getMonth(), 15));
-  const secondHalfFrom = toYmd(new Date(now.getFullYear(), now.getMonth(), 16));
-  const secondHalfTo = toYmd(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+  const mskNow = new Date(now.getTime() + 3 * 3_600_000);
+  const monthBounds = mskMonthBounds(mskNow.getUTCFullYear(), mskNow.getUTCMonth());
+  const firstHalfFrom = monthBounds.firstYmd;
+  const firstHalfTo = monthBounds.midEndYmd;
+  const secondHalfFrom = monthBounds.secondStartYmd;
+  const secondHalfTo = monthBounds.lastYmd;
 
-  const rawFromStr = searchParams.from || firstHalfFrom;
-  const rawToStr = searchParams.to || secondHalfTo;
-  const parsedFrom = new Date(`${rawFromStr}T00:00:00`);
-  const parsedTo = new Date(`${rawToStr}T23:59:59`);
-  const from = Number.isNaN(parsedFrom.getTime()) ? new Date(`${firstHalfFrom}T00:00:00`) : parsedFrom;
-  const to = Number.isNaN(parsedTo.getTime()) ? new Date(`${secondHalfTo}T23:59:59`) : parsedTo;
-  const fromStr = toYmd(from);
-  const toStr = toYmd(to);
+  const from = parseMskDateStart(searchParams.from) ?? monthBounds.start;
+  const to = parseMskDateEnd(searchParams.to) ?? monthBounds.end;
+  const fromStr = mskYmd(from);
+  const toStr = mskYmd(to);
 
-  const ts = await buildHotelTimesheet({ orgId: ctx.org.id, from, to });
+  const [ts, canExportPii] = await Promise.all([
+    buildHotelTimesheet({ orgId: ctx.org.id, from, to }),
+    canAccessSensitiveWorkerPii(user.id, ctx.org.id),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -69,15 +71,29 @@ export default async function TimesheetPage({
               Отчёт в Telegram / MAX
             </button>
           </form>
-          <a
-            href={`/api/hr/export-1c?from=${fromStr}&to=${toStr}`}
-            className="btn-primary !py-2.5 !px-4 text-sm"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            Выгрузить табель Excel (1С)
-          </a>
+          {canExportPii ? (
+            <a
+              href={`/api/hr/export-1c?from=${fromStr}&to=${toStr}`}
+              className="btn-primary !py-2.5 !px-4 text-sm"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Выгрузить табель Excel (1С)
+            </a>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.06] text-black/45 px-4 py-2.5 text-sm cursor-not-allowed"
+              title="Для выгрузки табеля с ПДн подтвердите почту или дождитесь верификации организации"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Excel 1С (нужна верификация)
+            </span>
+          )}
         </div>
       </div>
+
+      {!canExportPii && (
+        <ContactsLocked />
+      )}
 
       {searchParams.reportSent !== undefined && (
         <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
@@ -163,13 +179,15 @@ export default async function TimesheetPage({
                       Скачать УПД XML (Диадок 5.03)
                     </a>
                   )}
-                  <a
-                    href={`/api/hr/export-1c?from=${fromStr}&to=${toStr}${ag.agencyId ? `&agencyId=${ag.agencyId}` : ""}`}
-                    className="btn-secondary !py-1.5 !px-3 text-xs"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Excel 1С
-                  </a>
+                  {canExportPii && (
+                    <a
+                      href={`/api/hr/export-1c?from=${fromStr}&to=${toStr}${ag.agencyId ? `&agencyId=${ag.agencyId}` : ""}`}
+                      className="btn-secondary !py-1.5 !px-3 text-xs"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Excel 1С
+                    </a>
+                  )}
                 </div>
               </div>
 

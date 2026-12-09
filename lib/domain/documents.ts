@@ -111,6 +111,7 @@ export async function canViewDocumentUrl(viewerUserId: string, url: string) {
       prisma.application.findFirst({
         where: {
           workerId: photoOwner.userId,
+          OR: [{ status: "HIRED" }, { initiator: { not: "HR" } }],
           shift: { org: { memberships: { some: { userId: viewerUserId } } } },
         },
         select: { id: true },

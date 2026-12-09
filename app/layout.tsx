@@ -5,6 +5,7 @@ import Link from "next/link";
 import Script from "next/script";
 import { Bell, LogOut } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth";
+import { isSyntheticEmail } from "@/lib/format";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { getUserWorkspaces } from "@/lib/domain/workspace";
 import { unreadCount } from "@/lib/domain/notifications";
@@ -85,6 +86,7 @@ export default async function RootLayout({
                       <PillLink href="/agency/workers">Сотрудники</PillLink>
                       <PillLink href="/agency/finance">Финансы</PillLink>
                       <PillLink href="/agency/settings">Настройки</PillLink>
+                      <PillLink href="/profile">Профиль</PillLink>
                     </>
                   )}
 
@@ -167,6 +169,7 @@ export default async function RootLayout({
                     <MobileNavLink href="/agency/workers">Сотрудники</MobileNavLink>
                     <MobileNavLink href="/agency/finance">Финансы</MobileNavLink>
                     <MobileNavLink href="/agency/settings">Настройки</MobileNavLink>
+                    <MobileNavLink href="/profile">Профиль</MobileNavLink>
                   </>
                 )}
                 {user.role === "HR" && hotelCtx && (
@@ -186,13 +189,28 @@ export default async function RootLayout({
             )}
           </header>
 
-          {user && !user.emailVerifiedAt && (
+          {user && !user.emailVerifiedAt && !isSyntheticEmail(user.email) && (
             <div className="max-w-[1160px] mx-auto px-6 lg:px-10 mt-4">
               <div className="rounded-2xl bg-[#F4F4F5] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
                 <span className="text-black/75">
                   Подтвердите почту <b className="text-black">{user.email}</b> — мы отправили ссылку.
                 </span>
                 <ResendVerification compact />
+              </div>
+            </div>
+          )}
+          {user && !user.emailVerifiedAt && isSyntheticEmail(user.email) && user.role !== "WORKER" && (
+            <div className="max-w-[1160px] mx-auto px-6 lg:px-10 mt-4">
+              <div className="rounded-2xl bg-[#EEF2FF] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                <span className="text-[#3730A3]">
+                  Укажите рабочую почту, чтобы открыть контакты, документы СБ и уведомления.
+                </span>
+                <Link
+                  href="/profile#email-section"
+                  className="inline-flex items-center rounded-full bg-[#111111] text-white px-4 py-1.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+                >
+                  Указать почту
+                </Link>
               </div>
             </div>
           )}

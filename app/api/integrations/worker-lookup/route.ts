@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { verifySameOriginJson } from "@/lib/csrf";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { lookupWorkerFromDatabases } from "@/lib/domain/worker-lookup";
 import { recordPiiAccess } from "@/lib/audit";
@@ -68,7 +69,11 @@ export async function POST(req: NextRequest) {
   } else if (user.role === "HR") {
     const ctx = await getHotelContext(user.id);
     requestingOrgId = ctx?.org.id ?? null;
-    includeSensitive = Boolean(ctx?.can("SECURITY"));
+    includeSensitive = Boolean(
+      ctx &&
+        ctx.can("SECURITY") &&
+        (await canAccessSensitiveWorkerPii(user.id, ctx.org.id)),
+    );
   }
 
   const result = await lookupWorkerFromDatabases({

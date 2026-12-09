@@ -29,6 +29,11 @@ export default async function CheckinBoardPage({
   const startFilter = new Date(now.getTime() - 14 * 86_400_000);
   const endFilter = new Date(now.getTime() + 4 * 86_400_000);
 
+  const scopedDept =
+    ctx.membership.role === "SUPERVISOR" && ctx.membership.department?.trim()
+      ? ctx.membership.department.trim()
+      : null;
+
   const allApps = await prisma.application.findMany({
     where: {
       status: "HIRED",
@@ -36,6 +41,7 @@ export default async function CheckinBoardPage({
         orgId: ctx.org.id,
         shiftEnd: { gte: startFilter },
         shiftStart: { lte: endFilter },
+        ...(scopedDept ? { department: { name: scopedDept } } : {}),
       },
     },
     include: {
@@ -43,7 +49,7 @@ export default async function CheckinBoardPage({
       shift: { include: { position: true, department: true } },
     },
     orderBy: [{ shift: { shiftStart: "desc" } }],
-    take: 120,
+    take: 250,
   });
   const apps = allApps.filter((a) => canAccessDepartment(ctx, a.shift.department?.name));
 

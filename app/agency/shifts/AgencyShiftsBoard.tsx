@@ -242,6 +242,7 @@ export function AgencyShiftsBoard({
     setAssignShiftId(shift.id);
     setCandidateMode("agency");
     setSelectedCandidateId("");
+    setCandidateSearch("");
     setAgencyRecs([]);
     setSelfRegRecs([]);
     setQuickName("");
@@ -1034,6 +1035,11 @@ export function AgencyShiftsBoard({
                     }}
                     className="space-y-4"
                   >
+                    {bannerError && (
+                      <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
+                        {bannerError}
+                      </div>
+                    )}
                     <input type="hidden" name="shiftId" value={assignShift.id} />
 
                     <div className="flex items-center gap-5 border-b border-black/[0.08] overflow-x-auto">
@@ -1411,6 +1417,7 @@ export function AgencyShiftsBoard({
         defaultDate={createDate ?? tomorrowYmd}
         partnerHotels={partnerHotels}
         positions={positions}
+        bannerError={bannerError}
         onClose={() => {
           setCreateOpen(false);
           setCreateDate(null);

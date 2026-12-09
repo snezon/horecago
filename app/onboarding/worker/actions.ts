@@ -83,8 +83,9 @@ export async function saveWorkerOnboarding(formData: FormData) {
     hasMedBookTicked,
     String(formData.get("medBookExpiresAt") ?? ""),
   );
-  // Если галочка «Есть медкнижка» явно снята — не возрождаем просроченную ЛМК как бессрочную
-  const effectiveMedBookNumber = hasMedBook ? medBookNumber : null;
+  // Сохраняем введённый вручную номер ЛМК, даже если галочка снята (при этом hasMedBook/срок
+  // всё равно контролируются через resolveMedBook, чтобы не возрождать просроченную ЛМК).
+  const effectiveMedBookNumber = medBookNumber;
   const firstTime = !user.workerProfile;
   const needsPhoto = !user.workerProfile?.photoUrl;
 

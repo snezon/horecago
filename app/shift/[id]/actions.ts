@@ -105,7 +105,7 @@ export async function withdrawApplication(formData: FormData) {
   const appId = String(formData.get("appId") ?? "").trim();
   if (!appId) return;
   const app = await prisma.application.findUnique({ where: { id: appId } });
-  if (!app || app.workerId !== user.id || app.status !== "PENDING" || app.initiator === "HR") {
+  if (!app || app.workerId !== user.id || app.status !== "PENDING" || app.initiator !== "WORKER") {
     return;
   }
   await prisma.application.delete({ where: { id: appId } });

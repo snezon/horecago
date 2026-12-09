@@ -71,7 +71,9 @@ export async function POST(req: NextRequest) {
         ? `✅ MAX подключён к аккаунту Horeca.tech (${linked.userName}).\n\nТеперь уведомления об откликах, подтверждении на смены и ежемесячные отчёты будут приходить прямо сюда.`
         : linked.reason === "already_used"
           ? "Этот MAX-аккаунт уже привязан к другому профилю Horeca.tech. Откройте Mini App ниже."
-          : "Ссылка для подключения устарела. Откройте «Профиль» на сайте и нажмите «Подключить MAX» ещё раз.";
+          : linked.reason === "already_linked"
+            ? "К этому аккаунту уже привязан другой MAX. Сначала нажмите «Отвязать» в разделе «Профиль» на сайте."
+            : "Ссылка для подключения устарела. Откройте «Профиль» на сайте и нажмите «Подключить MAX» ещё раз.";
     }
 
     await fetch(`https://platform-api.max.ru/messages?chat_id=${encodeURIComponent(String(chatId))}`, {

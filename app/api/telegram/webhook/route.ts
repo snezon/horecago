@@ -66,7 +66,9 @@ export async function POST(req: NextRequest) {
         ? `✅ Telegram подключён к аккаунту Horeca.tech (${linked.userName}).\n\nТеперь уведомления об откликах, подтверждении на смены и ежемесячные отчёты будут приходить прямо сюда.`
         : linked.reason === "already_used"
           ? "Этот Telegram уже привязан к другому аккаунту Horeca.tech. Откройте Mini App, чтобы войти в него."
-          : "Ссылка для подключения устарела. Откройте раздел «Профиль» на сайте и нажмите «Подключить Telegram» ещё раз.";
+          : linked.reason === "already_linked"
+            ? "К этому аккаунту уже привязан другой Telegram. Сначала нажмите «Отвязать» в разделе «Профиль» на сайте."
+            : "Ссылка для подключения устарела. Откройте раздел «Профиль» на сайте и нажмите «Подключить Telegram» ещё раз.";
 
       await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: "POST",

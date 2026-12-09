@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { getCurrentSession, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createOrg } from "@/lib/domain/orgs";
 import { agencyIdsOf } from "@/lib/domain/access";
@@ -29,7 +29,14 @@ export async function saveAgencyOnboarding(formData: FormData) {
     data: { name: contactName, phone },
   });
 
-  await createOrg({ type: "AGENCY", name, legalName, inn, city, ownerUserId: user.id });
+  const org = await createOrg({ type: "AGENCY", name, legalName, inn, city, ownerUserId: user.id });
+  const session = await getCurrentSession();
+  if (session) {
+    await prisma.session.update({
+      where: { id: session.id },
+      data: { activeOrgId: org.id },
+    });
+  }
 
   redirect("/agency/shifts");
 }

@@ -25,9 +25,13 @@ export function ReviewForm({
     <form
       action={async (fd) => {
         setError(null);
-        const res = await submitReview(fd);
-        if (res && !res.ok) {
-          setError(res.error ?? "Не удалось сохранить отзыв.");
+        try {
+          const res = await submitReview(fd);
+          if (res && !res.ok) {
+            setError(res.error ?? "Не удалось сохранить отзыв.");
+          }
+        } catch {
+          setError("Ошибка сети — не удалось отправить отзыв. Попробуйте ещё раз.");
         }
       }}
       className="card space-y-3"

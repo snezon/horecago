@@ -51,22 +51,39 @@ export async function createMagicLink(
     : `/auth/verify?token=${token}`;
   const url = appUrl(verifyPath).toString();
   const isAgencyInvite = Boolean(agencyId);
-  const subject = isAgencyInvite
-    ? "Приглашение на платформу Horeca.tech"
-    : "Подтверждение почты и вход в Horeca.tech";
+  const isEmailChange = purpose === "EMAIL_CHANGE";
+  const subject = isEmailChange
+    ? "Подтверждение смены почты в Horeca.tech"
+    : isAgencyInvite
+      ? "Приглашение на платформу Horeca.tech"
+      : "Подтверждение почты и вход в Horeca.tech";
   const { html, text } = renderBrandedEmail({
-    badge: isAgencyInvite ? "Приглашение" : "Подтверждение и вход",
-    heading: isAgencyInvite
-      ? "Вас пригласили в Horeca.tech"
-      : "Подтвердите почту и войдите в Horeca.tech",
+    badge: isEmailChange
+      ? "Смена почты"
+      : isAgencyInvite
+        ? "Приглашение"
+        : "Подтверждение и вход",
+    heading: isEmailChange
+      ? "Подтвердите смену почты аккаунта"
+      : isAgencyInvite
+        ? "Вас пригласили в Horeca.tech"
+        : "Подтвердите почту и войдите в Horeca.tech",
     paragraphs: [
-      isAgencyInvite
-        ? `HR-агентство пригласило вас на платформу Horeca.tech. Перейдите по кнопке ниже, чтобы подтвердить профиль и видеть смены (ссылка действует ${ttlLabel(ttlMinutes)}).`
-        : `Нажмите на кнопку ниже, чтобы подтвердить адрес электронной почты и войти в личный кабинет Horeca.tech. Ссылка действует ${ttlLabel(ttlMinutes)}.`,
+      isEmailChange
+        ? `В существующем аккаунте Horeca.tech запрошена смена адреса электронной почты на этот адрес. Если это были вы — нажмите кнопку ниже (ссылка действует ${ttlMinutes} мин.). Все остальные активные сессии будут завершены.`
+        : isAgencyInvite
+          ? `HR-агентство пригласило вас на платформу Horeca.tech. Перейдите по кнопке ниже, чтобы подтвердить профиль и видеть смены (ссылка действует ${ttlLabel(ttlMinutes)}).`
+          : `Нажмите на кнопку ниже, чтобы подтвердить адрес электронной почты и войти в личный кабинет Horeca.tech. Ссылка действует ${ttlLabel(ttlMinutes)}.`,
     ],
-    ctaLabel: isAgencyInvite ? "Принять приглашение" : "Подтвердить и войти",
+    ctaLabel: isEmailChange
+      ? "Подтвердить смену почты"
+      : isAgencyInvite
+        ? "Принять приглашение"
+        : "Подтвердить и войти",
     ctaUrl: url,
-    footnote: "Если вы не запрашивали это письмо — просто проигнорируйте его.",
+    footnote: isEmailChange
+      ? "Если вы не запрашивали смену почты — НЕ нажимайте кнопку и просто удалите это письмо."
+      : "Если вы не запрашивали это письмо — просто проигнорируйте его.",
   });
   const delivery = await sendEmail(email, subject, html, text, "login");
   if (!process.env.SMTP_HOST && process.env.NODE_ENV !== "production") {

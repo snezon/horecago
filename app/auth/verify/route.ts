@@ -10,6 +10,7 @@ import {
 import { acceptPendingInvites } from "@/lib/domain/representation";
 import { redeemOrgInvite } from "@/lib/domain/workspace";
 import { appUrl } from "@/lib/app-url";
+import { verifySameOriginRequest } from "@/lib/csrf";
 import { safeRelativePath } from "@/lib/safe-redirect";
 
 function escapeHtml(s: string): string {
@@ -45,11 +46,20 @@ export async function GET(req: NextRequest) {
   // Только чтение: не помечаем ссылку использованной на GET
   const link = await prisma.magicLink.findUnique({
     where: { token },
-    select: { email: true, used: true, expiresAt: true },
+    select: { email: true, purpose: true, used: true, expiresAt: true },
   });
   if (!link) return NextResponse.redirect(appUrl("/login?error=expired"));
   if (link.used) return NextResponse.redirect(appUrl("/login?error=used"));
   if (link.expiresAt < new Date()) return NextResponse.redirect(appUrl("/login?error=expired"));
+
+  const isEmailChange = link.purpose === "EMAIL_CHANGE";
+  const pageTitle = isEmailChange
+    ? "Подтвердите смену почты"
+    : "Подтвердите вход";
+  const pageDesc = isEmailChange
+    ? `Нажмите кнопку ниже, чтобы привязать адрес <span class="email">${escapeHtml(link.email)}</span> к существующему аккаунту Horeca.tech. Если вы не запрашивали смену почты — закройте эту страницу.`
+    : `Нажмите кнопку ниже, чтобы войти под адресом <span class="email">${escapeHtml(link.email)}</span>.`;
+  const buttonText = isEmailChange ? "Подтвердить смену почты" : "Войти в Horeca.tech";
 
   const html = `<!doctype html>
 <html lang="ru">
@@ -57,7 +67,7 @@ export async function GET(req: NextRequest) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="robots" content="noindex,nofollow" />
-  <title>Подтверждение входа — Horeca.tech</title>
+  <title>${escapeHtml(pageTitle)} — Horeca.tech</title>
   <style>
     body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fff;color:#111;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px;}
     .card{width:100%;max-width:420px;border:1px solid rgba(0,0,0,.08);border-radius:20px;padding:32px;box-sizing:border-box;text-align:center;}
@@ -73,13 +83,13 @@ export async function GET(req: NextRequest) {
 <body>
   <main class="card">
     <div class="brand">Horeca.tech</div>
-    <h1>Подтвердите вход</h1>
-    <p>Нажмите кнопку ниже, чтобы войти под адресом <span class="email">${escapeHtml(link.email)}</span>.</p>
+    <h1>${escapeHtml(pageTitle)}</h1>
+    <p>${pageDesc}</p>
     <form method="POST" action="/auth/verify">
       <input type="hidden" name="token" value="${escapeHtml(token)}" />
       ${nextPath ? `<input type="hidden" name="next" value="${escapeHtml(nextPath)}" />` : ""}
       ${targetOrgId ? `<input type="hidden" name="orgId" value="${escapeHtml(targetOrgId)}" />` : ""}
-      <button type="submit">Войти в Horeca.tech</button>
+      <button type="submit">${escapeHtml(buttonText)}</button>
     </form>
     <div class="note">Одноразовая ссылка защищена от автоматических почтовых сканеров.</div>
   </main>
@@ -97,9 +107,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  // Защита от cross-site form POST
-  const fetchSite = req.headers.get("sec-fetch-site");
-  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+  // Fail-closed защита от cross-site form POST (H-2)
+  const csrfDenied = verifySameOriginRequest(req);
+  if (csrfDenied) {
     return redirect303("/login?error=expired");
   }
 
@@ -224,21 +234,40 @@ export async function POST(req: NextRequest) {
 
   // При первой верификации отзываем прежние неподтверждённые сессии.
   // Если вход идёт по независимой LOGIN-ссылке (а не по REGISTER_VERIFY от самой регистрации),
-  // сбрасываем незаверенный passwordHash, чтобы атакующий при pre-account takeover потерял доступ.
+  // сбрасываем ВСЕ незаверенные каналы доступа (passwordHash, Telegram, MAX, pendingEmail, push, токены),
+  // чтобы атакующий при pre-account takeover не сохранил постоянный доступ (C-1).
   if (!user.emailVerifiedAt) {
     const keepUnverifiedPassword =
       link.purpose === "REGISTER_VERIFY" && link.targetUserId === user.id;
-    await prisma.session.deleteMany({ where: { userId: user.id } });
-    user = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        emailVerifiedAt: new Date(),
-        ...(keepUnverifiedPassword
-          ? {}
-          : { passwordHash: null, failedLogins: 0, lockedUntil: null }),
-      },
-      include,
-    });
+    const targetId = user.id;
+    await prisma.$transaction([
+      prisma.session.deleteMany({ where: { userId: targetId } }),
+      ...(!keepUnverifiedPassword
+        ? [
+            prisma.messengerLinkToken.deleteMany({ where: { userId: targetId } }),
+            prisma.pushSubscription.deleteMany({ where: { userId: targetId } }),
+          ]
+        : []),
+      prisma.user.update({
+        where: { id: targetId },
+        data: {
+          emailVerifiedAt: new Date(),
+          ...(keepUnverifiedPassword
+            ? {}
+            : {
+                passwordHash: null,
+                failedLogins: 0,
+                lockedUntil: null,
+                telegramId: null,
+                telegramUsername: null,
+                maxUserId: null,
+                maxUsername: null,
+                pendingEmail: null,
+              }),
+        },
+      }),
+    ]);
+    user = (await prisma.user.findUnique({ where: { id: targetId }, include }))!;
   }
 
   // 152-ФЗ: автоматически активируем только приглашение того агентства, по ссылке которого

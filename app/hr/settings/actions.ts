@@ -18,6 +18,9 @@ import { createNotification } from "@/lib/domain/notifications";
 import { createMagicLink } from "@/lib/auth-token";
 import { sendEmail } from "@/lib/email";
 import { renderBrandedEmail } from "@/lib/email-template";
+import { isAdmin } from "@/lib/domain/access";
+import { isSyntheticEmail } from "@/lib/format";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { appUrl } from "@/lib/app-url";
 import { notify } from "@/lib/domain/notify";
 
@@ -43,11 +46,19 @@ function readPermissionsFromForm(formData: FormData): Permission[] {
 
 export async function addTeamMember(formData: FormData) {
   const { user, ctx } = await requireTeamAccess();
+  const rl = checkRateLimit({
+    key: `team-add:${ctx.org.id}`,
+    windowMs: 10 * 60_000,
+    max: 20,
+  });
+  if (!rl.allowed) redirect("/hr/settings?tab=team");
+
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const name = String(formData.get("name") ?? "").trim() || null;
   const department = String(formData.get("department") ?? "").trim() || null;
   const presetKey = String(formData.get("preset") ?? "SUPERVISOR");
-  if (!email || !email.includes("@")) return;
+  if (!email || !email.includes("@") || isSyntheticEmail(email)) return;
+  if (isAdmin(email) && !(isAdmin(user.email) && Boolean(user.emailVerifiedAt))) return;
 
   const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
   const requestedRole = preset.role;
@@ -88,21 +99,28 @@ export async function addTeamMember(formData: FormData) {
     }
   }
 
-  await prisma.membership.upsert({
-    where: { userId_orgId: { userId: target.id, orgId: ctx.org.id } },
-    update: {
-      role,
-      permissions: serializePermissions(perms),
-      department,
-    },
-    create: {
-      userId: target.id,
-      orgId: ctx.org.id,
-      role,
-      permissions: serializePermissions(perms),
-      department,
-    },
-  });
+  await prisma.$transaction([
+    prisma.membership.upsert({
+      where: { userId_orgId: { userId: target.id, orgId: ctx.org.id } },
+      update: {
+        role,
+        permissions: serializePermissions(perms),
+        department,
+      },
+      create: {
+        userId: target.id,
+        orgId: ctx.org.id,
+        role,
+        permissions: serializePermissions(perms),
+        department,
+      },
+    }),
+    // Закрываем устаревшие OrgJoinRequest, чтобы они не могли позже перезаписать роль (H-3)
+    prisma.orgJoinRequest.updateMany({
+      where: { orgId: ctx.org.id, userId: target.id, status: "PENDING" },
+      data: { status: "APPROVED", reviewedById: user.id, reviewedAt: new Date() },
+    }),
+  ]);
 
   // Создаём magic-link (действует 7 дней), чтобы приглашённый мог войти в 1 клик прямо из письма
   const { token } = await prisma.magicLink
@@ -159,7 +177,7 @@ export async function addTeamMember(formData: FormData) {
 export async function transferOwnershipAction(formData: FormData) {
   const { user, ctx } = await requireTeamAccess();
   if (ctx.membership.role !== "OWNER") {
-    redirect("/hr/settings?error=owner_only");
+    redirect("/hr/settings?tab=team&error=owner_only");
   }
   const targetUserId = String(formData.get("targetUserId") ?? "").trim();
   if (!targetUserId || targetUserId === user.id) return;
@@ -428,7 +446,7 @@ export async function updateOrgRequisites(formData: FormData) {
     (inn.length !== 10 && inn.length !== 12) ||
     address.length < 5
   ) {
-    redirect("/hr/settings?error=requisites#requisites");
+    redirect("/hr/settings?tab=requisites&error=requisites#requisites");
   }
 
   let lat: number | undefined;
@@ -533,27 +551,33 @@ export async function approveJoinRequestAction(formData: FormData) {
   const assignedPerms = isOwnerOrAdmin
     ? baseAssignedPerms
     : baseAssignedPerms.filter((p) => ctx.can(p));
-  const targetUser = await prisma.user.findUnique({
-    where: { id: req.userId },
-    select: { role: true, workerProfile: { select: { userId: true } } },
-  });
-
-  await prisma.$transaction([
-    prisma.membership.upsert({
-      where: { userId_orgId: { userId: req.userId, orgId: ctx.org.id } },
-      update: {
-        role: assignedRole,
-        permissions: serializePermissions(assignedPerms),
-        ...(req.note ? { department: req.note } : {}),
-      },
-      create: {
-        userId: req.userId,
-        orgId: ctx.org.id,
-        role: assignedRole,
-        permissions: serializePermissions(assignedPerms),
-        department: req.note,
-      },
+  const [targetUser, existingMembership] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: req.userId },
+      select: { role: true, workerProfile: { select: { userId: true } } },
     }),
+    prisma.membership.findUnique({
+      where: { userId_orgId: { userId: req.userId, orgId: ctx.org.id } },
+      select: { role: true },
+    }),
+  ]);
+
+  // H-3: если пользователь уже состоит в организации (например, стал OWNER/ADMIN),
+  // только закрываем устаревшую заявку, не перезаписывая его роль и права.
+  await prisma.$transaction([
+    ...(!existingMembership
+      ? [
+          prisma.membership.create({
+            data: {
+              userId: req.userId,
+              orgId: ctx.org.id,
+              role: assignedRole,
+              permissions: serializePermissions(assignedPerms),
+              department: req.note,
+            },
+          }),
+        ]
+      : []),
     prisma.orgJoinRequest.update({
       where: { id: req.id },
       data: {

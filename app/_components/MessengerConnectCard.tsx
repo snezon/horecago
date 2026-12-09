@@ -1,5 +1,6 @@
 import { MessageCircle, CheckCircle2, ExternalLink } from "lucide-react";
 import { issueMessengerLinkToken } from "@/lib/domain/messenger-link";
+import { unlinkMessengerAction } from "@/app/profile/actions";
 
 interface Props {
   userId: string;
@@ -10,8 +11,9 @@ interface Props {
 }
 
 /**
- * Карточка подключения уведомлений в Telegram и MAX.
- * Для каждой платформы выдаётся отдельный одноразовый 15-минутный токен из БД.
+ * Карточка подключения и отвязки уведомлений в Telegram и MAX.
+ * Для каждой платформы выдаётся отдельный одноразовый 15-минутный токен из БД
+ * (только после подтверждения реальной почты — защита от pre-takeover C-1).
  */
 export async function MessengerConnectCard({
   userId,
@@ -21,14 +23,15 @@ export async function MessengerConnectCard({
   maxUsername,
 }: Props) {
   const [tgToken, maxToken] = await Promise.all([
-    telegramId ? Promise.resolve("") : issueMessengerLinkToken(userId, "telegram"),
-    maxUserId ? Promise.resolve("") : issueMessengerLinkToken(userId, "max"),
+    telegramId ? Promise.resolve(null) : issueMessengerLinkToken(userId, "telegram"),
+    maxUserId ? Promise.resolve(null) : issueMessengerLinkToken(userId, "max"),
   ]);
   const tgBot = process.env.TELEGRAM_MINIAPP_BOT_USERNAME?.trim() || "horecagobot";
   const maxBot = process.env.MAX_BOT_USERNAME?.trim() || "id310259579703_1_bot";
 
-  const tgUrl = `https://t.me/${tgBot}?start=link_${encodeURIComponent(tgToken)}`;
-  const maxUrl = `https://max.ru/${maxBot}?start=link_${encodeURIComponent(maxToken)}`;
+  const tgUrl = tgToken ? `https://t.me/${tgBot}?start=link_${encodeURIComponent(tgToken)}` : null;
+  const maxUrl = maxToken ? `https://max.ru/${maxBot}?start=link_${encodeURIComponent(maxToken)}` : null;
+  const needsEmailVerification = !telegramId && !maxUserId && !tgToken && !maxToken;
 
   return (
     <section className="rounded-[24px] bg-white border border-black/[0.08] p-5 sm:p-6 shadow-[0_8px_28px_rgba(0,0,0,0.04)] space-y-4">
@@ -43,6 +46,12 @@ export async function MessengerConnectCard({
           </p>
         </div>
       </div>
+
+      {needsEmailVerification && (
+        <div className="rounded-2xl bg-[#FEF3C7] px-3.5 py-2.5 text-xs text-[#92400E]">
+          Подтвердите адрес электронной почты, чтобы подключить уведомления в Telegram и MAX.
+        </div>
+      )}
 
       <div className="grid sm:grid-cols-2 gap-3">
         {/* Telegram */}
@@ -61,19 +70,29 @@ export async function MessengerConnectCard({
             )}
           </div>
           {!telegramId ? (
-            <a
-              href={tgUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white px-4 py-2 text-xs font-medium transition-colors shrink-0"
-            >
-              Подключить
-              <ExternalLink className="w-3 h-3" />
-            </a>
+            tgUrl ? (
+              <a
+                href={tgUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white px-4 py-2 text-xs font-medium transition-colors shrink-0"
+              >
+                Подключить
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            ) : (
+              <span className="text-[11px] text-black/40 shrink-0">Ждёт email</span>
+            )
           ) : (
-            <span className="px-2.5 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-[11px] font-medium shrink-0">
-              Активен
-            </span>
+            <form action={unlinkMessengerAction} className="shrink-0">
+              <input type="hidden" name="platform" value="telegram" />
+              <button
+                type="submit"
+                className="rounded-full border border-black/15 bg-white hover:border-[#BE123C] hover:text-[#BE123C] px-3 py-1.5 text-[11px] font-medium text-black/65 transition-colors"
+              >
+                Отвязать
+              </button>
+            </form>
           )}
         </div>
 
@@ -93,19 +112,29 @@ export async function MessengerConnectCard({
             )}
           </div>
           {!maxUserId ? (
-            <a
-              href={maxUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#5250F7] hover:bg-[#4338CA] text-white px-4 py-2 text-xs font-medium transition-colors shrink-0"
-            >
-              Подключить
-              <ExternalLink className="w-3 h-3" />
-            </a>
+            maxUrl ? (
+              <a
+                href={maxUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#5250F7] hover:bg-[#4338CA] text-white px-4 py-2 text-xs font-medium transition-colors shrink-0"
+              >
+                Подключить
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            ) : (
+              <span className="text-[11px] text-black/40 shrink-0">Ждёт email</span>
+            )
           ) : (
-            <span className="px-2.5 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-[11px] font-medium shrink-0">
-              Активен
-            </span>
+            <form action={unlinkMessengerAction} className="shrink-0">
+              <input type="hidden" name="platform" value="max" />
+              <button
+                type="submit"
+                className="rounded-full border border-black/15 bg-white hover:border-[#BE123C] hover:text-[#BE123C] px-3 py-1.5 text-[11px] font-medium text-black/65 transition-colors"
+              >
+                Отвязать
+              </button>
+            </form>
           )}
         </div>
       </div>

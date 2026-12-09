@@ -93,10 +93,17 @@ export async function addAgencyWorker(formData: FormData) {
   // 152-ФЗ и изоляция агентств: никогда не перехватываем чужих сотрудников (в т.ч. синтетических
   // @agency.horecago.local другого агентства) и не отправляем их ПДн в Jump до согласия.
   if (worker && !activeForThisAgency) {
-    // Синтетический аккаунт другого агентства — прямой отказ (нельзя перехватывать чужую базу)
-    if (isSyntheticEmail(worker.email) && activeForOtherAgency) {
-      redirect("/agency/workers?error=validation");
+    // C-6: синтетический аккаунт (@agency.horecago.local) другого агентства (или без личного кабинета)
+    // не может подтвердить запрос 152-ФЗ в ЛК — не отправляем тупиковое PENDING-уведомление на .local.
+    if (isSyntheticEmail(worker.email)) {
+      if (activeForOtherAgency) {
+        redirect("/agency/workers?error=validation");
+      }
+      // Если это ранее удалённый синтетический аккаунт без активных связей — создаём новую запись, не перехватывая старую
+      worker = null;
     }
+  }
+  if (worker && !activeForThisAgency) {
     // Если работник ранее явно отозвал согласие (<7 дней назад), не спамим повторным запросом
     const sevenDaysMs = 7 * 86_400_000;
     if (
@@ -488,12 +495,20 @@ export async function adoptSelfRegisteredWorker(formData: FormData) {
     prisma.org.findUnique({ where: { id: agencyId }, select: { name: true } }),
     prisma.representation.findUnique({
       where: { workerId_agencyId: { workerId, agencyId } },
-      select: { status: true },
+      select: { status: true, revokedAt: true },
     }),
   ]);
   if (!worker) redirect("/agency/workers");
 
   if (existingRep?.status !== "ACTIVE") {
+    // 7-дневный cooldown после отзыва согласия работником (152-ФЗ, M-14)
+    if (
+      existingRep?.status === "REVOKED" &&
+      existingRep.revokedAt &&
+      Date.now() - existingRep.revokedAt.getTime() < 7 * 86_400_000
+    ) {
+      redirect("/agency/workers?error=cooldown&tab=invited");
+    }
     await prisma.representation.upsert({
       where: { workerId_agencyId: { workerId: worker.id, agencyId } },
       update: { status: "PENDING" },
