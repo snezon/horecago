@@ -148,59 +148,67 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
       position: { select: { name: true } },
       org: { select: { id: true, name: true } },
     },
+    take: 250,
   });
 
   for (const shift of openShifts) {
     if (!shift.orgId || shift.hiredCount >= shift.headcount) continue;
-    const members = await prisma.membership.findMany({
-      where: { orgId: shift.orgId },
-      select: { userId: true, role: true, permissions: true },
-    });
-    const hrTargets = members.filter(
-      (m) =>
-        m.role === "OWNER" ||
-        m.role === "ADMIN" ||
-        parsePermissions(m.permissions).includes("AGENCIES"),
-    );
-    const shiftUrl = `/hr/shifts/${shift.id}`;
-    const hoursLeft = Math.max(1, Math.round((shift.shiftStart.getTime() - now.getTime()) / 3_600_000));
-    const missing = shift.headcount - shift.hiredCount;
+    try {
+      const members = await prisma.membership.findMany({
+        where: { orgId: shift.orgId },
+        select: { userId: true, role: true, permissions: true },
+      });
+      const hrTargets = members.filter(
+        (m) =>
+          m.role === "OWNER" ||
+          m.role === "ADMIN" ||
+          parsePermissions(m.permissions).includes("AGENCIES"),
+      );
+      const shiftUrl = `/hr/shifts/${shift.id}`;
+      const hoursLeft = Math.max(1, Math.round((shift.shiftStart.getTime() - now.getTime()) / 3_600_000));
+      const missing = shift.headcount - shift.hiredCount;
 
-    for (const m of hrTargets) {
-      try {
-        const dedupeKey = `SHIFT_UNDERSTAFFED:${m.userId}:${shift.id}`;
-        const already = await prisma.notification.findFirst({
-          where: {
-            OR: [
-              { dedupeKey },
-              { userId: m.userId, kind: "SHIFT_UNDERSTAFFED", url: shiftUrl },
-            ],
-          },
-          select: { id: true },
-        });
-        if (already) continue;
+      for (const m of hrTargets) {
+        try {
+          const dedupeKey = `SHIFT_UNDERSTAFFED:${m.userId}:${shift.id}`;
+          const already = await prisma.notification.findFirst({
+            where: {
+              OR: [
+                { dedupeKey },
+                { userId: m.userId, kind: "SHIFT_UNDERSTAFFED", url: shiftUrl },
+              ],
+            },
+            select: { id: true },
+          });
+          if (already) continue;
 
-        const res = await notify(m.userId, {
-          kind: "SHIFT_UNDERSTAFFED",
-          title: `🔥 Недобор на смену (${shift.hiredCount}/${shift.headcount}): ${shift.title}`,
-          body: [
-            `До начала смены «${shift.title}» (${shift.position.name}) осталось ~${hoursLeft} ч, не хватает ещё ${missing} чел.`,
-            `Когда: ${shiftLabel(shift.shiftStart, shift.shiftEnd)}`,
-            "Проверьте новых кандидатов или пригласите исполнителей рядом.",
-          ].join("\n"),
-          url: shiftUrl,
-          buttonText: "Подобрать кандидатов",
-          skipEmail: true,
-          dedupeKey,
-        });
-        if (res.saved) understaffedSent += 1;
-      } catch (err) {
-        console.error("[cron:shift-alerts] SHIFT_UNDERSTAFFED failed", {
-          shiftId: shift.id,
-          userId: m.userId,
-          error: err instanceof Error ? err.message : String(err),
-        });
+          const res = await notify(m.userId, {
+            kind: "SHIFT_UNDERSTAFFED",
+            title: `🔥 Недобор на смену (${shift.hiredCount}/${shift.headcount}): ${shift.title}`,
+            body: [
+              `До начала смены «${shift.title}» (${shift.position.name}) осталось ~${hoursLeft} ч, не хватает ещё ${missing} чел.`,
+              `Когда: ${shiftLabel(shift.shiftStart, shift.shiftEnd)}`,
+              "Проверьте новых кандидатов или пригласите исполнителей рядом.",
+            ].join("\n"),
+            url: shiftUrl,
+            buttonText: "Подобрать кандидатов",
+            skipEmail: true,
+            dedupeKey,
+          });
+          if (res.saved) understaffedSent += 1;
+        } catch (err) {
+          console.error("[cron:shift-alerts] SHIFT_UNDERSTAFFED failed", {
+            shiftId: shift.id,
+            userId: m.userId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
+    } catch (err) {
+      console.error("[cron:shift-alerts] SHIFT_UNDERSTAFFED shift lookup failed", {
+        shiftId: shift.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 

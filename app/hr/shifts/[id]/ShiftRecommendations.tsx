@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { MapPin, Star, Send, ShieldCheck } from "lucide-react";
+import { useState, useTransition } from "react";
+import { MapPin, Star, Send, ShieldCheck, Check } from "lucide-react";
 import type { RecommendedCandidate } from "@/lib/domain/geo-matching";
 import { inviteRecommendedWorker } from "../actions";
 
@@ -21,6 +21,28 @@ export function ShiftRecommendations({
   const [tab, setTab] = useState<"agency" | "self_reg">(
     agencyCandidates.length > 0 ? "agency" : "self_reg",
   );
+  const [sentMap, setSentMap] = useState<Record<string, "agency_notified" | "invited">>({});
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+
+  function handleInvite(workerId: string, source: string) {
+    setPendingId(workerId);
+    const fd = new FormData();
+    fd.set("shiftId", shiftId);
+    fd.set("workerId", workerId);
+    fd.set("source", source);
+    startTransition(async () => {
+      try {
+        const res = await inviteRecommendedWorker(fd);
+        if (res?.ok && (res.kind === "agency_notified" || res.kind === "invited")) {
+          const sentKind = res.kind;
+          setSentMap((prev) => ({ ...prev, [workerId]: sentKind }));
+        }
+      } finally {
+        setPendingId((curr) => (curr === workerId ? null : curr));
+      }
+    });
+  }
 
   if (agencyCandidates.length === 0 && selfRegisteredCandidates.length === 0) {
     return null;
@@ -165,19 +187,26 @@ export function ShiftRecommendations({
                     <span className="inline-flex px-3 py-1 rounded-full text-[11px] font-medium bg-black/[0.06] text-black/55">
                       Уже в заявках
                     </span>
+                  ) : sentMap[c.id] === "agency_notified" ? (
+                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-medium bg-[#ECFCCB] text-[#3F6212]">
+                      <Check className="w-3 h-3" />
+                      Запрос в агентство отправлен
+                    </span>
+                  ) : sentMap[c.id] === "invited" ? (
+                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-medium bg-[#EEF2FF] text-[#4338CA]">
+                      <Check className="w-3 h-3" />
+                      Приглашение отправлено
+                    </span>
                   ) : (
-                    <form action={inviteRecommendedWorker}>
-                      <input type="hidden" name="shiftId" value={shiftId} />
-                      <input type="hidden" name="workerId" value={c.id} />
-                      <input type="hidden" name="source" value={c.source} />
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
-                      >
-                        <Send className="w-3 h-3" />
-                        Пригласить
-                      </button>
-                    </form>
+                    <button
+                      type="button"
+                      disabled={pendingId === c.id}
+                      onClick={() => handleInvite(c.id, c.source)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-[#2C2C2E] transition-colors disabled:opacity-55"
+                    >
+                      <Send className="w-3 h-3" />
+                      {pendingId === c.id ? "Отправляем…" : "Пригласить"}
+                    </button>
                   )}
                 </div>
               </div>

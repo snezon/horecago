@@ -88,6 +88,12 @@ export default async function AgencySettingsPage({
           <span>Реквизиты агентства сохранены и будут подставляться в УПД.</span>
         </div>
       )}
+      {searchParams.saved === "team" && (
+        <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Изменения в команде сохранены.</span>
+        </div>
+      )}
       {searchParams.transferred === "1" && (
         <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />

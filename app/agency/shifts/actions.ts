@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { requireAgencyContext, logNonCriticalError } from "@/lib/guards";
 import { boundedIntSchema } from "@/lib/validation/primitives";
 import { checkWorkerEligibility, isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
+import { autoHireOnApplication } from "@/lib/domain/auto-hire";
 import { ensurePendingClearance } from "@/lib/domain/clearances";
 import { normalizeDigits, validateRussianInn } from "@/lib/domain/verification";
 import { syncContractorToJump } from "@/lib/domain/jump-finance";
@@ -16,7 +17,7 @@ import { cityKeyOf } from "@/lib/domain/city";
 import { notify } from "@/lib/domain/notify";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
-import { normalizePhone, parseCoord } from "@/lib/format";
+import { isAgencyPlaceholderEmail, normalizePhone, parseCoord } from "@/lib/format";
 
 const rateSchema = boundedIntSchema(100, 50_000, 550);
 const headcountSchema = boundedIntSchema(1, 50, 1);
@@ -84,7 +85,7 @@ export async function submitAgencyCandidate(formData: FormData) {
     if (quickName.length < 2 || quickPhone.length < 7) {
       redirect("/agency/shifts?error=missing_worker");
     }
-    const existingWorker = await prisma.user.findFirst({
+    let existingWorker = await prisma.user.findFirst({
       where: {
         role: "WORKER",
         OR: [
@@ -93,7 +94,7 @@ export async function submitAgencyCandidate(formData: FormData) {
         ],
       },
       include: {
-        representations: { select: { agencyId: true, status: true } },
+        representations: { select: { agencyId: true, status: true, revokedAt: true } },
       },
     });
 
@@ -104,9 +105,24 @@ export async function submitAgencyCandidate(formData: FormData) {
       const belongsToOtherAgency = existingWorker.representations.some(
         (r) => r.agencyId !== agencyId && r.status === "ACTIVE",
       );
+      const prevRepThisAgency = existingWorker.representations.find((r) => r.agencyId === agencyId);
       if (!isAlreadyOurs) {
-        if (existingWorker.email.endsWith("@agency.horecago.local") && belongsToOtherAgency) {
-          redirect("/agency/shifts?error=missing_worker");
+        if (isAgencyPlaceholderEmail(existingWorker.email)) {
+          if (belongsToOtherAgency) {
+            redirect("/agency/shifts?error=missing_worker");
+          }
+          // Осиротевшая заглушка другого агентства без активных связей — создаём новую запись
+          existingWorker = null;
+        }
+      }
+      if (existingWorker && !isAlreadyOurs) {
+        const sevenDaysMs = 7 * 86_400_000;
+        if (
+          prevRepThisAgency?.status === "REVOKED" &&
+          prevRepThisAgency.revokedAt &&
+          Date.now() - prevRepThisAgency.revokedAt.getTime() < sevenDaysMs
+        ) {
+          redirect("/agency/shifts?error=blocked");
         }
         const agencyOrg = await prisma.org.findUnique({
           where: { id: agencyId },
@@ -127,12 +143,16 @@ export async function submitAgencyCandidate(formData: FormData) {
         revalidatePath("/agency/workers");
         redirect("/agency/shifts?ok=worker_invited");
       }
+    }
+
+    if (existingWorker) {
       workerId = existingWorker.id;
       resolvedName = existingWorker.name || quickName;
       resolvedPhone = existingWorker.phone || quickPhone;
     } else {
       isNewQuickWorker = true;
-      // Случайный синтетический email + строго create() — невозможно перехватить чужого сотрудника
+      // Случайный синтетический email + строго create() — невозможно перехватить чужого сотрудника.
+      // isLookingForWork: false — не публикуем оффлайн-заглушку без согласия в публичный каталог /workers (M-2).
       const syntheticEmail = `w.${randomBytes(8).toString("hex")}@agency.horecago.local`;
       const created = await prisma.user.create({
         data: {
@@ -143,7 +163,7 @@ export async function submitAgencyCandidate(formData: FormData) {
           emailVerifiedAt: null,
           workerProfile: {
             create: {
-              isLookingForWork: true,
+              isLookingForWork: false,
               hasMedBook: Boolean(medBookNumber),
             },
           },
@@ -248,17 +268,24 @@ export async function submitAgencyCandidate(formData: FormData) {
 
   let syncedJumpId = jumpContractorId;
   if (inn && validateRussianInn(inn)) {
-    const jumpRes = await syncContractorToJump({
-      fullName: resolvedName || "Исполнитель",
-      phone: resolvedPhone,
-      inn,
-      birthDate,
-      passportSeries,
-      passportNumber,
-      homeAddress,
+    // Синхронизируем с общим Jump.Finance только для верифицированных агентств (H-1)
+    const agencyOrg = await prisma.org.findUnique({
+      where: { id: agencyId },
+      select: { verified: true },
     });
-    if (jumpRes.npdStatus !== "UNKNOWN") npdStatus = jumpRes.npdStatus;
-    if (jumpRes.contractorId) syncedJumpId = jumpRes.contractorId;
+    if (agencyOrg?.verified) {
+      const jumpRes = await syncContractorToJump({
+        fullName: resolvedName || "Исполнитель",
+        phone: resolvedPhone,
+        inn,
+        birthDate,
+        passportSeries,
+        passportNumber,
+        homeAddress,
+      });
+      if (jumpRes.npdStatus !== "UNKNOWN") npdStatus = jumpRes.npdStatus;
+      if (jumpRes.contractorId) syncedJumpId = jumpRes.contractorId;
+    }
   }
 
   if (
@@ -304,35 +331,80 @@ export async function submitAgencyCandidate(formData: FormData) {
     });
   }
 
-  const submittedApp = await prisma.application.upsert({
-    where: { shiftId_workerId: { shiftId: shift.id, workerId } },
-    update: {
-      agencyId,
-      quotedHourlyRate,
-      message: note,
-      initiator: "AGENCY",
-      status: "PENDING",
-      payoutChannel: "AGENCY",
+  // Атомарная подача без TOCTOU-сброса параллельного HIRED обратно в PENDING (C-2)
+  const submitTx = await prisma.$transaction(
+    async (tx): Promise<
+      | { ok: true; appId: string }
+      | { ok: false; error: "already_hired" | "already_applied" }
+    > => {
+      const existing = await tx.application.findUnique({
+        where: { shiftId_workerId: { shiftId: shift.id, workerId } },
+        select: { id: true, status: true, agencyId: true },
+      });
+      if (existing) {
+        if (existing.status === "HIRED") return { ok: false, error: "already_hired" };
+        if (existing.status === "PENDING" && existing.agencyId !== agencyId) {
+          return { ok: false, error: "already_applied" };
+        }
+        const updated = await tx.application.updateMany({
+          where: {
+            id: existing.id,
+            status: { not: "HIRED" },
+            OR: [{ status: "REJECTED" }, { agencyId }],
+          },
+          data: {
+            agencyId,
+            quotedHourlyRate,
+            message: note,
+            initiator: "AGENCY",
+            status: "PENDING",
+            payoutChannel: "AGENCY",
+          },
+        });
+        if (updated.count === 0) return { ok: false, error: "already_hired" };
+        return { ok: true, appId: existing.id };
+      }
+
+      try {
+        const created = await tx.application.create({
+          data: {
+            shiftId: shift.id,
+            workerId,
+            agencyId,
+            quotedHourlyRate,
+            message: note,
+            initiator: "AGENCY",
+            status: "PENDING",
+            payoutChannel: "AGENCY",
+          },
+          select: { id: true },
+        });
+        return { ok: true, appId: created.id };
+      } catch (err) {
+        const code = (err as { code?: string } | null)?.code;
+        if (code === "P2002") return { ok: false, error: "already_applied" };
+        throw err;
+      }
     },
-    create: {
-      shiftId: shift.id,
-      workerId,
-      agencyId,
-      quotedHourlyRate,
-      message: note,
-      initiator: "AGENCY",
-      status: "PENDING",
-      payoutChannel: "AGENCY",
-    },
-  });
+  );
+
+  if (!submitTx.ok) {
+    redirect(`/agency/shifts?error=${submitTx.error}`);
+  }
+  const submittedApp = { id: submitTx.appId };
 
   if (shift.orgId) {
     await ensurePendingClearance(shift.orgId, workerId);
   }
 
-  await notifyNewApplication(submittedApp.id).catch((err) =>
-    logNonCriticalError("agency.submitCandidate.notifyNewApp", err),
-  );
+  // Если на смене включён авто-найм и окно сбора уже прошло — запускаем добор (H-6)
+  const autoHired = await autoHireOnApplication(submittedApp.id).catch(() => false);
+
+  if (!autoHired) {
+    await notifyNewApplication(submittedApp.id).catch((err) =>
+      logNonCriticalError("agency.submitCandidate.notifyNewApp", err),
+    );
+  }
   if (shift.orgId) {
     await notifySecurityPending({
       orgId: shift.orgId,

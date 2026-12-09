@@ -6,6 +6,7 @@ import { attemptPasswordLogin } from "@/lib/domain/password-auth";
 import { normalizeJoinCode, requestJoinByCode } from "@/lib/domain/workspace";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 import { safeRelativePath } from "@/lib/safe-redirect";
+import { isDisallowedPublicEmail } from "@/lib/format";
 import { safeParseJson } from "@/lib/validation/primitives";
 
 export async function POST(req: NextRequest) {
@@ -93,6 +94,9 @@ export async function POST(req: NextRequest) {
   // становился работником — так заказчик и оказывался в кабинете соискателя.
   if (!validRole) {
     return NextResponse.json({ error: "role" }, { status: 400 });
+  }
+  if (isDisallowedPublicEmail(email)) {
+    return NextResponse.json({ error: "Укажите корректную почту" }, { status: 400 });
   }
 
   // Защита от почтового флуда на конкретный email (per-email лимит на magic-link)

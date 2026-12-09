@@ -154,17 +154,13 @@ export async function leaveReview(
  */
 export async function publishDueReviews(now: Date = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - BLIND_DAYS * DAY_MS);
-  const due = await prisma.review.findMany({
+  // Один атомарный updateMany без промежуточного IN (...) — не упирается в лимит SQLite (>999)
+  // и не перезатирает publishedAt у отзывов, раскрытых конкурентно в leaveReview.
+  const updated = await prisma.review.updateMany({
     where: { publishedAt: null, shift: { shiftEnd: { lte: cutoff } } },
-    select: { id: true },
-  });
-  if (due.length === 0) return 0;
-
-  await prisma.review.updateMany({
-    where: { id: { in: due.map((r) => r.id) } },
     data: { publishedAt: now },
   });
-  return due.length;
+  return updated.count;
 }
 
 export type VisibleReview = Review & {

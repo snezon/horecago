@@ -315,9 +315,9 @@ function parseSheetRows(xml: string, shared: string[]): string[][] {
 
 function excelDurationToMinutes(raw: string): number {
   if (!raw) return 0;
-  // Формат ЧЧ:ММ строкой
-  const hm = raw.match(/^(\d+):(\d{2})$/);
-  if (hm) return Number(hm[1]) * 60 + Number(hm[2]);
+  // Формат ЧЧ:ММ или ЧЧ:ММ:СС строкой
+  const hm = raw.match(/^(\d+):(\d{2})(?::(\d{2}))?$/);
+  if (hm) return Number(hm[1]) * 60 + Number(hm[2]) + Math.round(Number(hm[3] ?? 0) / 60);
   // В Excel длительность хранится как доля суток (0.5 = 12:00, 1.00208 = 24:03)
   const num = Number(raw.replace(",", "."));
   if (Number.isFinite(num) && num >= 0) {

@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function NewShiftPage({
   searchParams,
 }: {
-  searchParams: { from?: string };
+  searchParams: { from?: string; error?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -72,6 +72,11 @@ export default async function NewShiftPage({
             : "Запрос попадёт HR отеля — они проверят ставку и отправят его аккредитованным агентствам. Запросы ближе 72 часов помечаются как Экстрастафф."}
         </p>
       </div>
+      {searchParams.error === "invalid_time" && (
+        <div className="mb-4 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239]">
+          Проверьте дату и время смены: время окончания должно быть позже времени начала.
+        </div>
+      )}
       <form action={createShift} className="card space-y-5">
         <ShiftBasicsFields
           positions={positions}

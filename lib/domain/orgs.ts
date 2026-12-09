@@ -16,24 +16,28 @@ export async function createOrg(input: {
   city?: string | null;
   verified?: boolean;
 }) {
-  const org = await prisma.org.create({
-    data: {
-      type: input.type,
-      name: input.name,
-      legalName: input.legalName ?? null,
-      inn: input.inn ?? null,
-      address: input.address ?? null,
-      lat: input.lat ?? null,
-      lng: input.lng ?? null,
-      city: input.city ?? null,
-      cityKey: cityKeyOf(input.city),
-      verified: input.verified ?? false,
-    },
+  return prisma.$transaction(async (tx) => {
+    const org = await tx.org.create({
+      data: {
+        type: input.type,
+        name: input.name,
+        legalName: input.legalName ?? null,
+        inn: input.inn ?? null,
+        address: input.address ?? null,
+        lat: input.lat ?? null,
+        lng: input.lng ?? null,
+        city: input.city ?? null,
+        cityKey: cityKeyOf(input.city),
+        verified: input.verified ?? false,
+      },
+    });
+    await tx.membership.upsert({
+      where: { userId_orgId: { userId: input.ownerUserId, orgId: org.id } },
+      update: { role: "OWNER" },
+      create: { userId: input.ownerUserId, orgId: org.id, role: "OWNER" },
+    });
+    return org;
   });
-
-  await addMember(org.id, input.ownerUserId, "OWNER");
-
-  return org;
 }
 
 export async function addMember(

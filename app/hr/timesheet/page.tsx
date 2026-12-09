@@ -155,7 +155,7 @@ export default async function TimesheetPage({
           </div>
         ) : (
           ts.byAgency.map((ag) => (
-            <div key={ag.agencyId ?? "direct"} className="card space-y-4">
+            <div key={ag.agencyId ?? ag.agencyName} className="card space-y-4">
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div>
                   <h3 className="font-bold text-lg text-ink-900">{ag.agencyName}</h3>

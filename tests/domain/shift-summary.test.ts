@@ -11,7 +11,7 @@ const hourly = {
 
 const daily = {
   kind: "DAILY",
-  payment: 6000,
+  payment: 12000,
   shiftStart: new Date(2026, 8, 23, 14),
   shiftEnd: new Date(2026, 8, 25, 14),
   workHoursPerDay: 12,
@@ -38,10 +38,10 @@ describe("paymentSummary", () => {
     expect(s).toContain("375 ₽/ч");
   });
 
-  it("у суточной даёт оплату за сутки, итог за период и ставку в час", () => {
+  it("у суточной трактует payment как итог за всю смену и выводит ставку в сутки и в час", () => {
     const s = paymentSummary(daily).replace(/\s/g, " ");
-    expect(s).toContain("6 000 ₽ за сутки");
-    expect(s).toContain("12 000 ₽");
+    expect(s).toContain("12 000 ₽ за смену");
+    expect(s).toContain("6 000 ₽/сутки");
     expect(s).toContain("500 ₽/ч");
   });
 
@@ -54,7 +54,7 @@ describe("paymentSummary", () => {
 describe("вахта", () => {
   const rotation = {
     kind: "DAILY",
-    payment: 6000,
+    payment: 84000,
     shiftStart: new Date(2026, 9, 1, 14),
     shiftEnd: new Date(2026, 9, 15, 14),
     workHoursPerDay: 12,
@@ -75,10 +75,10 @@ describe("вахта", () => {
     expect(s).not.toContain("Вахта");
   });
 
-  it("оплата вахты считается за все сутки", () => {
+  it("оплата вахты показывает общую сумму за смену и расчёт за сутки", () => {
     const s = paymentSummary(rotation).replace(/\s/g, " ");
-    expect(s).toContain("6 000 ₽ за сутки");
-    expect(s).toContain("84 000 ₽");
+    expect(s).toContain("84 000 ₽ за смену");
+    expect(s).toContain("6 000 ₽/сутки");
   });
 });
 

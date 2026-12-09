@@ -19,14 +19,23 @@ export type HireResult =
  * - актуальность смены (если передан `opts.now`)
  * - целостность счётчика `hiredCount` через CAS `updateMany`
  */
+function isSqliteLockError(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  if (code === "P2034") return true;
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /SQLITE_BUSY|database is locked|write conflict/i.test(msg);
+}
+
 export async function hireApplication(
   applicationId: string,
   expectHrId?: string,
   expectOrgId?: string,
   opts?: { now?: Date; disallowInitiator?: string },
 ): Promise<HireResult> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const res = await prisma.$transaction(async (tx): Promise<HireResult | "RETRY"> => {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    let res: HireResult | "RETRY";
+    try {
+      res = await prisma.$transaction(async (tx): Promise<HireResult | "RETRY"> => {
       const application = await tx.application.findUnique({
         where: { id: applicationId },
         include: { shift: true },
@@ -109,7 +118,14 @@ export async function hireApplication(
         return "ALREADY";
       }
       return "HIRED";
-    });
+      });
+    } catch (err) {
+      if (isSqliteLockError(err) && attempt < 5) {
+        await new Promise((r) => setTimeout(r, 15 + Math.floor(Math.random() * 35)));
+        continue;
+      }
+      throw err;
+    }
 
     if (res !== "RETRY") return res;
   }
@@ -144,6 +160,7 @@ export async function syncShiftStatus(shiftId: string): Promise<SyncStatusResult
 
     shift = await prisma.shift.findUnique({ where: { id: shiftId } });
     if (!shift) return "NOT_FOUND";
+    if (shift.status === "REQUESTED") return "REQUESTED";
     if (shift.status === "CANCELLED") return "CANCELLED";
   }
   return shift.hiredCount >= shift.headcount ? "CLOSED" : "OPEN";

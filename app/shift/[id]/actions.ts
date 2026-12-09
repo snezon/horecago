@@ -104,12 +104,21 @@ export async function withdrawApplication(formData: FormData) {
 
   const appId = String(formData.get("appId") ?? "").trim();
   if (!appId) return;
-  const app = await prisma.application.findUnique({ where: { id: appId } });
+  const app = await prisma.application.findUnique({
+    where: { id: appId },
+    select: { shiftId: true, workerId: true, status: true, initiator: true },
+  });
   if (!app || app.workerId !== user.id || app.status !== "PENDING" || app.initiator !== "WORKER") {
     return;
   }
-  await prisma.application.delete({ where: { id: appId } });
+  // Атомарное удаление только в статусе PENDING — защищает от TOCTOU-гонки с параллельным hireApplication
+  const deleted = await prisma.application.deleteMany({
+    where: { id: appId, workerId: user.id, status: "PENDING", initiator: "WORKER" },
+  });
   revalidatePath(`/shift/${app.shiftId}`);
   revalidatePath("/applications");
+  if (deleted.count === 0) {
+    redirect(`/shift/${app.shiftId}`);
+  }
   redirect(`/shift/${app.shiftId}?notice=withdrawn`);
 }

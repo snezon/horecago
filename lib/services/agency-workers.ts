@@ -19,7 +19,14 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
         worker: {
           include: {
             workerProfile: {
-              include: { skills: { include: { position: true } } },
+              include: {
+                skills: { include: { position: true } },
+                documents: {
+                  orderBy: { createdAt: "desc" },
+                  take: 25,
+                  select: { id: true, kind: true, filename: true, url: true, expiresAt: true },
+                },
+              },
             },
             clearances: {
               include: { org: { select: { name: true } } },
@@ -102,12 +109,20 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
     const clearances = w.clearances.filter(
       (c) => submittedOrgIds.has(c.orgId) || linkedOrgIds.has(c.orgId),
     );
+    const nowMs = Date.now();
+    const effectiveClearances = clearances.map((c) => {
+      const expired =
+        c.sbStatus === "APPROVED" && c.sbExpiresAt !== null && c.sbExpiresAt.getTime() < nowMs;
+      return { ...c, sbStatus: expired ? "PENDING" : c.sbStatus };
+    });
     const hiredApps = w.applications.filter((a) => a.status === "HIRED");
-    const blocked = clearances.some((c) => c.sbStatus === "REJECTED" || c.listStatus === "BLACKLIST");
-    const isTop = clearances.some((c) => c.listStatus === "TOP");
-    const approved = clearances.filter((c) => c.sbStatus === "APPROVED");
-    const revision = clearances.some((c) => c.sbStatus === "REVISION");
-    const pending = clearances.some((c) => c.sbStatus === "PENDING");
+    const blocked = effectiveClearances.some(
+      (c) => c.sbStatus === "REJECTED" || c.listStatus === "BLACKLIST",
+    );
+    const isTop = effectiveClearances.some((c) => c.listStatus === "TOP");
+    const approved = effectiveClearances.filter((c) => c.sbStatus === "APPROVED");
+    const revision = effectiveClearances.some((c) => c.sbStatus === "REVISION");
+    const pending = effectiveClearances.some((c) => c.sbStatus === "PENDING");
 
     const sbState: AgencyWorkerRow["sbState"] = blocked
       ? "BLOCKED"
@@ -191,7 +206,7 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
       isTop,
       sbHotelsLabel:
         approved.length > 0 ? approved.map((c) => c.org.name).slice(0, 2).join(", ") : null,
-      clearances: clearances.map((c) => ({
+      clearances: effectiveClearances.map((c) => ({
         orgName: c.org.name,
         sbStatus: c.sbStatus,
         // Причину доработки/отказа показываем только если агентство само подавало туда кандидата
@@ -204,6 +219,19 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
       noShows,
       lateCount,
       feedback: feedback.slice(0, 10),
+      documents: (p?.documents ?? []).map((d) => ({
+        id: d.id,
+        kind: d.kind,
+        filename: d.filename,
+        url: d.url,
+        expiresAtLabel: d.expiresAt
+          ? d.expiresAt.toLocaleDateString("ru-RU", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })
+          : null,
+      })),
     };
   });
 

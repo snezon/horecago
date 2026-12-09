@@ -31,16 +31,25 @@ function titleCaseRu(word: string): string {
     .join("-");
 }
 
+function isValidCalendarYmd(yyyy: number, mm: number, dd: number): boolean {
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return false;
+  const d = new Date(Date.UTC(yyyy, mm - 1, dd));
+  return d.getUTCFullYear() === yyyy && d.getUTCMonth() === mm - 1 && d.getUTCDate() === dd;
+}
+
 function normalizeDateToIso(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const s = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split("-").map(Number);
+    return isValidCalendarYmd(y, m, d) ? s : null;
+  }
   const m = s.match(/(\d{1,2})[.\-/](\d{1,2})[.\-/]((?:19|20)\d{2})/);
   if (!m) return null;
   const dd = m[1].padStart(2, "0");
   const mm = m[2].padStart(2, "0");
   const yyyy = m[3];
-  if (Number(mm) < 1 || Number(mm) > 12 || Number(dd) < 1 || Number(dd) > 31) {
+  if (!isValidCalendarYmd(Number(yyyy), Number(mm), Number(dd))) {
     return null;
   }
   return `${yyyy}-${mm}-${dd}`;

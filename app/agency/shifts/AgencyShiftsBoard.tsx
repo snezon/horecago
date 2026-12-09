@@ -777,6 +777,10 @@ export function AgencyShiftsBoard({
                         <Send className="w-3.5 h-3.5" />
                         Подать кандидата
                       </button>
+                    ) : s.status === "CANCELLED" ? (
+                      <div className="w-full text-center py-2 text-xs text-black/45">
+                        Смена отменена
+                      </div>
                     ) : s.bucket === "completed" ? (
                       <Link
                         href="/agency/finance"
@@ -1415,7 +1419,7 @@ export function AgencyShiftsBoard({
                     >
                       <Send className="w-3.5 h-3.5" />
                       {candidateMode === "self_reg"
-                        ? "Добавить в пул и подать в отель"
+                        ? "Отправить запрос сотруднику (152-ФЗ)"
                         : "Отправить кандидата в отель"}
                     </SubmitButton>
                   </form>

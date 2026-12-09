@@ -63,6 +63,8 @@ export async function lookupWorkerFromDatabases(params: {
   inn?: string | null;
   phone?: string | null;
   includeSensitive?: boolean;
+  /** Разрешать ли запрос и подмешивание данных из общего Jump.Finance (только верифицированные org) */
+  allowJumpHydration?: boolean;
   requestingAgencyId?: string | null;
   requestingOrgId?: string | null;
 }): Promise<WorkerLookupResult> {
@@ -117,11 +119,28 @@ export async function lookupWorkerFromDatabases(params: {
     );
   })();
 
-  // 2. Jump.Finance OpenAPI
-  const jumpPromise = lookupContractorInJump({
-    inn: innValid ? inn : null,
-    phone: tail10.length >= 10 ? `+7${tail10}` : null,
-  });
+  // 2. Jump.Finance OpenAPI (для неверифицированных организаций не обращаемся к общему Jump-аккаунту)
+  const allowJump = params.allowJumpHydration !== false;
+  const jumpPromise = allowJump
+    ? lookupContractorInJump({
+        inn: innValid ? inn : null,
+        phone: tail10.length >= 10 ? `+7${tail10}` : null,
+      })
+    : Promise.resolve({
+        found: false,
+        mode: "SANDBOX" as const,
+        contractorId: null,
+        fullName: null,
+        phone: null,
+        inn: null,
+        birthDate: null,
+        passportSeries: null,
+        passportNumber: null,
+        homeAddress: null,
+        city: null,
+        npdStatus: "UNKNOWN" as const,
+        message: "Доступно после верификации организации",
+      });
 
   // 3. ФНС НПД (живой запрос при валидном 12-значном ИНН)
   const fnsPromise = innValid
@@ -157,7 +176,8 @@ export async function lookupWorkerFromDatabases(params: {
   const jumpInn = normalizeDigits(jumpRes.inn, 12);
   const jumpTail10 = phoneTail10(jumpRes.phone);
   const jumpMatchesDbWorker = Boolean(
-    includeSensitive &&
+    allowJump &&
+      includeSensitive &&
       dbWorker &&
       jumpRes.found &&
       ((dbWorker.workerProfile?.jumpContractorId &&

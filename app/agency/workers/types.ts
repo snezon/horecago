@@ -16,6 +16,14 @@ export interface AgencyWorkerClearanceItem {
   listStatus: string;
 }
 
+export interface AgencyWorkerDocumentItem {
+  id: string;
+  kind: string;
+  filename: string;
+  url: string;
+  expiresAtLabel: string | null;
+}
+
 export interface AgencyWorkerRow {
   id: string;
   name: string;
@@ -50,6 +58,7 @@ export interface AgencyWorkerRow {
   noShows: number;
   lateCount: number;
   feedback: WorkerFeedbackItem[];
+  documents: AgencyWorkerDocumentItem[];
 }
 
 export interface PendingRepresentationRow {

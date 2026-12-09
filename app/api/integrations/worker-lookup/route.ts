@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { verifySameOriginJson } from "@/lib/csrf";
+import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { agencyIdsOf } from "@/lib/domain/access";
@@ -57,29 +58,41 @@ export async function POST(req: NextRequest) {
   }
 
   // 152-ФЗ: паспортные поля отдаём только если работник уже в базе этого агентства
-  // или проходит проверку СБ в этом отеле (право SECURITY).
+  // или проходит проверку СБ в этом отеле (право SECURITY), при подтверждённой почте/организации.
   let includeSensitive = false;
+  let allowJumpHydration = false;
   let requestingAgencyId: string | null = null;
   let requestingOrgId: string | null = null;
 
   if (user.role === "AGENCY") {
     const [myAgencyId] = await agencyIdsOf(user.id);
     requestingAgencyId = myAgencyId ?? null;
-    includeSensitive = Boolean(requestingAgencyId);
+    if (requestingAgencyId) {
+      const [canPii, agencyOrg] = await Promise.all([
+        canAccessSensitiveWorkerPii(user.id, requestingAgencyId),
+        prisma.org.findUnique({ where: { id: requestingAgencyId }, select: { verified: true } }),
+      ]);
+      includeSensitive = canPii;
+      allowJumpHydration = Boolean(agencyOrg?.verified);
+    }
   } else if (user.role === "HR") {
     const ctx = await getHotelContext(user.id);
     requestingOrgId = ctx?.org.id ?? null;
-    includeSensitive = Boolean(
-      ctx &&
-        ctx.can("SECURITY") &&
-        (await canAccessSensitiveWorkerPii(user.id, ctx.org.id)),
-    );
+    if (ctx) {
+      const [canPii, hotelOrg] = await Promise.all([
+        canAccessSensitiveWorkerPii(user.id, ctx.org.id),
+        prisma.org.findUnique({ where: { id: ctx.org.id }, select: { verified: true } }),
+      ]);
+      includeSensitive = Boolean(ctx.can("SECURITY") && canPii);
+      allowJumpHydration = Boolean(hotelOrg?.verified && ctx.can("SECURITY"));
+    }
   }
 
   const result = await lookupWorkerFromDatabases({
     inn,
     phone,
     includeSensitive,
+    allowJumpHydration,
     requestingAgencyId,
     requestingOrgId,
   });

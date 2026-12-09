@@ -3,6 +3,7 @@ import { busyWorkerIds } from "@/lib/domain/availability";
 import { formatDistanceKm, haversineDistanceKm } from "@/lib/domain/geo";
 import { sanitizeMetroInput, stationKey } from "@/lib/domain/metro-input";
 import { cityKeyOf } from "@/lib/domain/city";
+import { isMedBookExpired } from "@/lib/domain/med-book";
 import { initialsOf } from "@/lib/format";
 
 export interface RecommendedCandidate {
@@ -244,56 +245,67 @@ export async function recommendWorkersForShift(params: {
     params.agencyId ? [params.agencyId] : accreditedLinks.map((l) => l.agencyOrgId),
   );
 
-  // Загружаем кандидатов с фильтрацией по агентству/городу и ограничением вложенных связей
-  const workers = await prisma.user.findMany({
-    where: {
-      role: "WORKER",
-      ...(busy.size > 0 ? { id: { notIn: [...busy] } } : {}),
-      OR: [
-        ...(agencyIdsSet.size > 0
-          ? [{ representations: { some: { agencyId: { in: [...agencyIdsSet] }, status: "ACTIVE" } } }]
-          : []),
-        {
-          representations: { none: { status: "ACTIVE" } },
-          consentedAt: { not: null },
-          workerProfile: {
-            is: {
-              isLookingForWork: true,
-              ...(shiftCityKey ? { OR: [{ cityKey: shiftCityKey }, { homeLat: { not: null } }] } : {}),
-            },
+  const workerInclude = {
+    workerProfile: {
+      include: {
+        skills: { include: { position: true } },
+      },
+    },
+    representations: {
+      where: { status: "ACTIVE" },
+      include: { agency: { select: { id: true, name: true } } },
+    },
+    clearances: targetOrgId
+      ? { where: { orgId: targetOrgId } }
+      : { where: { orgId: "__NONE__" } },
+    applications: {
+      where: { status: "HIRED" },
+      orderBy: { createdAt: "desc" as const },
+      take: 30,
+      select: { outcome: true, supervisorRating: true },
+    },
+    reviewsReceived: {
+      where: { authorRole: "HR", publishedAt: { not: null } },
+      orderBy: { createdAt: "desc" as const },
+      take: 20,
+      select: { rating: true },
+    },
+  };
+
+  // Загружаем агентских и самозарегистрированных кандидатов РАЗДЕЛЬНЫМИ запросами (M-14),
+  // чтобы рост самозарегистрированных пользователей в городе никогда не вытеснял проверенных сотрудников агентств.
+  const [agencyWorkers, selfRegWorkers] = await Promise.all([
+    agencyIdsSet.size > 0
+      ? prisma.user.findMany({
+          where: {
+            role: "WORKER",
+            ...(busy.size > 0 ? { id: { notIn: [...busy] } } : {}),
+            representations: { some: { agencyId: { in: [...agencyIdsSet] }, status: "ACTIVE" } },
+          },
+          include: workerInclude,
+          orderBy: { createdAt: "desc" },
+          take: 250,
+        })
+      : Promise.resolve([]),
+    prisma.user.findMany({
+      where: {
+        role: "WORKER",
+        ...(busy.size > 0 ? { id: { notIn: [...busy] } } : {}),
+        representations: { none: { status: "ACTIVE" } },
+        consentedAt: { not: null },
+        workerProfile: {
+          is: {
+            isLookingForWork: true,
+            ...(shiftCityKey ? { OR: [{ cityKey: shiftCityKey }, { homeLat: { not: null } }] } : {}),
           },
         },
-      ],
-    },
-    include: {
-      workerProfile: {
-        include: {
-          skills: { include: { position: true } },
-        },
       },
-      representations: {
-        where: { status: "ACTIVE" },
-        include: { agency: { select: { id: true, name: true } } },
-      },
-      clearances: targetOrgId
-        ? { where: { orgId: targetOrgId } }
-        : { where: { orgId: "__NONE__" } },
-      applications: {
-        where: { status: "HIRED" },
-        orderBy: { createdAt: "desc" },
-        take: 30,
-        select: { outcome: true, supervisorRating: true },
-      },
-      reviewsReceived: {
-        where: { authorRole: "HR", publishedAt: { not: null } },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: { rating: true },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 300,
-  });
+      include: workerInclude,
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
+  ]);
+  const workers = [...agencyWorkers, ...selfRegWorkers];
 
   const target: ShiftGeoTarget = {
     id: shift.id,
@@ -321,11 +333,20 @@ export async function recommendWorkersForShift(params: {
       continue;
     }
 
+    const nowMs = Date.now();
     const sbStatus: "APPROVED" | "PENDING" | "REJECTED" | "NONE" = clearances.some(
-      (c) => c.sbStatus === "APPROVED",
+      (c) =>
+        c.sbStatus === "APPROVED" &&
+        (c.sbExpiresAt === null || c.sbExpiresAt.getTime() >= nowMs),
     )
       ? "APPROVED"
-      : clearances.some((c) => c.sbStatus === "PENDING")
+      : clearances.some(
+            (c) =>
+              c.sbStatus === "PENDING" ||
+              (c.sbStatus === "APPROVED" &&
+                c.sbExpiresAt !== null &&
+                c.sbExpiresAt.getTime() < nowMs),
+          )
         ? "PENDING"
         : "NONE";
     const isTop = clearances.some((c) => c.listStatus === "TOP");
@@ -371,7 +392,9 @@ export async function recommendWorkersForShift(params: {
       homeLng: p?.homeLng ?? null,
       metro: p?.metro ?? null,
       positionIds,
-      hasMedBook: Boolean(p?.hasMedBook || p?.medBookNumber),
+      hasMedBook:
+        Boolean(p?.hasMedBook || p?.medBookNumber) &&
+        !isMedBookExpired(p?.medBookExpiresAt ?? null, shift.shiftStart),
       npdStatus: p?.npdStatus ?? null,
       hasJump: Boolean(p?.jumpContractorId),
       sbStatus,

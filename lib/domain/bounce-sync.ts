@@ -21,7 +21,7 @@ export async function applyBounce(
 
   const row =
     byId ??
-    (bounce.messageId || !bounce.recipient
+    (!bounce.recipient
       ? null
       : await prisma.emailDelivery.findFirst({
           where: {

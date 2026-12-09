@@ -47,15 +47,12 @@ export async function GET(req: Request) {
         clientOrgId_agencyOrgId: { clientOrgId: clientOrgIdParam, agencyOrgId: myAgencyId },
       },
     });
-    if (link && !link.active) {
-      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
-    }
-    if (!link) {
+    if (!link || !link.active) {
       const hasConfirmedShift = await prisma.application.findFirst({
         where: {
           agencyId: myAgencyId,
           status: "HIRED",
-          supervisorConfirmedAt: { not: null },
+          OR: [{ supervisorConfirmedAt: { not: null } }, { outcome: "SHOWED" }],
           shift: { orgId: clientOrgIdParam },
         },
         select: { id: true },

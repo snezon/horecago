@@ -59,8 +59,16 @@ export async function checkInWorker(formData: FormData) {
 
   // Важно: НЕ выставляем outcome="SHOWED" при приходе — факт отработанных часов
   // и биллинг фиксируются при подтверждении чекаута (confirmCheckoutAndRate).
-  await prisma.application.update({
-    where: { id: appId },
+  // Условный updateMany защищает от гонки с параллельным NO_SHOW или оплатой.
+  await prisma.application.updateMany({
+    where: {
+      id: appId,
+      status: "HIRED",
+      checkedInAt: null,
+      supervisorConfirmedAt: null,
+      outcome: null,
+      payoutStatus: { notIn: ["PAID", "PROCESSING"] },
+    },
     data: {
       checkedInAt: now,
       lateMinutes,
@@ -90,17 +98,25 @@ export async function markWorkerNoShow(formData: FormData) {
     return;
   }
 
-  await prisma.$transaction([
-    prisma.application.update({
-      where: { id: appId },
+  const markedNoShow = await prisma.$transaction(async (tx) => {
+    const updated = await tx.application.updateMany({
+      where: {
+        id: appId,
+        status: "HIRED",
+        checkedInAt: null,
+        supervisorConfirmedAt: null,
+        outcome: null,
+        payoutStatus: { notIn: ["PAID", "PROCESSING"] },
+      },
       data: {
         outcome: "NO_SHOW",
         outcomeAt: now,
         actualMinutes: 0,
         supervisorConfirmedAt: now,
       },
-    }),
-    prisma.review.deleteMany({
+    });
+    if (updated.count === 0) return false;
+    await tx.review.deleteMany({
       where: {
         shiftId: app.shiftId,
         OR: [
@@ -108,12 +124,15 @@ export async function markWorkerNoShow(formData: FormData) {
           { authorRole: "WORKER", authorId: app.workerId },
         ],
       },
-    }),
-  ]);
+    });
+    return true;
+  });
 
-  await notifyNoShowAlert({ applicationId: appId, actorUserId: loaded.user.id }).catch((err) =>
-    logNonCriticalError("checkin.markWorkerNoShow.notify", err),
-  );
+  if (markedNoShow) {
+    await notifyNoShowAlert({ applicationId: appId, actorUserId: loaded.user.id }).catch((err) =>
+      logNonCriticalError("checkin.markWorkerNoShow.notify", err),
+    );
+  }
 
   revalidatePath("/hr/checkin");
   revalidatePath("/hr/timesheet");
@@ -165,9 +184,31 @@ export async function confirmCheckoutAndRate(
     rawNote === null ? app.supervisorNote : String(rawNote).trim().slice(0, 500) || null;
   const listAction = String(formData.get("listStatus") ?? "");
 
-  await prisma.$transaction(async (tx) => {
-    await tx.application.update({
-      where: { id: appId },
+  const txResult = await prisma.$transaction(async (tx): Promise<{ ok: boolean; error?: string }> => {
+    if (actualMinutes === 0) {
+      // Соблюдаем заморозку отзывов: если работник уже оставил отзыв по смене, нельзя перевести её в невыход
+      const workerReviewExists = await tx.review.findFirst({
+        where: {
+          shiftId: app.shiftId,
+          authorRole: "WORKER",
+          authorId: app.workerId,
+        },
+        select: { id: true },
+      });
+      if (workerReviewExists) {
+        return {
+          ok: false,
+          error: "Исполнитель уже оставил отзыв по смене — перевести в невыход нельзя",
+        };
+      }
+    }
+
+    const updated = await tx.application.updateMany({
+      where: {
+        id: appId,
+        status: "HIRED",
+        payoutStatus: { notIn: ["PAID", "PROCESSING"] },
+      },
       data: {
         checkedInAt: actualMinutes > 0 ? (app.checkedInAt ?? app.shift.shiftStart) : app.checkedInAt,
         checkedOutAt: actualMinutes > 0 ? (app.checkedOutAt ?? now) : null,
@@ -182,6 +223,9 @@ export async function confirmCheckoutAndRate(
           actualMinutes > 0 && app.payoutChannel === "JUMP_DIRECT" ? "READY" : "PENDING",
       },
     });
+    if (updated.count === 0) {
+      return { ok: false, error: "Смена уже передана в оплату — изменить часы нельзя" };
+    }
 
     if (supervisorRating && actualMinutes > 0) {
       // Соблюдаем 7-дневную слепоту отзывов: публикуем сразу только если окно слепоты истекло
@@ -229,14 +273,12 @@ export async function confirmCheckoutAndRate(
         });
       }
     } else if (actualMinutes === 0) {
-      // Если смену перевели в невыход (0 ч), удаляем все отзывы по этой паре (смена, работник)
+      // Удаляем только HR-оценку (отзыв работника защищён проверкой выше)
       await tx.review.deleteMany({
         where: {
           shiftId: app.shiftId,
-          OR: [
-            { authorRole: "HR", subjectId: app.workerId },
-            { authorRole: "WORKER", authorId: app.workerId },
-          ],
+          authorRole: "HR",
+          subjectId: app.workerId,
         },
       });
     }
@@ -264,7 +306,13 @@ export async function confirmCheckoutAndRate(
         });
       }
     }
+    return { ok: true };
   });
+
+  if (!txResult.ok) {
+    revalidatePath("/hr/checkin");
+    return txResult;
+  }
 
   if (listAction === "BLACKLIST") {
     const futureNow = new Date();

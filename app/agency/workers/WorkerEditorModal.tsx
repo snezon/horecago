@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Mail, Trash2, UserPlus } from "lucide-react";
+import { FileText, Mail, Paperclip, Trash2, Upload, UserPlus } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { SbStatusBadge, sbStateFromClearance } from "@/components/ui/StatusBadge";
 import { ConfirmForm } from "@/components/ui/ConfirmForm";
@@ -9,11 +9,16 @@ import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
 import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
 import { SubmitButton } from "@/app/_components/SubmitButton";
-import { formatRuPhone } from "@/app/_components/PhoneInput";
+import { formatRuPhone, nextRuPhoneValue } from "@/app/_components/PhoneInput";
 import { formatPassportFull, isSyntheticEmail } from "@/lib/format";
 import type { WorkerLookupResult } from "@/lib/domain/worker-lookup";
 import type { ScannedDocumentFields } from "@/lib/domain/document-ocr";
-import { addAgencyWorker, removeAgencyWorker, updateAgencyWorker } from "./actions";
+import {
+  addAgencyWorker,
+  deleteAgencyWorkerDocument,
+  removeAgencyWorker,
+  updateAgencyWorker,
+} from "./actions";
 import { sendWorkerInvites } from "../actions";
 import type { AgencyWorkerRow } from "./types";
 
@@ -52,6 +57,7 @@ export function WorkerEditorModal({
   const [formNpdStatus, setFormNpdStatus] = useState("");
   const [formJumpId, setFormJumpId] = useState("");
   const [justScanned, setJustScanned] = useState<Record<string, boolean>>({});
+  const [uploadDocKind, setUploadDocKind] = useState<"PASSPORT" | "MED_BOOK" | "OTHER">("PASSPORT");
 
   const editingWorkerId = editingWorker?.id ?? null;
 
@@ -398,7 +404,7 @@ export function WorkerEditorModal({
                     inputMode="tel"
                     required
                     value={formPhone}
-                    onChange={(e) => setFormPhone(formatRuPhone(e.target.value))}
+                    onChange={(e) => setFormPhone((prev) => nextRuPhoneValue(prev, e.target.value))}
                     placeholder="+7 (926) 000-00-00"
                     className="input !text-sm"
                   />
@@ -481,6 +487,124 @@ export function WorkerEditorModal({
               {editingWorkerId ? "Сохранить изменения" : "Сохранить сотрудника"}
             </SubmitButton>
           </form>
+
+          {editingWorker && editingWorkerId && (
+            <div className="space-y-3 pt-3 border-t border-black/[0.08]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-black/50">
+                  <Paperclip className="w-3.5 h-3.5 text-[#5250F7]" />
+                  <span>5. Сканы документов (для СБ отеля)</span>
+                </div>
+                <span className="text-[11px] text-black/45 tabular-nums">
+                  {editingWorker.documents.length} файл(ов)
+                </span>
+              </div>
+
+              {editingWorker.documents.length > 0 ? (
+                <ul className="space-y-1.5">
+                  {editingWorker.documents.map((doc) => {
+                    const kindLabel =
+                      doc.kind === "PASSPORT"
+                        ? "Паспорт"
+                        : doc.kind === "MED_BOOK"
+                          ? "Медкнижка"
+                          : "Документ";
+                    return (
+                      <li
+                        key={doc.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-[#F4F4F5]/80 px-3 py-2 text-xs"
+                      >
+                        <a
+                          href={doc.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-2 min-w-0 text-[#111111] hover:text-[#4F46E5] transition-colors"
+                        >
+                          <FileText className="w-3.5 h-3.5 shrink-0 text-[#5250F7]" />
+                          <span className="font-medium shrink-0">{kindLabel}</span>
+                          <span className="text-black/55 truncate">{doc.filename}</span>
+                          {doc.expiresAtLabel && (
+                            <span className="text-[11px] text-black/45 shrink-0">
+                              до {doc.expiresAtLabel}
+                            </span>
+                          )}
+                        </a>
+                        <ConfirmForm
+                          action={deleteAgencyWorkerDocument}
+                          hiddenFields={{ docId: doc.id }}
+                          confirmMessage={`Удалить скан «${doc.filename}»?`}
+                          onConfirmed={onSubmitting}
+                          buttonLabel="Удалить"
+                          pendingLabel="Удаляем…"
+                          buttonClassName="text-[11px] text-black/45 hover:text-[#BE123C] shrink-0"
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-xs text-black/50">
+                  Сканы ещё не прикреплены. Загрузите фото/PDF паспорта или медкнижки — они сразу появятся в очереди СБ отеля.
+                </p>
+              )}
+
+              <form
+                action="/api/documents"
+                method="post"
+                encType="multipart/form-data"
+                onSubmit={onSubmitting}
+                className="rounded-2xl bg-[#FAFAFC] border border-black/[0.07] p-3 space-y-2.5"
+              >
+                <input type="hidden" name="workerId" value={editingWorkerId} />
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-black/60 mb-1">
+                      Тип документа
+                    </label>
+                    <select
+                      name="kind"
+                      value={uploadDocKind}
+                      onChange={(e) =>
+                        setUploadDocKind(e.target.value as "PASSPORT" | "MED_BOOK" | "OTHER")
+                      }
+                      className="input !text-xs !py-2"
+                    >
+                      <option value="PASSPORT">Паспорт</option>
+                      <option value="MED_BOOK">Медкнижка (ЛМК)</option>
+                      <option value="OTHER">Другой документ</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-black/60 mb-1">
+                      Срок действия{uploadDocKind === "MED_BOOK" ? " *" : " (опц.)"}
+                    </label>
+                    <input
+                      name="expiresAt"
+                      type="date"
+                      required={uploadDocKind === "MED_BOOK"}
+                      className="input !text-xs !py-2"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <input
+                    name="file"
+                    type="file"
+                    accept="image/*,.pdf"
+                    required
+                    className="block w-full text-xs text-black/65 file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-medium file:bg-[#111111] file:text-white hover:file:bg-[#2A2A2A] cursor-pointer"
+                  />
+                  <SubmitButton
+                    pendingLabel="Загружаем…"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#5250F7] hover:bg-[#4338CA] text-white px-4 py-2 text-xs font-medium transition-colors shrink-0 disabled:opacity-55"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Загрузить скан
+                  </SubmitButton>
+                </div>
+              </form>
+            </div>
+          )}
 
           {editingWorkerId && (
             <ConfirmForm

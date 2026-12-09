@@ -69,63 +69,72 @@ export async function markOutcome(
   }
   if (application.shift.shiftEnd.getTime() > now.getTime()) return "TOO_EARLY";
 
-  // Проверяем отзывы только по конкретному работнику (чтобы на многоместной смене
-  // отзыв по 1-му сотруднику не замораживал отметки для остальных).
-  const reviews = await prisma.review.count({
-    where: {
-      shiftId: application.shiftId,
-      OR: [
-        { authorRole: "WORKER", authorId: application.workerId },
-        { authorRole: "HR", subjectId: application.workerId },
-      ],
-    },
-  });
-  if (reviews > 0 && application.outcome !== outcome) return "FROZEN";
-
   const plannedMinutes = Math.round(plannedHoursOf(application.shift) * 60);
   const outcomeChanged = application.outcome !== outcome;
-  // Синхронизируем исход со сверкой/чекином/финансами:
-  // SHOWED фиксирует плановые (или фактические) часы, supervisorConfirmedAt и переводит JUMP_DIRECT в READY;
-  // NO_SHOW обнуляет часы и подтверждает закрытие.
-  await prisma.application.update({
-    where: { id: applicationId },
-    data:
-      outcome === "SHOWED"
-        ? {
-            outcome,
-            outcomeAt: now,
-            actualMinutes:
-              application.actualMinutes && application.actualMinutes > 0
-                ? application.actualMinutes
-                : plannedMinutes,
-            supervisorConfirmedAt: application.supervisorConfirmedAt ?? now,
-            ...(application.payoutChannel === "JUMP_DIRECT" &&
-            application.payoutStatus === "PENDING"
-              ? { payoutStatus: "READY" }
-              : {}),
-          }
-        : {
-            outcome,
-            outcomeAt: now,
-            actualMinutes: 0,
-            supervisorConfirmedAt: now,
-            ...(application.payoutStatus === "READY" ? { payoutStatus: "PENDING" } : {}),
-          },
+
+  // Атомарно проверяем отзывы и статус выплаты внутри транзакции (защита от TOCTOU)
+  const txRes = await prisma.$transaction(async (tx): Promise<OutcomeResult> => {
+    const reviews = await tx.review.count({
+      where: {
+        shiftId: application.shiftId,
+        OR: [
+          { authorRole: "WORKER", authorId: application.workerId },
+          { authorRole: "HR", subjectId: application.workerId },
+        ],
+      },
+    });
+    if (reviews > 0 && application.outcome !== outcome) return "FROZEN";
+
+    const updated = await tx.application.updateMany({
+      where: {
+        id: applicationId,
+        status: "HIRED",
+        payoutStatus: { notIn: ["PAID", "PROCESSING"] },
+      },
+      data:
+        outcome === "SHOWED"
+          ? {
+              outcome,
+              outcomeAt: now,
+              actualMinutes:
+                application.actualMinutes && application.actualMinutes > 0
+                  ? application.actualMinutes
+                  : plannedMinutes,
+              supervisorConfirmedAt: application.supervisorConfirmedAt ?? now,
+              ...(application.payoutChannel === "JUMP_DIRECT" &&
+              application.payoutStatus === "PENDING"
+                ? { payoutStatus: "READY" }
+                : {}),
+            }
+          : {
+              outcome,
+              outcomeAt: now,
+              actualMinutes: 0,
+              supervisorConfirmedAt: now,
+              ...(application.payoutStatus === "READY" ? { payoutStatus: "PENDING" } : {}),
+            },
+    });
+    if (updated.count === 0) return "FROZEN";
+    return "OK";
   });
 
-  // Зовём оценить только при первичном выставлении SHOWED
+  if (txRes !== "OK") return txRes;
+
+  // Зовём оценить только при первичном выставлении SHOWED (с dedupeKey от дублей)
   if (outcome === "SHOWED" && outcomeChanged) {
     await notify(application.workerId, {
       kind: "REVIEW_REQUESTED",
       title: `Оцените смену: ${application.shift.title}`,
       body: "Смена закончилась. Поставьте оценку работодателю — она появится, когда оценят обе стороны.",
       url: `/shift/${application.shiftId}`,
+      dedupeKey: `REVIEW_REQUESTED:${application.workerId}:${application.shiftId}:${application.workerId}`,
     });
     await notify(hrUserId, {
       kind: "REVIEW_REQUESTED",
       title: `Оцените работника: ${application.shift.title}`,
       body: "Смена закончилась. Поставьте оценку — она появится, когда оценят обе стороны.",
       url: `/hr/shifts/${application.shiftId}`,
+      dedupeKey: `REVIEW_REQUESTED:${hrUserId}:${application.shiftId}:${application.workerId}`,
     });
   }
 

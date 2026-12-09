@@ -409,25 +409,38 @@ export function reconcileUpdWithTimesheet(
   }
 
   const usedIndices = new Set<number>();
+  // Сортируем кандидатов от самых длинных названий подразделений к коротким,
+  // чтобы «Ресторан Форрест» матчился раньше префикса «Ресторан» (H-5).
+  const orderedCandidates = matched.groupedLines
+    .map((g, idx) => ({ g, idx }))
+    .sort((a, b) => b.g.departmentName.length - a.g.departmentName.length);
+
   const lineChecks = upd.lines.map((l) => {
     const lowerName = l.name.toLowerCase();
-    const candidates = matched.groupedLines.map((g, idx) => ({ g, idx }));
 
-    // Все уровни сопоставления строго исключают уже использованные строки (!usedIndices.has(idx))
+    // Все уровни сопоставления строго исключают уже использованные строки (!usedIndices.has(idx));
+    // на 1-м уровне проверяем также совпадение ставки для отделов с несколькими грейдами/экстрастаффом.
     const pick =
-      candidates.find(
+      orderedCandidates.find(
+        ({ g, idx }) =>
+          !usedIndices.has(idx) &&
+          lowerName.includes(g.departmentName.toLowerCase()) &&
+          lowerName.includes(g.serviceName.toLowerCase()) &&
+          Math.abs(l.hourlyRate - g.hourlyRate) < 0.01,
+      ) ??
+      orderedCandidates.find(
         ({ g, idx }) =>
           !usedIndices.has(idx) &&
           lowerName.includes(g.departmentName.toLowerCase()) &&
           lowerName.includes(g.serviceName.toLowerCase()),
       ) ??
-      candidates.find(
+      orderedCandidates.find(
         ({ g, idx }) =>
           !usedIndices.has(idx) &&
           lowerName.includes(g.departmentName.toLowerCase()) &&
           Math.abs(l.hourlyRate - g.hourlyRate) < 0.01,
       ) ??
-      candidates.find(
+      orderedCandidates.find(
         ({ g, idx }) =>
           !usedIndices.has(idx) && lowerName.includes(g.departmentName.toLowerCase()),
       );
@@ -460,11 +473,9 @@ export function reconcileUpdWithTimesheet(
   const hoursDiff = Math.round((upd.totalHours - matched.totalHours) * 100) / 100;
   const subtotalDiff = Math.round((upd.subtotal - matched.subtotal) * 100) / 100;
   const totalWithVatDiff = Math.round((upd.totalWithVat - matched.totalWithVat) * 100) / 100;
-  const buyerInnOk = !(
-    expectedBuyerInn &&
-    upd.buyerInn &&
-    expectedBuyerInn.replace(/\D/g, "") !== upd.buyerInn.replace(/\D/g, "")
-  );
+  const cleanExpectedInn = expectedBuyerInn ? expectedBuyerInn.replace(/\D/g, "") : "";
+  const cleanUpdBuyerInn = upd.buyerInn ? upd.buyerInn.replace(/\D/g, "") : "";
+  const buyerInnOk = !cleanExpectedInn || (Boolean(cleanUpdBuyerInn) && cleanExpectedInn === cleanUpdBuyerInn);
   const exact =
     buyerInnOk &&
     Math.abs(hoursDiff) < 0.01 &&

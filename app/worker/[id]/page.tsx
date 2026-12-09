@@ -75,8 +75,8 @@ export default async function WorkerPage({
   const hasConsentedApp = existingApps.some(
     (a) => a.status === "HIRED" || a.initiator !== "HR",
   );
-  // 152-ФЗ: если соискатель скрыл анкету из поиска и не откликался в этот отель — карточка недоступна
-  if (!worker.workerProfile.isLookingForWork && !hasConsentedApp) {
+  // 152-ФЗ: если соискатель скрыл анкету из поиска или не давал согласие ПДн и не откликался в этот отель — карточка недоступна
+  if ((!worker.workerProfile.isLookingForWork || !worker.consentedAt) && !hasConsentedApp) {
     notFound();
   }
 

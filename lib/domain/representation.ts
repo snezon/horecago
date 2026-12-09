@@ -131,8 +131,10 @@ export async function acceptPendingInvites(
     const isExplicitLink = Boolean(explicitAgencyId && explicitAgencyId === invite.agencyId);
     if (!isExplicitLink || existingRep?.status === "REVOKED") {
       if (!existingRep) {
-        await prisma.representation.create({
-          data: { workerId: userId, agencyId: invite.agencyId, status: "PENDING" },
+        await prisma.representation.upsert({
+          where: { workerId_agencyId: { workerId: userId, agencyId: invite.agencyId } },
+          update: {},
+          create: { workerId: userId, agencyId: invite.agencyId, status: "PENDING" },
         });
       }
       continue;

@@ -134,7 +134,13 @@ export default async function HRShiftPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { error?: string; file?: string; fileError?: string; saved?: string };
+  searchParams: {
+    error?: string;
+    file?: string;
+    fileError?: string;
+    saved?: string;
+    locked?: string;
+  };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -148,6 +154,12 @@ export default async function HRShiftPage({
   const showContacts = await canAccessSensitiveWorkerPii(user.id, ctx.org.id);
   const canManageAgencies = ctx.can("AGENCIES");
   const canViewSecurityDocs = ctx.can("SECURITY") && showContacts;
+  const canMarkOutcome =
+    ctx.membership.role === "OWNER" ||
+    ctx.membership.role === "ADMIN" ||
+    ctx.membership.role === "SUPERVISOR" ||
+    ctx.can("CHECKIN") ||
+    ctx.can("AGENCIES");
 
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
@@ -272,6 +284,14 @@ export default async function HRShiftPage({
   const invitedPending = shift.applications.filter((a) => a.status === "PENDING" && a.initiator === "HR");
   const hired = shift.applications.filter((a) => a.status === "HIRED");
   const rejected = shift.applications.filter((a) => a.status === "REJECTED");
+  const isScheduleLocked = hired.some(
+    (a) =>
+      a.checkedInAt !== null ||
+      a.outcome !== null ||
+      a.supervisorConfirmedAt !== null ||
+      a.payoutStatus === "PAID" ||
+      a.payoutStatus === "PROCESSING",
+  );
 
   const progress = (shift.hiredCount / shift.headcount) * 100;
 
@@ -295,9 +315,24 @@ export default async function HRShiftPage({
       </Link>
 
       {searchParams.saved === "1" && (
-        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+        <div
+          className={`rounded-2xl px-4 py-3 text-sm flex items-center gap-2 ${
+            searchParams.locked === "schedule"
+              ? "bg-[#FEF3C7] text-[#92400E]"
+              : "bg-[#ECFCCB] text-[#3F6212]"
+          }`}
+        >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>Изменения смены сохранены.</span>
+          <span>
+            {searchParams.locked === "schedule"
+              ? "Описание и параметры смены сохранены, но расписание и ставка не изменены — по смене уже есть чекин, подтверждение или оплата."
+              : "Изменения смены сохранены."}
+          </span>
+        </div>
+      )}
+      {searchParams.error === "cancel_locked" && (
+        <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
+          Нельзя отменить смену: по ней уже зафиксирован чекин, подтверждены часы или запущена оплата.
         </div>
       )}
       {searchParams.error === "no_seats" && (
@@ -479,6 +514,11 @@ export default async function HRShiftPage({
           </datalist>
           <form action={updateShift} className="space-y-4 mt-4 pt-4 border-t border-ink-200/70">
             <input type="hidden" name="id" value={shift.id} />
+            {isScheduleLocked && (
+              <div className="rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] px-3.5 py-2.5 text-xs text-[#92400E]">
+                По смене уже есть чекин, подтверждённые часы или оплата — расписание и ставка зафиксированы. Остальные поля (название, описание, число мест) можно редактировать.
+              </div>
+            )}
             <div className="grid sm:grid-cols-[1fr,140px] gap-3">
               <div>
                 <label className="label">Заголовок *</label>
@@ -813,20 +853,24 @@ export default async function HRShiftPage({
                     </div>
                     {shiftIsOver ? (
                       a.outcome === null ? (
-                        <div className="flex gap-1.5 shrink-0">
-                          <form action={submitOutcome}>
-                            <input type="hidden" name="appId" value={a.id} />
-                            <input type="hidden" name="shiftId" value={shift.id} />
-                            <input type="hidden" name="outcome" value="SHOWED" />
-                            <button className="btn-secondary !py-1 !px-2 text-xs">Вышел</button>
-                          </form>
-                          <form action={submitOutcome}>
-                            <input type="hidden" name="appId" value={a.id} />
-                            <input type="hidden" name="shiftId" value={shift.id} />
-                            <input type="hidden" name="outcome" value="NO_SHOW" />
-                            <button className="btn-ghost !py-1 !px-2 text-xs">Не вышел</button>
-                          </form>
-                        </div>
+                        canMarkOutcome ? (
+                          <div className="flex gap-1.5 shrink-0">
+                            <form action={submitOutcome}>
+                              <input type="hidden" name="appId" value={a.id} />
+                              <input type="hidden" name="shiftId" value={shift.id} />
+                              <input type="hidden" name="outcome" value="SHOWED" />
+                              <button className="btn-secondary !py-1 !px-2 text-xs">Вышел</button>
+                            </form>
+                            <form action={submitOutcome}>
+                              <input type="hidden" name="appId" value={a.id} />
+                              <input type="hidden" name="shiftId" value={shift.id} />
+                              <input type="hidden" name="outcome" value="NO_SHOW" />
+                              <button className="btn-ghost !py-1 !px-2 text-xs">Не вышел</button>
+                            </form>
+                          </div>
+                        ) : (
+                          <span className="badge-neutral shrink-0">Ожидает отметки</span>
+                        )
                       ) : (
                         <span
                           className={a.outcome === "SHOWED" ? "badge-success shrink-0" : "badge-warning shrink-0"}
@@ -857,7 +901,7 @@ export default async function HRShiftPage({
             })}
           </ul>
 
-          {unreviewedShowedUp.length > 0 && (
+          {canMarkOutcome && unreviewedShowedUp.length > 0 && (
             <div className="mt-4 space-y-3">
               {unreviewedShowedUp.map((a) => (
                 <ReviewForm

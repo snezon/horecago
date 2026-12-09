@@ -4,6 +4,7 @@ import { matchShift, type MatchResult } from "@/lib/domain/matching";
 import { notifyHired } from "@/lib/domain/hire-notice";
 import { notify } from "@/lib/domain/notify";
 import { busyWorkerIds } from "@/lib/domain/availability";
+import { effectiveHourlyRate } from "@/lib/domain/vms";
 
 /**
  * За сколько до начала смены автоматика обязана принять решение. Решать за
@@ -68,20 +69,32 @@ type ShiftRow = Awaited<
   >
 >;
 
+function maxAgencyRateForShift(shift: {
+  hourlyRate: number | null;
+  payment: number;
+  kind: string;
+  shiftStart: Date;
+  shiftEnd: Date;
+  workHoursPerDay: number | null;
+}): number {
+  return effectiveHourlyRate({ quotedHourlyRate: null }, shift);
+}
+
 function candidatesOf(
   shift: NonNullable<ShiftRow>,
   busy: Set<string>,
 ): Candidate[] {
+  const maxRate = maxAgencyRateForShift(shift);
   return shift.applications
     .filter((a) => a.worker.workerProfile)
-    // Защита от завышенной агентской ставки при автонайме
+    // Защита от завышенной агентской ставки при автонайме (даже если задан только shift.payment)
     .filter(
       (a) =>
         !(
           a.initiator === "AGENCY" &&
-          shift.hourlyRate &&
+          maxRate > 0 &&
           a.quotedHourlyRate &&
-          a.quotedHourlyRate > shift.hourlyRate
+          a.quotedHourlyRate > maxRate
         ),
     )
     // Занятого на пересекающейся смене нанимать нельзя: он туда просто не
@@ -122,6 +135,7 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
     },
     include: SHIFT_WITH_APPLICATIONS,
     orderBy: { autoHireDecideAt: "asc" },
+    take: 100,
   });
 
   const hired: string[] = [];
@@ -130,6 +144,7 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
       const seats = Math.max(0, shift.headcount - shift.hiredCount);
       const busy = await busyWorkerIds(shift.shiftStart, shift.shiftEnd, shift.id);
       let hiredHere = 0;
+      let hitNoSeats = false;
       for (const candidate of rankCandidates(candidatesOf(shift, busy))) {
         if (hiredHere >= seats) break;
         const result = await hireApplication(candidate.applicationId, undefined, undefined, {
@@ -139,9 +154,14 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
         if (result === "HIRED") {
           hired.push(candidate.applicationId);
           hiredHere += 1;
-          await notifyHired(candidate.applicationId);
+          await notifyHired(candidate.applicationId).catch((err) =>
+            console.error("[cron:auto-hire] notifyHired failed", err),
+          );
         }
-        if (result === "NO_SEATS") break;
+        if (result === "NO_SEATS") {
+          hitNoSeats = true;
+          break;
+        }
       }
 
       // Сначала фиксируем autoHireDoneAt, чтобы повторный прогон не продублировал уведомление
@@ -150,12 +170,15 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
         data: { autoHireDoneAt: now },
       });
 
+      const filledAll = hitNoSeats || hiredHere >= seats;
       await notify(shift.hrId, {
         kind: "AUTO_HIRE_DONE",
         title: `Авто-найм: ${shift.title}`,
         body:
           hiredHere > 0
-            ? `Занято мест: ${hiredHere}. Смена перешла в добор: подходящие отклики занимают оставшиеся места сразу.`
+            ? filledAll
+              ? `Занято мест: ${hiredHere}. Смена полностью укомплектована.`
+              : `Занято мест: ${hiredHere}. Смена перешла в добор: подходящие отклики занимают оставшиеся места сразу.`
             : "Подходящих откликов не нашлось. Смена перешла в добор — можно нанять вручную или дождаться новых.",
         url: `/hr/shifts/${shift.id}`,
         dedupeKey: `AUTO_HIRE_DONE:${shift.id}`,
@@ -193,11 +216,12 @@ export async function autoHireOnApplication(
   if (!shift.autoHire || !shift.autoHireDoneAt) return false;
   if (shift.status !== "OPEN" || shift.hiredCount >= shift.headcount) return false;
   if (shift.shiftStart.getTime() <= now.getTime()) return false;
+  const maxRate = maxAgencyRateForShift(shift);
   if (
     application.initiator === "AGENCY" &&
-    shift.hourlyRate &&
+    maxRate > 0 &&
     application.quotedHourlyRate &&
-    application.quotedHourlyRate > shift.hourlyRate
+    application.quotedHourlyRate > maxRate
   ) {
     return false;
   }

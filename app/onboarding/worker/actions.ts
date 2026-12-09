@@ -49,7 +49,11 @@ export async function saveWorkerOnboarding(formData: FormData) {
   let npdStatus: string | undefined;
   let jumpContractorId: string | undefined;
   let freshJumpSync = false;
-  if (inn && validateRussianInn(inn)) {
+  if (
+    inn &&
+    validateRussianInn(inn) &&
+    (Boolean(user.emailVerifiedAt) || user.email.toLowerCase().endsWith("@miniapp.horecago.local"))
+  ) {
     const jumpRes = await syncContractorToJump({
       fullName: name || user.email,
       phone,

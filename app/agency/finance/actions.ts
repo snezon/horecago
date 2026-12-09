@@ -26,13 +26,16 @@ export async function toggleApplicationPaid(formData: FormData) {
       id: applicationId,
       agencyId,
       status: "HIRED",
-      payoutStatus: { not: "PROCESSING" },
       ...(nextStatus === "PAID"
         ? {
+            payoutStatus: { notIn: ["PROCESSING", "PAID"] },
             supervisorConfirmedAt: { not: null },
             outcome: { not: "NO_SHOW" },
           }
-        : {}),
+        : {
+            // Возврат в READY разрешён только из PAID (нельзя перевести неподтверждённую/NO_SHOW смену)
+            payoutStatus: "PAID",
+          }),
     },
     data: {
       payoutStatus: nextStatus,

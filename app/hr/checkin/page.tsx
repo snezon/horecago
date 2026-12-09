@@ -30,9 +30,23 @@ export default async function CheckinBoardPage({
   const endFilter = new Date(now.getTime() + 4 * 86_400_000);
 
   const scopedDept =
-    ctx.membership.role === "SUPERVISOR" && ctx.membership.department?.trim()
-      ? ctx.membership.department.trim()
+    ctx.membership.role === "SUPERVISOR" &&
+    !ctx.can("AGENCIES") &&
+    ctx.membership.department?.trim()
+      ? ctx.membership.department.trim().toLowerCase()
       : null;
+
+  // В SQLite сравнение кириллицы регистрозависимо, поэтому сопоставляем отделы по id через JS
+  let scopedDeptIds: string[] | null = null;
+  if (scopedDept) {
+    const orgDepts = await prisma.department.findMany({
+      where: { orgId: ctx.org.id },
+      select: { id: true, name: true },
+    });
+    scopedDeptIds = orgDepts
+      .filter((d) => d.name.trim().toLowerCase() === scopedDept)
+      .map((d) => d.id);
+  }
 
   const allApps = await prisma.application.findMany({
     where: {
@@ -41,7 +55,7 @@ export default async function CheckinBoardPage({
         orgId: ctx.org.id,
         shiftEnd: { gte: startFilter },
         shiftStart: { lte: endFilter },
-        ...(scopedDept ? { department: { name: scopedDept } } : {}),
+        ...(scopedDeptIds ? { departmentId: { in: scopedDeptIds } } : {}),
       },
     },
     include: {

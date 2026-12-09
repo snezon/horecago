@@ -1,5 +1,6 @@
 import { isMedBookExpired } from "@/lib/domain/med-book";
 import { sanitizeMetroInput, stationKey } from "@/lib/domain/metro-input";
+import { cityKeyOf } from "@/lib/domain/city";
 
 export type CriterionKey = "city" | "metro" | "medBook" | "workPermit";
 
@@ -63,7 +64,9 @@ export interface MatchResult {
 }
 
 function sameCity(a: string | null, b: string | null): boolean {
-  return Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+  const ka = cityKeyOf(a);
+  const kb = cityKeyOf(b);
+  return Boolean(ka && kb && ka === kb);
 }
 
 function stationsOverlap(shiftMetro: string, workerMetro: string): boolean {

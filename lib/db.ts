@@ -6,8 +6,8 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 export const prisma = globalForPrisma.prisma ?? new PrismaClient();
-
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+// Кэшируем единый PrismaClient и в dev, и в production (чтобы все чанки Next.js делили один пул и PRAGMA)
+globalForPrisma.prisma = prisma;
 
 /**
  * Обе директивы возвращают значение, поэтому применяются через $queryRawUnsafe:

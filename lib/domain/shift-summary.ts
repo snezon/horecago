@@ -46,16 +46,24 @@ export function whenSummary(shift: ShiftTimes): string {
   return hours ? `${when} · ${hours} часов` : when;
 }
 
-/** Оплата словами: у почасовой за смену, у суточной за сутки плюс итог. */
+/** Оплата словами: `shift.payment` — всегда итоговая сумма за всю смену целиком. */
 export function paymentSummary(shift: ShiftTimes & { payment: number }): string {
-  const hours = workHours(kindOf(shift.kind), shift.shiftStart, shift.shiftEnd, shift.workHoursPerDay);
-  const rate = hourlyRate(shift.payment, hours);
-  const perHour = rate ? ` · ≈${formatRub(rate)} ₽/ч` : "";
+  const kind = kindOf(shift.kind);
+  const dailyHours = workHours(kind, shift.shiftStart, shift.shiftEnd, shift.workHoursPerDay);
 
-  if (kindOf(shift.kind) === "DAILY") {
+  if (kind === "DAILY") {
     const days = daysOf(shift);
-    const total = shift.payment * days;
-    return `${formatRub(shift.payment)} ₽ за сутки · всего ${formatRub(total)} ₽${perHour}`;
+    const totalHours = dailyHours ? dailyHours * days : null;
+    const rate = hourlyRate(shift.payment, totalHours);
+    const perHour = rate ? ` · ≈${formatRub(rate)} ₽/ч` : "";
+    if (days > 1) {
+      const perDay = Math.round(shift.payment / days);
+      return `${formatRub(shift.payment)} ₽ за смену (${formatRub(perDay)} ₽/сутки)${perHour}`;
+    }
+    return `${formatRub(shift.payment)} ₽ за сутки${perHour}`;
   }
+
+  const rate = hourlyRate(shift.payment, dailyHours);
+  const perHour = rate ? ` · ≈${formatRub(rate)} ₽/ч` : "";
   return `${formatRub(shift.payment)} ₽ за смену${perHour}`;
 }

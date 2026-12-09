@@ -46,17 +46,14 @@ export async function GET(req: Request) {
       },
       include: { clientOrg: true },
     });
-    if (link && !link.active) {
-      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
-    }
-    let clientOrg = link?.clientOrg ?? null;
+    let clientOrg = link?.active ? link.clientOrg : null;
     if (!clientOrg) {
-      // Открытый рынок: разрешаем экспорт УПД, если есть хотя бы одна подтверждённая смена этого отеля
+      // Открытый рынок или деактивированный договор: разрешаем экспорт УПД, если есть подтверждённые смены
       const hasConfirmedShift = await prisma.application.findFirst({
         where: {
           agencyId: myAgencyId,
           status: "HIRED",
-          supervisorConfirmedAt: { not: null },
+          OR: [{ supervisorConfirmedAt: { not: null } }, { outcome: "SHOWED" }],
           shift: { orgId: clientOrgIdParam },
         },
         select: { id: true },
@@ -64,7 +61,7 @@ export async function GET(req: Request) {
       if (!hasConfirmedShift) {
         return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
       }
-      clientOrg = await prisma.org.findUnique({ where: { id: clientOrgIdParam } });
+      clientOrg = link?.clientOrg ?? (await prisma.org.findUnique({ where: { id: clientOrgIdParam } }));
       if (!clientOrg) {
         return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
       }

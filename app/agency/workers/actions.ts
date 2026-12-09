@@ -1,6 +1,8 @@
 "use server";
 
 import { randomBytes } from "crypto";
+import { unlink } from "fs/promises";
+import path from "path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -143,17 +145,24 @@ export async function addAgencyWorker(formData: FormData) {
   }
 
   if (inn && validateRussianInn(inn)) {
-    const jumpRes = await syncContractorToJump({
-      fullName: name,
-      phone,
-      inn,
-      birthDate,
-      passportSeries,
-      passportNumber,
-      homeAddress,
+    // Синхронизируем с общим Jump.Finance только для верифицированных агентств (H-1)
+    const agencyOrg = await prisma.org.findUnique({
+      where: { id: agencyId },
+      select: { verified: true },
     });
-    if (jumpRes.npdStatus !== "UNKNOWN") npdStatus = jumpRes.npdStatus;
-    if (jumpRes.contractorId) jumpContractorId = jumpRes.contractorId;
+    if (agencyOrg?.verified) {
+      const jumpRes = await syncContractorToJump({
+        fullName: name,
+        phone,
+        inn,
+        birthDate,
+        passportSeries,
+        passportNumber,
+        homeAddress,
+      });
+      if (jumpRes.npdStatus !== "UNKNOWN") npdStatus = jumpRes.npdStatus;
+      if (jumpRes.contractorId) jumpContractorId = jumpRes.contractorId;
+    }
   }
 
   let createdNewWithEmail = false;
@@ -226,7 +235,8 @@ export async function addAgencyWorker(formData: FormData) {
         homeLng,
         metro,
         birthDate,
-        isLookingForWork: true,
+        // Оффлайн-заглушка агентства без личного согласия 152-ФЗ не публикуется в общий каталог /workers
+        isLookingForWork: false,
         hasMedBook,
         inn,
         passportSeries,
@@ -344,22 +354,28 @@ export async function updateAgencyWorker(formData: FormData) {
   let freshJumpSync = false;
 
   if (inn && validateRussianInn(inn)) {
-    const jumpRes = await syncContractorToJump({
-      fullName: name,
-      phone,
-      inn,
-      birthDate,
-      passportSeries,
-      passportNumber,
-      homeAddress,
+    const agencyOrg = await prisma.org.findUnique({
+      where: { id: agencyId },
+      select: { verified: true },
     });
-    if (jumpRes.npdStatus !== "UNKNOWN") {
-      npdStatus = jumpRes.npdStatus;
-      freshJumpSync = true;
-    }
-    if (jumpRes.contractorId) {
-      jumpContractorId = jumpRes.contractorId;
-      freshJumpSync = true;
+    if (agencyOrg?.verified) {
+      const jumpRes = await syncContractorToJump({
+        fullName: name,
+        phone,
+        inn,
+        birthDate,
+        passportSeries,
+        passportNumber,
+        homeAddress,
+      });
+      if (jumpRes.npdStatus !== "UNKNOWN") {
+        npdStatus = jumpRes.npdStatus;
+        freshJumpSync = true;
+      }
+      if (jumpRes.contractorId) {
+        jumpContractorId = jumpRes.contractorId;
+        freshJumpSync = true;
+      }
     }
   }
 
@@ -615,4 +631,34 @@ export async function deleteAgencyInvite(formData: FormData) {
 
   revalidatePath("/agency/workers");
   redirect("/agency/workers?ok=removed&tab=invited");
+}
+
+/**
+ * Удаляет скан документа (паспорт/медкнижка/прочее) у активного сотрудника агентства.
+ */
+export async function deleteAgencyWorkerDocument(formData: FormData) {
+  const { agencyId } = await requireAgencyContext();
+  const docId = String(formData.get("docId") ?? "").trim();
+  if (!docId) redirect("/agency/workers");
+
+  const doc = await prisma.document.findUnique({
+    where: { id: docId },
+    select: { id: true, workerId: true, url: true },
+  });
+  if (!doc) redirect("/agency/workers");
+
+  const activeRep = await prisma.representation.findFirst({
+    where: { workerId: doc.workerId, agencyId, status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!activeRep) redirect("/agency/workers?error=validation");
+
+  // Сначала удаляем запись из БД, затем чистим файл с диска
+  await prisma.document.delete({ where: { id: doc.id } });
+  const uploadDir = process.env.UPLOADS_DIR ?? path.join(process.cwd(), "uploads");
+  await unlink(path.join(uploadDir, path.basename(doc.url))).catch(() => {});
+
+  revalidatePath("/agency/workers");
+  revalidatePath("/hr/security");
+  redirect("/agency/workers?ok=updated");
 }

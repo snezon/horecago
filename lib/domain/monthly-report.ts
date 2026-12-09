@@ -255,22 +255,10 @@ export async function sendHotelMonthlyReport(params: {
         ? `MONTHLY_REPORT:${m.userId}:${params.orgId}:${periodKey}`
         : undefined;
 
-      // Анти-дубль для cron с учётом конкретного отеля (HR с 2+ отелями получит отчёт по каждому)
-      if (!params.force) {
-        const alreadySent = await prisma.notification.findFirst({
-          where: {
-            OR: [
-              ...(dedupeKey ? [{ dedupeKey }] : []),
-              {
-                userId: m.userId,
-                kind: "MONTHLY_REPORT",
-                AND: [
-                  { title: { contains: hotelReport.monthLabel } },
-                  { title: { contains: hotelReport.orgName } },
-                ],
-              },
-            ],
-          },
+      // Анти-дубль для cron строго по уникальному dedupeKey (исключает подстрочные коллизии «Отель» / «Отель Премиум»)
+      if (!params.force && dedupeKey) {
+        const alreadySent = await prisma.notification.findUnique({
+          where: { dedupeKey },
           select: { id: true },
         });
         if (alreadySent) {
@@ -312,7 +300,7 @@ export async function sendHotelMonthlyReport(params: {
         body,
         url: targetUrl,
         buttonText:
-          m.role === "OWNER" || perms.includes("TIMESHEET")
+          m.role === "OWNER" || m.role === "ADMIN" || perms.includes("TIMESHEET")
             ? "Открыть табель за месяц"
             : "Открыть кабинет",
         dedupeKey,

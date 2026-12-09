@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
-import { plannedHoursOf } from "@/lib/domain/vms";
+import { billableHoursOf, effectiveHourlyRate, plannedHoursOf } from "@/lib/domain/vms";
 import { mskMonthBounds, mskYmd } from "@/lib/datetime";
 import {
   AgencyFinanceBoard,
@@ -87,8 +87,9 @@ export default async function AgencyFinancePage({
 
   const [agencyOrg, links, applications] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
+    // Загружаем все договоры (вкл. деактивированные), чтобы исторические смены считались по их НДС/комиссии
     prisma.hotelAgencyLink.findMany({
-      where: { agencyOrgId: agencyId, active: true },
+      where: { agencyOrgId: agencyId },
       include: { clientOrg: true },
       orderBy: { createdAt: "asc" },
     }),
@@ -128,14 +129,20 @@ export default async function AgencyFinancePage({
       shiftEnd: a.shift.shiftEnd,
       workHoursPerDay: a.shift.workHoursPerDay,
     });
-    const hasFact = typeof a.actualMinutes === "number" && a.actualMinutes > 0;
+    const isConfirmed = Boolean(a.supervisorConfirmedAt || a.outcome === "SHOWED");
+    const hasFact = typeof a.actualMinutes === "number";
     const hours = isNoShow
       ? 0
-      : Math.round((hasFact ? a.actualMinutes! / 60 : plannedH) * 100) / 100;
-    const hourlyRate =
-      a.quotedHourlyRate ??
-      a.shift.hourlyRate ??
-      Math.round(a.shift.payment / Math.max(1, plannedH));
+      : isConfirmed
+        ? billableHoursOf(
+            { outcome: a.outcome, actualMinutes: a.actualMinutes },
+            a.shift,
+          )
+        : Math.round((hasFact ? a.actualMinutes! / 60 : plannedH) * 100) / 100;
+    const hourlyRate = effectiveHourlyRate(
+      { quotedHourlyRate: a.quotedHourlyRate },
+      a.shift,
+    );
     const roundMoney = (n: number) => Math.round(n * 100) / 100;
     const grossAmount = isNoShow ? 0 : roundMoney(hours * hourlyRate);
 
@@ -146,7 +153,7 @@ export default async function AgencyFinancePage({
       payoutState = "PAID";
     } else if (a.payoutStatus === "PROCESSING") {
       payoutState = "PROCESSING";
-    } else if (a.supervisorConfirmedAt) {
+    } else if (a.supervisorConfirmedAt || a.outcome === "SHOWED") {
       payoutState = "TO_PAY";
     } else if (a.shift.shiftStart.getTime() <= nowMs && a.shift.shiftEnd.getTime() > nowMs) {
       payoutState = "IN_PROGRESS";
@@ -188,7 +195,9 @@ export default async function AgencyFinancePage({
     paymentDays: number;
   };
   const hotelTermsMap = new Map<string, HotelTerms>();
+  const linkByHotel = new Map(links.map((l) => [l.clientOrgId, l]));
   for (const l of links) {
+    if (!l.active) continue;
     hotelTermsMap.set(l.clientOrgId, {
       hotelId: l.clientOrgId,
       hotelName: l.clientOrg.name,
@@ -202,14 +211,15 @@ export default async function AgencyFinancePage({
   for (const a of applications) {
     const org = a.shift.org;
     if (org && !hotelTermsMap.has(org.id)) {
+      const inactiveLink = linkByHotel.get(org.id);
       hotelTermsMap.set(org.id, {
         hotelId: org.id,
         hotelName: org.name,
-        contractNumber: "Открытый рынок",
-        contractDate: null,
-        vatRate: 0,
-        commissionPct: 3,
-        paymentDays: 14,
+        contractNumber: inactiveLink?.contractNumber ?? "Открытый рынок",
+        contractDate: inactiveLink?.contractDate ?? null,
+        vatRate: inactiveLink?.vatRate ?? 0,
+        commissionPct: inactiveLink?.commissionPct ?? 3,
+        paymentDays: inactiveLink?.paymentDays ?? 14,
       });
     }
   }

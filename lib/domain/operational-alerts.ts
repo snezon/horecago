@@ -48,24 +48,13 @@ export async function notifySecurityPending(params: {
   if (targets.length === 0) return 0;
 
   const workerName = worker.name?.trim() || worker.email;
-  const oneHourAgo = new Date(Date.now() - 3_600_000);
+  const hourBucket = Math.floor(Date.now() / 3_600_000);
   const pendingTotal = await prisma.workerOrgClearance.count({
     where: { orgId: params.orgId, sbStatus: "PENDING" },
   });
 
   let sent = 0;
   for (const m of targets) {
-    const recent = await prisma.notification.findFirst({
-      where: {
-        userId: m.userId,
-        kind: "SECURITY_PENDING",
-        createdAt: { gte: oneHourAgo },
-        body: { contains: workerName },
-      },
-      select: { id: true },
-    });
-    if (recent) continue;
-
     const res = await notify(m.userId, {
       kind: "SECURITY_PENDING",
       title: `🛡 Новый кандидат на проверку СБ: ${workerName}`,
@@ -76,6 +65,8 @@ export async function notifySecurityPending(params: {
       url: "/hr/security?tab=PENDING",
       buttonText: "Открыть очередь СБ",
       skipEmail: true,
+      // Точный ключ по workerId исключает подстрочные коллизии имён («Иван» / «Иванов»)
+      dedupeKey: `SECURITY_PENDING:${m.userId}:${params.orgId}:${params.workerId}:${hourBucket}`,
     });
     if (res.saved) sent += 1;
   }
@@ -95,7 +86,7 @@ export async function notifySecurityRejectedToAgency(params: {
   decision?: "REVISION" | "REJECTED";
   reason?: string | null;
 }): Promise<number> {
-  const [worker, orgApps] = await Promise.all([
+  const [worker, orgApps, activeReps] = await Promise.all([
     prisma.user.findUnique({
       where: { id: params.workerId },
       select: { name: true, email: true },
@@ -109,13 +100,22 @@ export async function notifySecurityRejectedToAgency(params: {
       select: { agencyId: true },
       distinct: ["agencyId"],
     }),
+    prisma.representation.findMany({
+      where: { workerId: params.workerId, status: "ACTIVE" },
+      select: { agencyId: true },
+    }),
   ]);
   if (!worker) return 0;
 
-  // Межотельная изоляция: уведомляем только те агентства, которые действительно подавали
-  // данного кандидата в этот отель (не посторонние агентства из activeReps).
+  // 152-ФЗ и межотельная изоляция: уведомляем только агентства, которые одновременно
+  // подавали кандидата в этот отель И имеют с ним ACTIVE-представление (не REVOKED бывшие агентства).
+  const activeAgencySet = new Set(activeReps.map((r) => r.agencyId));
   const agencyIds = Array.from(
-    new Set(orgApps.map((a) => a.agencyId).filter((x): x is string => Boolean(x))),
+    new Set(
+      orgApps
+        .map((a) => a.agencyId)
+        .filter((x): x is string => Boolean(x) && activeAgencySet.has(x!)),
+    ),
   );
   if (agencyIds.length === 0) return 0;
 

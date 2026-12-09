@@ -64,7 +64,10 @@ export async function POST(req: NextRequest) {
     return failDoc(req, basePath, "Вы не можете загружать документы за этого работника", 403);
   }
 
-  if (!(await hasConsent(workerId))) {
+  // Для самозарегистрированного работника требуем его согласие ПДн в ЛК.
+  // Для активного сотрудника HR-агентства согласие уже получено агентством по договору с работником,
+  // и агентство передаёт сканы в платформу для проверки СБ (canUploadFor гарантирует ACTIVE-связь).
+  if (user.role === "WORKER" && !(await hasConsent(workerId))) {
     return failDoc(
       req,
       basePath,

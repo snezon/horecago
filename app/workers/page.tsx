@@ -121,6 +121,10 @@ export default async function WorkersPage({
 
   const where = {
     role: "WORKER",
+    // 152-ФЗ: в публичном каталоге /workers показываем только соискателей с согласием ПДн
+    // и исключаем оффлайн-заглушки агентств (@agency.horecago.local).
+    consentedAt: { not: null },
+    NOT: { email: { endsWith: "@agency.horecago.local" } },
     ...(busy.size > 0 ? { id: { notIn: [...busy] } } : {}),
     workerProfile: {
       isLookingForWork: true,
