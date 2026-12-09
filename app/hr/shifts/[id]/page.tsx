@@ -275,9 +275,12 @@ export default async function HRShiftPage({
   // вышел и он ещё не высказался по этой смене.
   const shiftIsOver = shift.shiftEnd.getTime() <= Date.now();
   const showedUp = hired.filter((a) => a.outcome === "SHOWED");
-  const alreadyReviewed = shift.reviews.some((r) => r.authorId === user.id);
-  const canReview = shiftIsOver && showedUp.length > 0 && !alreadyReviewed;
-  const reviewSubject = showedUp[0]?.worker.name ?? "работника";
+  const reviewedWorkerIds = new Set(
+    shift.reviews.filter((r) => r.authorRole === "HR").map((r) => r.subjectId),
+  );
+  const unreviewedShowedUp = shiftIsOver
+    ? showedUp.filter((a) => !reviewedWorkerIds.has(a.workerId))
+    : [];
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
@@ -294,6 +297,11 @@ export default async function HRShiftPage({
       {searchParams.error === "no_seats" && (
         <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
           Мест не осталось: кого-то уже наняли на последнее место раньше вас.
+        </div>
+      )}
+      {searchParams.error === "invalid_time" && (
+        <div className="card !bg-red-50 !border-red-200 text-sm text-red-800">
+          Время окончания смены должно быть позже времени начала.
         </div>
       )}
       {searchParams.file === "ok" && (
@@ -818,9 +826,16 @@ export default async function HRShiftPage({
             })}
           </ul>
 
-          {canReview && (
-            <div className="mt-4">
-              <ReviewForm shiftId={shift.id} subjectLabel={reviewSubject} />
+          {unreviewedShowedUp.length > 0 && (
+            <div className="mt-4 space-y-3">
+              {unreviewedShowedUp.map((a) => (
+                <ReviewForm
+                  key={a.workerId}
+                  shiftId={shift.id}
+                  targetWorkerId={a.workerId}
+                  subjectLabel={a.worker.name || "работника"}
+                />
+              ))}
             </div>
           )}
         </section>

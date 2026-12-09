@@ -112,12 +112,28 @@ export interface ParsedBrunoWorkbook {
   cleanMinutes: number;
 }
 
+const MAX_ZIP_ENTRIES = 64;
+const MAX_ENTRY_UNCOMPRESSED = 10 * 1024 * 1024; // 10 МБ на один XML
+const MAX_TOTAL_UNCOMPRESSED = 25 * 1024 * 1024; // 25 МБ суммарно (защита от ZIP-бомб)
+const MAX_XLSX_COL_INDEX = 64;
+
+function isAllowedXlsxEntry(name: string): boolean {
+  return (
+    name === "xl/sharedStrings.xml" ||
+    name === "xl/workbook.xml" ||
+    /^xl\/worksheets\/sheet\d+\.xml$/.test(name)
+  );
+}
+
 /**
  * Минимальный встроенный распаковщик ZIP (без внешних зависимостей) — читает
- * только нужные XML-файлы внутри `.xlsx` (DEFLATE или STORE).
+ * только разрешённые XML-файлы внутри `.xlsx` (DEFLATE или STORE) с защитой от ZIP-бомб.
  */
 function readZipEntries(buf: Buffer): Map<string, Buffer> {
   const entries = new Map<string, Buffer>();
+  if (buf.length < 22) {
+    throw new Error("Файл не является корректным архивом XLSX/ZIP");
+  }
   // Ищем End of Central Directory (PK\x05\x06) с конца файла
   let eocdOffset = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65558); i--) {
@@ -131,36 +147,68 @@ function readZipEntries(buf: Buffer): Map<string, Buffer> {
       break;
     }
   }
-  if (eocdOffset === -1) {
+  if (eocdOffset === -1 || eocdOffset + 20 > buf.length) {
     throw new Error("Файл не является корректным архивом XLSX/ZIP");
   }
 
   const cdEntries = buf.readUInt16LE(eocdOffset + 10);
   const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  if (cdEntries > MAX_ZIP_ENTRIES * 4 || cdOffset >= buf.length) {
+    throw new Error("Архив XLSX содержит слишком много записей или повреждён");
+  }
 
+  let totalUncompressed = 0;
+  let inflatedCount = 0;
   let pos = cdOffset;
   for (let n = 0; n < cdEntries; n++) {
+    if (pos + 46 > buf.length) break;
     if (buf.readUInt32LE(pos) !== 0x02014b50) break;
     const compression = buf.readUInt16LE(pos + 10);
     const compSize = buf.readUInt32LE(pos + 20);
+    const uncompSize = buf.readUInt32LE(pos + 24);
     const nameLen = buf.readUInt16LE(pos + 28);
     const extraLen = buf.readUInt16LE(pos + 30);
     const commentLen = buf.readUInt16LE(pos + 32);
     const localHeaderOffset = buf.readUInt32LE(pos + 42);
+    if (pos + 46 + nameLen > buf.length) break;
     const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf-8");
+    pos += 46 + nameLen + extraLen + commentLen;
 
+    if (!isAllowedXlsxEntry(name)) continue;
+    inflatedCount += 1;
+    if (inflatedCount > MAX_ZIP_ENTRIES) {
+      throw new Error("Слишком много листов в файле XLSX");
+    }
+    if (uncompSize > MAX_ENTRY_UNCOMPRESSED) {
+      throw new Error("XML-файл внутри XLSX превышает безопасный лимит размера");
+    }
+    if (localHeaderOffset + 30 > buf.length) {
+      throw new Error("Повреждённый заголовок XLSX-архива");
+    }
     const lNameLen = buf.readUInt16LE(localHeaderOffset + 26);
     const lExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart < 0 || dataStart + compSize > buf.length) {
+      throw new Error("Повреждённые границы данных XLSX-архива");
+    }
     const compData = buf.subarray(dataStart, dataStart + compSize);
 
+    let outBuf: Buffer | null = null;
     if (compression === 0) {
-      entries.set(name, Buffer.from(compData));
+      if (compData.length > MAX_ENTRY_UNCOMPRESSED) {
+        throw new Error("XML-файл внутри XLSX превышает безопасный лимит размера");
+      }
+      outBuf = Buffer.from(compData);
     } else if (compression === 8) {
-      entries.set(name, zlib.inflateRawSync(compData));
+      outBuf = zlib.inflateRawSync(compData, { maxOutputLength: MAX_ENTRY_UNCOMPRESSED });
     }
-
-    pos += 46 + nameLen + extraLen + commentLen;
+    if (outBuf) {
+      totalUncompressed += outBuf.length;
+      if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED) {
+        throw new Error("Распакованный XLSX превышает допустимый лимит памяти");
+      }
+      entries.set(name, outBuf);
+    }
   }
   return entries;
 }
@@ -174,12 +222,45 @@ function unescapeXml(s: string): string {
     .replace(/&amp;/g, "&");
 }
 
+/** Линейный сканер XML-элементов без квадратичного ReDoS бэктрекинга. */
+function* iterXmlElements(xml: string, tagName: string): Generator<{ attrs: string; body: string }> {
+  const lower = xml.toLowerCase();
+  const openPrefix = `<${tagName.toLowerCase()}`;
+  const closeTag = `</${tagName.toLowerCase()}>`;
+  let cursor = 0;
+
+  while (cursor < xml.length) {
+    const start = lower.indexOf(openPrefix, cursor);
+    if (start === -1) break;
+    const afterName = start + openPrefix.length;
+    const nextCh = lower[afterName];
+    if (nextCh && nextCh !== ">" && nextCh !== " " && nextCh !== "\t" && nextCh !== "\n" && nextCh !== "\r" && nextCh !== "/") {
+      cursor = afterName;
+      continue;
+    }
+    const gt = xml.indexOf(">", afterName);
+    if (gt === -1) break;
+    // Самозакрывающийся тег <c .../>
+    if (xml[gt - 1] === "/") {
+      cursor = gt + 1;
+      continue;
+    }
+    const closeIdx = lower.indexOf(closeTag, gt + 1);
+    if (closeIdx === -1) break;
+    yield {
+      attrs: xml.slice(afterName, gt),
+      body: xml.slice(gt + 1, closeIdx),
+    };
+    cursor = closeIdx + closeTag.length;
+  }
+}
+
 function parseSharedStrings(xml: string): string[] {
   const out: string[] = [];
-  for (const m of xml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/gi)) {
+  for (const si of iterXmlElements(xml, "si")) {
     const parts: string[] = [];
-    for (const t of m[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/gi)) {
-      parts.push(unescapeXml(t[1]));
+    for (const t of iterXmlElements(si.body, "t")) {
+      parts.push(unescapeXml(t.body));
     }
     out.push(parts.join(""));
   }
@@ -187,37 +268,43 @@ function parseSharedStrings(xml: string): string[] {
 }
 
 function colLettersToIndex(ref: string): number {
-  const letters = ref.replace(/\d+/g, "");
+  const m = ref.match(/^([A-Z]{1,3})\d+$/);
+  if (!m) return -1;
+  const letters = m[1];
   let idx = 0;
   for (let i = 0; i < letters.length; i++) {
     idx = idx * 26 + (letters.charCodeAt(i) - 64);
   }
-  return idx - 1;
+  const zeroBased = idx - 1;
+  return zeroBased >= 0 && zeroBased <= MAX_XLSX_COL_INDEX ? zeroBased : -1;
 }
 
 function parseSheetRows(xml: string, shared: string[]): string[][] {
   const rows: string[][] = [];
-  for (const rm of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/gi)) {
+  for (const rm of iterXmlElements(xml, "row")) {
     const row: string[] = [];
-    for (const cm of rm[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/gi)) {
-      const attrs = cm[1];
-      const body = cm[2];
+    for (const cm of iterXmlElements(rm.body, "c")) {
+      const attrs = cm.attrs;
+      const body = cm.body;
       const ref = attrs.match(/\br="([^"]+)"/)?.[1] ?? "";
       const type = attrs.match(/\bt="([^"]+)"/)?.[1] ?? "";
       const colIdx = ref ? colLettersToIndex(ref) : row.length;
+      if (colIdx < 0 || colIdx > MAX_XLSX_COL_INDEX) continue;
 
       let val = "";
       if (type === "s") {
-        const idx = Number(body.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? "");
+        const vEl = iterXmlElements(body, "v").next().value;
+        const idx = Number(vEl?.body ?? "");
         val = Number.isFinite(idx) ? (shared[idx] ?? "") : "";
       } else if (type === "inlineStr") {
         const parts: string[] = [];
-        for (const t of body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/gi)) {
-          parts.push(unescapeXml(t[1]));
+        for (const t of iterXmlElements(body, "t")) {
+          parts.push(unescapeXml(t.body));
         }
         val = parts.join("");
       } else {
-        val = unescapeXml(body.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? "");
+        const vEl = iterXmlElements(body, "v").next().value;
+        val = unescapeXml(vEl?.body ?? "");
       }
       row[colIdx] = val.trim();
     }
@@ -249,6 +336,18 @@ export function formatMinutesHm(mins: number): string {
 function ruDateToIso(ru: string): string | null {
   const m = ru.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
   if (!m) return null;
+  const dd = Number(m[1]);
+  const mm = Number(m[2]);
+  const yyyy = Number(m[3]);
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || yyyy < 2000 || yyyy > 2100) return null;
+  const check = new Date(Date.UTC(yyyy, mm - 1, dd));
+  if (
+    check.getUTCFullYear() !== yyyy ||
+    check.getUTCMonth() !== mm - 1 ||
+    check.getUTCDate() !== dd
+  ) {
+    return null;
+  }
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 

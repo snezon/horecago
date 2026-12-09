@@ -32,37 +32,49 @@ export default async function HRDashboardPage() {
     if (ctx.can("TEAM")) redirect("/hr/settings");
   }
 
-  const [shifts, membersCount, joinCode, checkedInAnyCount] = await Promise.all([
-    prisma.shift.findMany({
-      where: { orgId: ctx.org.id },
-      orderBy: { shiftStart: "asc" },
-      include: {
-        position: true,
-        department: true,
-        grade: true,
-        hr: { select: { name: true } },
-        applications: {
-          select: {
-            status: true,
-            initiator: true,
-            checkedInAt: true,
-            checkedOutAt: true,
-          },
-        },
-      },
-      take: SHIFTS_LIMIT,
-    }),
-    prisma.membership.count({ where: { orgId: ctx.org.id } }),
-    ensureOrgJoinCode(ctx.org.id),
-    prisma.application.count({
-      where: {
-        shift: { orgId: ctx.org.id },
-        OR: [{ checkedInAt: { not: null } }, { supervisorConfirmedAt: { not: null } }],
-      },
-    }),
-  ]);
-
   const now = new Date();
+  const shiftInclude = {
+    position: true,
+    department: true,
+    grade: true,
+    hr: { select: { name: true } },
+    applications: {
+      select: {
+        status: true,
+        initiator: true,
+        checkedInAt: true,
+        checkedOutAt: true,
+      },
+    },
+  } as const;
+
+  // Разделяем актуальные смены (от ближайших вверх) и свежий архив (от последних вниз),
+  // чтобы после накопления >150 архивных смен активные смены никогда не вытеснялись.
+  const [upcomingShifts, archivedShifts, membersCount, joinCode, checkedInAnyCount] =
+    await Promise.all([
+      prisma.shift.findMany({
+        where: { orgId: ctx.org.id, shiftEnd: { gt: now } },
+        orderBy: { shiftStart: "asc" },
+        include: shiftInclude,
+        take: SHIFTS_LIMIT,
+      }),
+      prisma.shift.findMany({
+        where: { orgId: ctx.org.id, shiftEnd: { lte: now } },
+        orderBy: { shiftStart: "desc" },
+        include: shiftInclude,
+        take: 60,
+      }),
+      prisma.membership.count({ where: { orgId: ctx.org.id } }),
+      ensureOrgJoinCode(ctx.org.id),
+      prisma.application.count({
+        where: {
+          shift: { orgId: ctx.org.id },
+          OR: [{ checkedInAt: { not: null } }, { supervisorConfirmedAt: { not: null } }],
+        },
+      }),
+    ]);
+  const shifts = [...upcomingShifts, ...archivedShifts];
+
   const nowMs = now.getTime();
   const canCreate = ctx.can("SHIFTS");
   const canDispatch = ctx.can("AGENCIES");

@@ -38,7 +38,8 @@ function getLinkSecret(): string {
 /**
  * Генерирует компактный подписанный токен (HMAC-SHA256) для привязки Telegram/MAX
  * к существующему веб-аккаунту через `/start link_<token>`.
- * Помещается в лимит 64 байта Telegram `start` параметра (payload <= 60 символов).
+ * Используем hex-подпись (без `_`), чтобы парсинг по разделителю `_` работал в 100% случаев,
+ * и укладываемся в лимит 64 байта Telegram `start` параметра (`link_` + 49 символов = 54 байта).
  */
 export function signMessengerLinkToken(userId: string, nowSec = Math.floor(Date.now() / 1000)): string {
   const tsHex = nowSec.toString(36);
@@ -46,7 +47,7 @@ export function signMessengerLinkToken(userId: string, nowSec = Math.floor(Date.
   const sig = crypto
     .createHmac("sha256", getLinkSecret())
     .update(data)
-    .digest("base64url")
+    .digest("hex")
     .slice(0, 16);
   return `${userId}_${tsHex}_${sig}`;
 }
@@ -56,9 +57,15 @@ export function verifyMessengerLinkToken(
   maxAgeSec = 24 * 3600,
   nowSec = Math.floor(Date.now() / 1000),
 ): string | null {
-  const parts = token.trim().split("_");
-  if (parts.length !== 3) return null;
-  const [userId, tsHex, sig] = parts;
+  const trimmed = token.trim();
+  const lastSep = trimmed.lastIndexOf("_");
+  if (lastSep <= 0) return null;
+  const prevSep = trimmed.lastIndexOf("_", lastSep - 1);
+  if (prevSep <= 0) return null;
+
+  const userId = trimmed.slice(0, prevSep);
+  const tsHex = trimmed.slice(prevSep + 1, lastSep);
+  const sig = trimmed.slice(lastSep + 1);
   if (!userId || !tsHex || !sig) return null;
 
   const ts = parseInt(tsHex, 36);
@@ -69,7 +76,7 @@ export function verifyMessengerLinkToken(
   const expected = crypto
     .createHmac("sha256", getLinkSecret())
     .update(`${userId}.${tsHex}`)
-    .digest("base64url")
+    .digest("hex")
     .slice(0, 16);
 
   const a = Buffer.from(sig);

@@ -52,7 +52,7 @@ export async function POST(req: Request) {
   const to = Number.isNaN(parsedTo.getTime()) ? defaultTo : parsedTo;
 
   const ts = await buildHotelTimesheet({ orgId: ctx.org.id, from, to });
-  const result = reconcileUpdWithTimesheet(upd, ts.byAgency);
+  const result = reconcileUpdWithTimesheet(upd, ts.byAgency, ctx.org.inn);
 
   return NextResponse.json(result);
 }

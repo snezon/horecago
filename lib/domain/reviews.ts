@@ -17,7 +17,7 @@ export type LeaveResult =
   | "BAD_RATING"
   | "DUPLICATE";
 
-function blindOver(shiftEnd: Date, now: Date): boolean {
+export function blindOver(shiftEnd: Date, now: Date): boolean {
   return now.getTime() - shiftEnd.getTime() >= BLIND_DAYS * DAY_MS;
 }
 

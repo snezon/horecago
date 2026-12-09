@@ -29,6 +29,7 @@ export async function busyWorkerIds(
     where: {
       status: "HIRED",
       shift: {
+        status: { not: "CANCELLED" },
         ...(exceptShiftId ? { id: { not: exceptShiftId } } : {}),
         shiftStart: { lt: end },
         shiftEnd: { gt: start },

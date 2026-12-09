@@ -54,7 +54,8 @@ export function rankCandidates(candidates: Candidate[]): Candidate[] {
 
 const SHIFT_WITH_APPLICATIONS = {
   applications: {
-    where: { status: "PENDING" },
+    // Никогда не автонанимаем односторонние приглашения HR, на которые работник не отвечал
+    where: { status: "PENDING", initiator: { not: "HR" } },
     include: {
       worker: { include: { workerProfile: true } },
     },
@@ -73,6 +74,16 @@ function candidatesOf(
 ): Candidate[] {
   return shift.applications
     .filter((a) => a.worker.workerProfile)
+    // Защита от завышенной агентской ставки при автонайме
+    .filter(
+      (a) =>
+        !(
+          a.initiator === "AGENCY" &&
+          shift.hourlyRate &&
+          a.quotedHourlyRate &&
+          a.quotedHourlyRate > shift.hourlyRate
+        ),
+    )
     // Занятого на пересекающейся смене нанимать нельзя: он туда просто не
     // придёт, а заказчик узнает об этом утром в день смены.
     .filter((a) => !busy.has(a.workerId))
@@ -106,6 +117,7 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
       autoHire: true,
       autoHireDoneAt: null,
       status: "OPEN",
+      shiftStart: { gt: now },
       autoHireDecideAt: { lte: now },
     },
     include: SHIFT_WITH_APPLICATIONS,
@@ -114,37 +126,45 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
 
   const hired: string[] = [];
   for (const shift of due) {
-    const seats = shift.headcount - shift.hiredCount;
-    const busy = await busyWorkerIds(shift.shiftStart, shift.shiftEnd, shift.id);
-    let hiredHere = 0;
-    for (const candidate of rankCandidates(candidatesOf(shift, busy)).slice(0, seats)) {
-      const result = await hireApplication(candidate.applicationId);
-      if (result === "HIRED") {
-        hired.push(candidate.applicationId);
-        hiredHere += 1;
-        await notifyHired(candidate.applicationId);
+    try {
+      const seats = Math.max(0, shift.headcount - shift.hiredCount);
+      const busy = await busyWorkerIds(shift.shiftStart, shift.shiftEnd, shift.id);
+      let hiredHere = 0;
+      for (const candidate of rankCandidates(candidatesOf(shift, busy)).slice(0, seats)) {
+        const result = await hireApplication(candidate.applicationId, undefined, undefined, {
+          now,
+          disallowInitiator: "HR",
+        });
+        if (result === "HIRED") {
+          hired.push(candidate.applicationId);
+          hiredHere += 1;
+          await notifyHired(candidate.applicationId);
+        }
+        if (result === "NO_SEATS") break;
       }
-      if (result === "NO_SEATS") break;
+
+      // Сначала фиксируем autoHireDoneAt, чтобы повторный прогон не продублировал уведомление
+      await prisma.shift.update({
+        where: { id: shift.id },
+        data: { autoHireDoneAt: now },
+      });
+
+      await notify(shift.hrId, {
+        kind: "AUTO_HIRE_DONE",
+        title: `Авто-найм: ${shift.title}`,
+        body:
+          hiredHere > 0
+            ? `Занято мест: ${hiredHere}. Смена перешла в добор: подходящие отклики занимают оставшиеся места сразу.`
+            : "Подходящих откликов не нашлось. Смена перешла в добор — можно нанять вручную или дождаться новых.",
+        url: `/hr/shifts/${shift.id}`,
+        dedupeKey: `AUTO_HIRE_DONE:${shift.id}`,
+      });
+    } catch (err) {
+      console.error("[cron:auto-hire] shift failed", {
+        shiftId: shift.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
-
-    // Заказчик отдал решение автоматике и на экран не смотрит — о принятом
-    // решении он должен узнать сам, в том числе когда никого не нашлось.
-    await notify(shift.hrId, {
-      kind: "AUTO_HIRE_DONE",
-      title: `Авто-найм: ${shift.title}`,
-      body:
-        hiredHere > 0
-          ? `Занято мест: ${hiredHere}. Смена перешла в добор: подходящие отклики занимают оставшиеся места сразу.`
-          : "Подходящих откликов не нашлось. Смена перешла в добор — можно нанять вручную или дождаться новых.",
-      url: `/hr/shifts/${shift.id}`,
-    });
-
-    // Отметку ставим в любом случае: окно закончилось, дальше смена работает
-    // в доборе. Иначе прогон каждые пять минут разбирал бы её заново.
-    await prisma.shift.update({
-      where: { id: shift.id },
-      data: { autoHireDoneAt: now },
-    });
   }
 
   return { shifts: due.length, hired };
@@ -153,7 +173,6 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
 /**
  * Добор после окна: смена с авто-наймом, у которой решение уже принято, не
  * должна ждать человека — подходящий отклик занимает свободное место сразу.
- * До окна возвращает false: там решают все кандидаты сразу, а не первый.
  */
 export async function autoHireOnApplication(
   applicationId: string,
@@ -166,10 +185,19 @@ export async function autoHireOnApplication(
     },
   });
   if (!application?.worker.workerProfile) return false;
+  if (application.initiator === "HR") return false;
 
   const shift = application.shift;
   if (!shift.autoHire || !shift.autoHireDoneAt) return false;
   if (shift.status !== "OPEN" || shift.hiredCount >= shift.headcount) return false;
+  if (
+    application.initiator === "AGENCY" &&
+    shift.hourlyRate &&
+    application.quotedHourlyRate &&
+    application.quotedHourlyRate > shift.hourlyRate
+  ) {
+    return false;
+  }
 
   const profile = application.worker.workerProfile;
   const match = matchShift(shift, {
@@ -186,7 +214,10 @@ export async function autoHireOnApplication(
   const busy = await busyWorkerIds(shift.shiftStart, shift.shiftEnd, shift.id);
   if (busy.has(application.workerId)) return false;
 
-  const hired = (await hireApplication(applicationId)) === "HIRED";
+  const hired =
+    (await hireApplication(applicationId, undefined, undefined, {
+      disallowInitiator: "HR",
+    })) === "HIRED";
   if (hired) await notifyHired(applicationId);
   return hired;
 }

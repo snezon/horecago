@@ -6,6 +6,8 @@ import { prisma } from "@/lib/db";
 import { hireApplication } from "@/lib/domain/hiring";
 import { notifyHired } from "@/lib/domain/hire-notice";
 import { notify } from "@/lib/domain/notify";
+import { ensurePendingClearance } from "@/lib/domain/clearances";
+import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { shiftLabel } from "@/lib/datetime";
 
 export async function acceptInvitation(formData: FormData) {
@@ -20,8 +22,19 @@ export async function acceptInvitation(formData: FormData) {
   if (!app || app.workerId !== user.id) return;
   if (app.initiator !== "HR" || app.status !== "PENDING") return;
 
-  const res = await hireApplication(appId);
+  const now = new Date();
+  if (app.shift.shiftEnd.getTime() <= now.getTime()) return;
+
+  const res = await hireApplication(appId, undefined, undefined, { now });
   if (res === "HIRED") {
+    if (app.shift.orgId) {
+      await ensurePendingClearance(app.shift.orgId, user.id).catch(() => {});
+      await notifySecurityPending({
+        orgId: app.shift.orgId,
+        workerId: user.id,
+        shiftTitle: app.shift.title,
+      }).catch(() => {});
+    }
     await notifyHired(appId).catch(() => {});
     const workerName = user.name?.trim() || user.email;
     await notify(app.shift.hrId, {

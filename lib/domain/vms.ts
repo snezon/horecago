@@ -45,10 +45,15 @@ export function effectiveHourlyRate(
     workHoursPerDay: number | null;
   },
 ): number {
-  if (app.quotedHourlyRate && app.quotedHourlyRate > 0) return app.quotedHourlyRate;
-  if (shift.hourlyRate && shift.hourlyRate > 0) return shift.hourlyRate;
+  if (app.quotedHourlyRate && Number.isFinite(app.quotedHourlyRate) && app.quotedHourlyRate > 0) {
+    return Math.round(app.quotedHourlyRate);
+  }
+  if (shift.hourlyRate && Number.isFinite(shift.hourlyRate) && shift.hourlyRate > 0) {
+    return Math.round(shift.hourlyRate);
+  }
   const hours = plannedHoursOf(shift);
-  return Math.round(shift.payment / hours);
+  if (!Number.isFinite(shift.payment) || shift.payment <= 0 || hours <= 0) return 0;
+  return Math.max(0, Math.round(shift.payment / hours));
 }
 
 /**
@@ -258,7 +263,8 @@ export async function buildHotelTimesheet(params: {
     const serviceName =
       shift.grade?.serviceName?.trim() || `Услуги персонала (${shift.position.name})`;
 
-    const agencyKey = app.agencyId ?? "__DIRECT__";
+    const agencyKey =
+      app.agencyId ?? (app.payoutChannel === "JUMP_DIRECT" ? "__JUMP_DIRECT__" : "__DIRECT__");
     const agencyName =
       app.agency?.name ??
       (app.payoutChannel === "JUMP_DIRECT" ? "Прямой пул (Jump Т-Банк)" : "Прямой найм");
@@ -338,9 +344,10 @@ export async function buildHotelTimesheet(params: {
     );
     if (line) {
       line.hours = roundMoney(line.hours + actualHours);
-      line.subtotal = roundMoney(line.subtotal + subtotal);
-      line.vatAmount = roundMoney(line.vatAmount + vatAmount);
-      line.totalWithVat = roundMoney(line.totalWithVat + totalWithVat);
+      // Пересчитываем суммы на уровне сгруппированной строки для точной арифметики ФНС 5.03 (УПД)
+      line.subtotal = roundMoney(line.hours * line.hourlyRate);
+      line.vatAmount = roundMoney((line.subtotal * bucket.vatRate) / 100);
+      line.totalWithVat = roundMoney(line.subtotal + line.vatAmount);
     } else {
       bucket.groupedLines.push({
         departmentName,
@@ -352,6 +359,15 @@ export async function buildHotelTimesheet(params: {
         totalWithVat,
       });
     }
+  }
+
+  // Синхронизируем итоги бакетов агентств строго по сгруппированным строкам (исключает ±0.01 ₽ расхождения в УПД)
+  for (const bucket of agencyBuckets.values()) {
+    bucket.totalHours = roundMoney(bucket.groupedLines.reduce((s, l) => s + l.hours, 0));
+    bucket.subtotal = roundMoney(bucket.groupedLines.reduce((s, l) => s + l.subtotal, 0));
+    bucket.vatAmount = roundMoney(bucket.groupedLines.reduce((s, l) => s + l.vatAmount, 0));
+    bucket.totalWithVat = roundMoney(bucket.groupedLines.reduce((s, l) => s + l.totalWithVat, 0));
+    bucket.commissionAmount = roundMoney((bucket.subtotal * bucket.commissionPct) / 100);
   }
 
   const byAgency = Array.from(agencyBuckets.values()).sort((a, b) => b.subtotal - a.subtotal);

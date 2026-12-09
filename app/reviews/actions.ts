@@ -21,8 +21,9 @@ export async function submitReview(formData: FormData) {
   const shiftId = String(formData.get("shiftId"));
   const rating = Number(formData.get("rating"));
   const text = String(formData.get("text") ?? "").trim() || null;
+  const targetWorkerId = String(formData.get("targetWorkerId") ?? "").trim() || undefined;
 
-  await leaveReview(shiftId, user.id, rating, text);
+  await leaveReview(shiftId, user.id, rating, text, new Date(), targetWorkerId);
   revalidatePath(`/shift/${shiftId}`);
   revalidatePath(`/hr/shifts/${shiftId}`);
 }

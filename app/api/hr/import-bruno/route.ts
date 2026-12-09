@@ -13,6 +13,10 @@ function samePerson(a: string, b: string): boolean {
   const pa = normalizeName(a).split(" ").filter(Boolean).sort();
   const pb = normalizeName(b).split(" ").filter(Boolean).sort();
   if (pa.length === 0 || pb.length === 0) return false;
+  // Одно слово («Иван») не должно матчиться с любым «Иван Петров» — требуем >=2 совпадающих слов или точное совпадение
+  if (pa.length === 1 || pb.length === 1) {
+    return pa.length === pb.length && pa[0] === pb[0];
+  }
   return pa.every((token) => pb.includes(token)) || pb.every((token) => pa.includes(token));
 }
 
@@ -65,10 +69,12 @@ export async function POST(req: Request) {
 
   // Подтягиваем подтверждённые смены отеля за диапазон дат из файла Bruno
   const isoDates = parsed.shifts.map((s) => s.dateIso).filter((d): d is string => Boolean(d)).sort();
-  const minDate = isoDates[0] ? new Date(`${isoDates[0]}T00:00:00`) : new Date(0);
-  const maxDate = isoDates[isoDates.length - 1]
+  const parsedMin = isoDates[0] ? new Date(`${isoDates[0]}T00:00:00`) : new Date(0);
+  const parsedMax = isoDates[isoDates.length - 1]
     ? new Date(`${isoDates[isoDates.length - 1]}T23:59:59`)
     : new Date();
+  const minDate = Number.isNaN(parsedMin.getTime()) ? new Date(0) : parsedMin;
+  const maxDate = Number.isNaN(parsedMax.getTime()) ? new Date() : parsedMax;
 
   const apps = await prisma.application.findMany({
     where: {
@@ -83,19 +89,25 @@ export async function POST(req: Request) {
 
   let appliedCount = 0;
   const matchedRows = [];
+  const usedAppIds = new Set<string>();
 
   for (const row of parsed.shifts) {
-    const match = apps.find(
+    const candidates = apps.filter(
       (a) =>
+        !usedAppIds.has(a.id) &&
         row.dateIso &&
         ymdOf(a.shift.shiftStart) === row.dateIso &&
         a.worker.name &&
         samePerson(a.worker.name, row.employeeName),
     );
+    // При неоднозначном совпадении (>1 смены в этот день) не перезаписываем случайную
+    const match = candidates.length === 1 ? candidates[0] : undefined;
+    if (match) usedAppIds.add(match.id);
     const hasHardAnomaly = row.anomalies.some((an) => an.severity === "error");
 
     let applied = false;
-    if (applyClean && match && !hasHardAnomaly) {
+    // Защита оплаченных записей: не мутируем смены со статусом payoutStatus === "PAID"
+    if (applyClean && match && !hasHardAnomaly && match.payoutStatus !== "PAID") {
       await prisma.application.update({
         where: { id: match.id },
         data: {
@@ -104,9 +116,7 @@ export async function POST(req: Request) {
           outcomeAt: new Date(),
           supervisorConfirmedAt: new Date(),
           supervisorNote: `Импорт Bruno (${row.startTime}–${row.endTime}, ${row.startLocation})`,
-          ...(match.payoutChannel === "JUMP_DIRECT" && match.payoutStatus !== "PAID"
-            ? { payoutStatus: "READY" }
-            : {}),
+          ...(match.payoutChannel === "JUMP_DIRECT" ? { payoutStatus: "READY" } : {}),
         },
       });
       applied = true;

@@ -139,7 +139,11 @@ export async function createShift(formData: FormData) {
   const publishedAt = new Date();
   const isUrgent = isUrgentShift(shiftStart, publishedAt);
 
-  let hourlyRate = Number(formData.get("hourlyRate") ?? 0) || null;
+  const rawHourlyRate = Number(formData.get("hourlyRate") ?? 0);
+  let hourlyRate =
+    Number.isFinite(rawHourlyRate) && rawHourlyRate >= 100 && rawHourlyRate <= 50_000
+      ? Math.round(rawHourlyRate)
+      : null;
   if (!gradeId && gradeName && positionId > 0) {
     const existingGrade = await prisma.positionGrade.findUnique({
       where: { orgId_positionId_name: { orgId: ctx.org.id, positionId, name: gradeName } },
@@ -178,8 +182,8 @@ export async function createShift(formData: FormData) {
   });
   const rawPayment = Number(formData.get("payment") ?? 0);
   const payment =
-    rawPayment > 0
-      ? rawPayment
+    Number.isFinite(rawPayment) && rawPayment > 0 && rawPayment <= 2_000_000
+      ? Math.round(rawPayment)
       : hourlyRate
         ? Math.round(hourlyRate * hours)
         : 0;
@@ -336,10 +340,31 @@ export async function cancelShift(formData: FormData) {
   if (shift.status === "REQUESTED" && shift.hiredCount === 0) {
     await prisma.shift.delete({ where: { id: shift.id } });
   } else {
+    // Отменяем смену отдельным статусом CANCELLED (не перегружая CLOSED) и снимаем неподтверждённые/неначатые заявки
     await prisma.shift.update({
       where: { id: shift.id },
-      data: { status: "CLOSED" },
+      data: { status: "CANCELLED" },
     });
+    await prisma.application.updateMany({
+      where: { shiftId: shift.id, status: "PENDING" },
+      data: { status: "REJECTED" },
+    });
+    const hiredToRelease = await prisma.application.findMany({
+      where: {
+        shiftId: shift.id,
+        status: "HIRED",
+        checkedInAt: null,
+        outcome: null,
+        payoutStatus: { not: "PAID" },
+      },
+      select: { id: true },
+    });
+    for (const app of hiredToRelease) {
+      const released = await releaseHire(app.id, user.id, ctx.org.id);
+      if (released === "RELEASED") {
+        await notifyHireReleased(app.id).catch(() => {});
+      }
+    }
   }
 
   revalidatePath("/hr");
@@ -365,7 +390,13 @@ export async function updateShift(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim() || v.title;
   const description = String(formData.get("description") ?? "").trim() || v.description;
   const hourlyRateRaw = String(formData.get("hourlyRate") ?? "").trim();
-  const hourlyRate = hourlyRateRaw === "" ? null : Number(hourlyRateRaw) || v.hourlyRate;
+  const parsedHourlyRate = hourlyRateRaw === "" ? null : Number(hourlyRateRaw);
+  const hourlyRate =
+    parsedHourlyRate === null
+      ? null
+      : Number.isFinite(parsedHourlyRate) && parsedHourlyRate >= 100 && parsedHourlyRate <= 50_000
+        ? Math.round(parsedHourlyRate)
+        : v.hourlyRate;
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim() || v.address;
   const rawEditHeadcount = Number(formData.get("headcount") ?? v.headcount);
@@ -401,13 +432,37 @@ export async function updateShift(formData: FormData) {
     workHoursPerDay: when.workHoursPerDay,
   });
   const paymentRaw = String(formData.get("payment") ?? "").trim();
-  const parsedPayment = paymentRaw === "" ? 0 : Math.max(0, Number(paymentRaw) || 0);
+  const parsedPaymentNum = paymentRaw === "" ? 0 : Number(paymentRaw);
+  const parsedPayment =
+    Number.isFinite(parsedPaymentNum) && parsedPaymentNum > 0 && parsedPaymentNum <= 2_000_000
+      ? Math.round(parsedPaymentNum)
+      : 0;
   const payment =
     parsedPayment > 0
       ? parsedPayment
       : hourlyRate && hours > 0
         ? Math.round(hourlyRate * hours)
         : v.payment;
+
+  // Защита фин. данных: если по смене уже есть чекин, подтверждение или оплата,
+  // не позволяем задним числом менять расписание и ставку.
+  const lockedApp = await prisma.application.findFirst({
+    where: {
+      shiftId: id,
+      status: "HIRED",
+      OR: [
+        { checkedInAt: { not: null } },
+        { outcome: { not: null } },
+        { supervisorConfirmedAt: { not: null } },
+        { payoutStatus: "PAID" },
+      ],
+    },
+    select: { id: true },
+  });
+  const finalHourlyRate = lockedApp ? v.hourlyRate : hourlyRate;
+  const finalPayment = lockedApp ? v.payment : payment;
+  const finalShiftStart = lockedApp ? v.shiftStart : shiftStart;
+  const finalShiftEnd = lockedApp ? v.shiftEnd : shiftEnd;
 
   const requirements = await parseRequirements(formData);
 
@@ -501,8 +556,8 @@ export async function updateShift(formData: FormData) {
     data: {
       title,
       description,
-      payment,
-      hourlyRate,
+      payment: finalPayment,
+      hourlyRate: finalHourlyRate,
       departmentId,
       gradeId,
       visibility,
@@ -511,16 +566,16 @@ export async function updateShift(formData: FormData) {
       lat,
       lng,
       headcount,
-      shiftStart,
-      shiftEnd,
-      isUrgent: isUrgentShift(shiftStart, new Date()),
+      shiftStart: finalShiftStart,
+      shiftEnd: finalShiftEnd,
+      isUrgent: isUrgentShift(finalShiftStart, new Date()),
       kind: when.kind,
       workHoursPerDay: when.workHoursPerDay,
       ...requirements,
       autoHireDecideAt,
     },
   });
-  if (v.status !== "CLOSED") {
+  if (v.status !== "CANCELLED" && v.status !== "REQUESTED") {
     await syncShiftStatus(id);
   }
 
@@ -551,7 +606,10 @@ export async function hireApplicant(formData: FormData) {
   const app = await prisma.application.findUnique({ where: { id: appId } });
   if (!app || app.initiator === "HR") return;
 
-  const result = await hireApplication(appId, user.id, ctx.org.id);
+  const result = await hireApplication(appId, user.id, ctx.org.id, {
+    now: new Date(),
+    disallowInitiator: "HR",
+  });
   if (result === "NO_SEATS") {
     redirect(`/hr/shifts/${app.shiftId}?error=no_seats`);
   }
@@ -642,11 +700,11 @@ export async function inviteRecommendedWorker(formData: FormData) {
     agencyId = rep?.agencyId ?? null;
   }
 
-  // Не перезаписываем уже существующую HIRED-заявку
+  // Не перезаписываем уже существующую HIRED или PENDING (например, агентскую) заявку
   const existing = await prisma.application.findUnique({
     where: { shiftId_workerId: { shiftId: shift.id, workerId } },
   });
-  if (existing && existing.status === "HIRED") return;
+  if (existing && (existing.status === "HIRED" || existing.status === "PENDING")) return;
 
   await prisma.application.upsert({
     where: { shiftId_workerId: { shiftId: shift.id, workerId } },

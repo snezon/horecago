@@ -57,27 +57,38 @@ export function workerFilterWhere(
     where.metroStations = { some: { stationKey: { in: stations } } };
   }
 
+  const andClauses: Prisma.WorkerProfileWhereInput[] = [];
+
   if (filters.medBook) {
     where.hasMedBook = true;
     // Срок может быть не указан вовсе — это «книжка есть, дату не назвал»,
     // а не «просрочена»: отсеивать такого человека фильтр не должен.
-    where.OR = [
-      { medBookExpiresAt: null },
-      { medBookExpiresAt: { gte: startOfDay(on) } },
-    ];
+    andClauses.push({
+      OR: [
+        { medBookExpiresAt: null },
+        { medBookExpiresAt: { gte: startOfDay(on) } },
+      ],
+    });
   }
 
-  if (filters.workPermit) where.hasWorkPermit = true;
+  // Гражданам РФ разрешение на работу не требуется — они всегда проходят фильтр workPermit
+  if (filters.workPermit) {
+    andClauses.push({
+      OR: [{ isRussianCitizen: true }, { hasWorkPermit: true }],
+    });
+  }
 
   if (filters.maxPayment != null) {
-    where.AND = [
-      {
-        OR: [
-          { minPayment: null },
-          { minPayment: { lte: filters.maxPayment } },
-        ],
-      },
-    ];
+    andClauses.push({
+      OR: [
+        { minPayment: null },
+        { minPayment: { lte: filters.maxPayment } },
+      ],
+    });
+  }
+
+  if (andClauses.length > 0) {
+    where.AND = andClauses;
   }
 
   return where;

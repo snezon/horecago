@@ -1,19 +1,29 @@
 import { prisma } from "@/lib/db";
 
-export type HireResult = "HIRED" | "NO_SEATS" | "NOT_FOUND" | "ALREADY";
+export type HireResult =
+  | "HIRED"
+  | "NO_SEATS"
+  | "ALREADY"
+  | "NOT_FOUND"
+  | "BLOCKED"
+  | "CONFLICT";
 
 /**
- * Нанимает по отклику. Место занимается условным обновлением: если счётчик
- * изменился между чтением и записью, обновление не проходит и мы пробуем снова.
- * Без этого два одновременных найма на последнее место брали обоих.
- * Счётчик занятых мест (`hiredCount`) меняют только две функции этого файла:
- * эта (занимает место) и `releaseHire` (возвращает своё же). Статус смены
- * («OPEN»/«CLOSED») приводится к фактическому счётчику в `syncShiftStatus`.
+ * Единственная точка найма на смену. Обеспечивает, что нельзя нанять больше
+ * людей, чем мест, даже если два запроса пришли одновременно (ручной клик
+ * плюс авто-найм, две вкладки и т.д.).
+ *
+ * Проверяет инварианты внутри транзакции:
+ * - допуск СБ / Чёрный список отеля (`WorkerOrgClearance`: REJECTED / BLACKLIST → BLOCKED)
+ * - отсутствие пересекающихся `HIRED`-смен у работника (CONFLICT)
+ * - актуальность смены (если передан `opts.now`)
+ * - целостность счётчика `hiredCount` через CAS `updateMany`
  */
 export async function hireApplication(
   applicationId: string,
   expectHrId?: string,
   expectOrgId?: string,
+  opts?: { now?: Date; disallowInitiator?: string },
 ): Promise<HireResult> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const res = await prisma.$transaction(async (tx): Promise<HireResult | "RETRY"> => {
@@ -27,13 +37,46 @@ export async function hireApplication(
       } else if (expectHrId && application.shift.hrId !== expectHrId) {
         return "NOT_FOUND";
       }
+      if (opts?.disallowInitiator && application.initiator === opts.disallowInitiator) {
+        return "NOT_FOUND";
+      }
       if (application.status === "HIRED") return "ALREADY";
       if (application.status !== "PENDING") return "NOT_FOUND";
 
       const shift = application.shift;
-      if (shift.status === "CLOSED" || shift.hiredCount >= shift.headcount) {
+      if (opts?.now && shift.shiftEnd.getTime() <= opts.now.getTime()) {
+        return "NOT_FOUND";
+      }
+      if (shift.status !== "OPEN" || shift.hiredCount >= shift.headcount) {
         return "NO_SEATS";
       }
+
+      // Инвариант СБ: заблокированного СБ (REJECTED) или в ЧС (BLACKLIST) нанимать нельзя ни вручную, ни автонаймом
+      if (shift.orgId) {
+        const clearance = await tx.workerOrgClearance.findUnique({
+          where: { orgId_workerId: { orgId: shift.orgId, workerId: application.workerId } },
+          select: { sbStatus: true, listStatus: true },
+        });
+        if (clearance?.listStatus === "BLACKLIST" || clearance?.sbStatus === "REJECTED") {
+          return "BLOCKED";
+        }
+      }
+
+      // Инвариант расписания: запрещаем двойное бронирование одного работника на пересекающиеся смены
+      const overlap = await tx.application.findFirst({
+        where: {
+          workerId: application.workerId,
+          status: "HIRED",
+          shiftId: { not: shift.id },
+          shift: {
+            status: { not: "CANCELLED" },
+            shiftStart: { lt: shift.shiftEnd },
+            shiftEnd: { gt: shift.shiftStart },
+          },
+        },
+        select: { id: true },
+      });
+      if (overlap) return "CONFLICT";
 
       const nextCount = shift.hiredCount + 1;
       // Защита от гонки как по hiredCount, так и по headcount (если HR параллельно уменьшил места)
@@ -56,7 +99,6 @@ export async function hireApplication(
         data: { status: "HIRED" },
       });
       if (marked.count === 0) {
-        // Откатываем в рамках транзакции — если отклик увели параллельно
         await tx.shift.updateMany({
           where: { id: shift.id },
           data: {
@@ -74,48 +116,44 @@ export async function hireApplication(
   return "NO_SEATS";
 }
 
-export type SyncStatusResult = "REQUESTED" | "OPEN" | "CLOSED" | "NOT_FOUND";
+export type SyncStatusResult = "REQUESTED" | "OPEN" | "CLOSED" | "CANCELLED" | "NOT_FOUND";
 
 /**
  * Приводит статус смены в соответствие фактическому числу занятых мест.
- * Работодатель правит `headcount` отдельным действием (`updateShift`), которое
- * читает смену обычным запросом — к моменту записи `hiredCount` мог параллельно
- * измениться наймом. Поэтому статус здесь не берётся из устаревшего снимка, а
- * пишется тем же условным `updateMany`, что и занятие места: если `headcount`
- * или `hiredCount` изменились с момента чтения, обновление не проходит и мы
- * перечитываем заново. Счётчик занятых мест эта функция никогда не трогает.
  */
 export async function syncShiftStatus(shiftId: string): Promise<SyncStatusResult> {
   let shift = await prisma.shift.findUnique({ where: { id: shiftId } });
   if (!shift) return "NOT_FOUND";
   if (shift.status === "REQUESTED") return "REQUESTED";
+  if (shift.status === "CANCELLED") return "CANCELLED";
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const nextStatus = shift.hiredCount >= shift.headcount ? "CLOSED" : "OPEN";
     if (shift.status === nextStatus) return nextStatus;
 
     const updated = await prisma.shift.updateMany({
-      where: { id: shiftId, hiredCount: shift.hiredCount, headcount: shift.headcount },
+      where: {
+        id: shiftId,
+        hiredCount: shift.hiredCount,
+        headcount: shift.headcount,
+        status: { notIn: ["REQUESTED", "CANCELLED"] },
+      },
       data: { status: nextStatus },
     });
     if (updated.count > 0) return nextStatus;
 
-    // headcount или hiredCount увели параллельно — перечитываем и пробуем снова
     shift = await prisma.shift.findUnique({ where: { id: shiftId } });
     if (!shift) return "NOT_FOUND";
+    if (shift.status === "CANCELLED") return "CANCELLED";
   }
   return shift.hiredCount >= shift.headcount ? "CLOSED" : "OPEN";
 }
 
-export type ReleaseResult = "RELEASED" | "NOT_HIRED" | "NOT_FOUND";
+export type ReleaseResult = "RELEASED" | "NOT_HIRED" | "NOT_FOUND" | "LOCKED";
 
 /**
- * Снимает найм: место возвращается в смену, отклик уходит в отказ.
- *
- * Порядок обратен найму и важен: сначала условным обновлением забираем сам
- * отклик из состояния HIRED — выигравший эту гонку и есть тот, кто вправе
- * вернуть место. Только после этого трогаем счётчик, поэтому одновременные
- * снятия не уменьшат его дважды.
+ * Снимает найм: место возвращается в смену (через CAS-цикл без lost-update гонки),
+ * отклик уходит в отказ. Запрещает снимать уже чекиннутые/подтверждённые/оплаченные смены.
  */
 export async function releaseHire(
   applicationId: string,
@@ -134,6 +172,15 @@ export async function releaseHire(
       return "NOT_FOUND";
     }
     if (application.status !== "HIRED") return "NOT_HIRED";
+    // Защита от удаления из табеля уже начатых, подтверждённых или оплаченных смен
+    if (
+      application.checkedInAt !== null ||
+      application.outcome !== null ||
+      application.supervisorConfirmedAt !== null ||
+      application.payoutStatus === "PAID"
+    ) {
+      return "LOCKED";
+    }
 
     const taken = await tx.application.updateMany({
       where: { id: applicationId, status: "HIRED" },
@@ -141,14 +188,30 @@ export async function releaseHire(
     });
     if (taken.count === 0) return "NOT_HIRED";
 
-    const nextCount = Math.max(0, application.shift.hiredCount - 1);
-    await tx.shift.update({
-      where: { id: application.shiftId },
-      data: {
-        hiredCount: nextCount,
-        ...(nextCount < application.shift.headcount ? { status: "OPEN" } : {}),
-      },
-    });
+    // CAS-цикл обновления счётчика hiredCount (исключает потерю обновлений при конкурентном снятии/найме)
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const freshShift = await tx.shift.findUnique({
+        where: { id: application.shiftId },
+        select: { hiredCount: true, headcount: true, status: true },
+      });
+      if (!freshShift) break;
+      const nextCount = Math.max(0, freshShift.hiredCount - 1);
+      const shouldReopen =
+        freshShift.status === "CLOSED" && nextCount < freshShift.headcount;
+      const updated = await tx.shift.updateMany({
+        where: {
+          id: application.shiftId,
+          hiredCount: freshShift.hiredCount,
+          status: freshShift.status,
+        },
+        data: {
+          hiredCount: nextCount,
+          ...(shouldReopen ? { status: "OPEN" } : {}),
+        },
+      });
+      if (updated.count > 0) break;
+    }
+
     return "RELEASED";
   });
 }

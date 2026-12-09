@@ -24,7 +24,26 @@ export default async function AgencyShiftsPage({
   const now = new Date();
   const nowMs = now.getTime();
 
-  const [agencyOrg, links, reps, positions, shifts, confirmedFinanceCount] = await Promise.all([
+  const agencyShiftInclude = {
+    org: true,
+    position: true,
+    department: true,
+    grade: true,
+    applications: {
+      where: { agencyId },
+      include: { worker: true },
+    },
+  } as const;
+
+  const [
+    agencyOrg,
+    links,
+    reps,
+    positions,
+    activeShifts,
+    archivedShifts,
+    confirmedFinanceCount,
+  ] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
     prisma.hotelAgencyLink.findMany({
       where: { agencyOrgId: agencyId, active: true },
@@ -52,38 +71,35 @@ export default async function AgencyShiftsPage({
       take: 250,
     }),
     prisma.position.findMany({ orderBy: { id: "asc" } }),
-    // Агентство видит:
-    // 1) Все открытые актуальные и идущие сейчас (горящие) смены отелей — чтобы подать кандидатов.
-    // 2) Завершённые / закрытые смены — ТОЛЬКО те, в которых это агентство реально участвовало.
+    // 1) Актуальные и идущие смены (от ближайших вверх — никогда не вытесняются архивом)
     prisma.shift.findMany({
       where: {
+        shiftEnd: { gt: now },
+        status: { not: "CANCELLED" },
         OR: [
-          {
-            status: "OPEN",
-            shiftEnd: { gt: now },
-          },
-          {
-            applications: { some: { agencyId } },
-          },
+          { status: "OPEN" },
+          { applications: { some: { agencyId } } },
         ],
       },
-      include: {
-        org: true,
-        position: true,
-        department: true,
-        grade: true,
-        applications: {
-          where: { agencyId },
-          include: { worker: true },
-        },
-      },
+      include: agencyShiftInclude,
       orderBy: { shiftStart: "asc" },
       take: 200,
+    }),
+    // 2) Свежий архив завершённых смен, в которых агентство участвовало (от последних вниз)
+    prisma.shift.findMany({
+      where: {
+        shiftEnd: { lte: now },
+        applications: { some: { agencyId } },
+      },
+      include: agencyShiftInclude,
+      orderBy: { shiftStart: "desc" },
+      take: 60,
     }),
     prisma.application.count({
       where: { agencyId, status: "HIRED", supervisorConfirmedAt: { not: null } },
     }),
   ]);
+  const shifts = [...activeShifts, ...archivedShifts];
 
   const linkByClient = new Map(links.map((l) => [l.clientOrgId, l]));
 

@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
+import { blindOver } from "@/lib/domain/reviews";
 import { notifyNoShowAlert } from "@/lib/domain/operational-alerts";
 import { logNonCriticalError } from "@/lib/guards";
 
@@ -35,17 +36,32 @@ export async function checkInWorker(formData: FormData) {
   const loaded = await loadAuthorizedApp(appId);
   if (!loaded) return;
 
+  const { app } = loaded;
+  // Защита от повторного чекина, перезаписи NO_SHOW/подтверждённой/оплаченной смены
+  if (
+    app.checkedInAt !== null ||
+    app.supervisorConfirmedAt !== null ||
+    app.outcome !== null ||
+    app.payoutStatus === "PAID"
+  ) {
+    return;
+  }
+
   const now = new Date();
-  const lateMs = now.getTime() - loaded.app.shift.shiftStart.getTime();
+  // Нельзя отметить приход более чем за 4 часа до начала смены
+  if (now.getTime() < app.shift.shiftStart.getTime() - 4 * 3_600_000) {
+    return;
+  }
+  const lateMs = now.getTime() - app.shift.shiftStart.getTime();
   const lateMinutes = lateMs > 5 * 60_000 ? Math.round(lateMs / 60_000) : 0;
 
+  // Важно: НЕ выставляем outcome="SHOWED" при приходе — факт отработанных часов
+  // и биллинг фиксируются при подтверждении чекаута (confirmCheckoutAndRate).
   await prisma.application.update({
     where: { id: appId },
     data: {
       checkedInAt: now,
       lateMinutes,
-      outcome: "SHOWED",
-      outcomeAt: now,
     },
   });
 
@@ -58,16 +74,39 @@ export async function markWorkerNoShow(formData: FormData) {
   const loaded = await loadAuthorizedApp(appId);
   if (!loaded) return;
 
+  const { app } = loaded;
   const now = new Date();
-  await prisma.application.update({
-    where: { id: appId },
-    data: {
-      outcome: "NO_SHOW",
-      outcomeAt: now,
-      actualMinutes: 0,
-      supervisorConfirmedAt: now,
-    },
-  });
+  // Нельзя отметить невыход до начала смены, после прихода/подтверждения или на оплаченной смене
+  if (
+    now.getTime() < app.shift.shiftStart.getTime() ||
+    app.checkedInAt !== null ||
+    app.supervisorConfirmedAt !== null ||
+    app.outcome === "NO_SHOW" ||
+    app.payoutStatus === "PAID"
+  ) {
+    return;
+  }
+
+  await prisma.$transaction([
+    prisma.application.update({
+      where: { id: appId },
+      data: {
+        outcome: "NO_SHOW",
+        outcomeAt: now,
+        actualMinutes: 0,
+        supervisorConfirmedAt: now,
+      },
+    }),
+    prisma.review.deleteMany({
+      where: {
+        shiftId: app.shiftId,
+        OR: [
+          { authorRole: "HR", subjectId: app.workerId },
+          { authorRole: "WORKER", authorId: app.workerId },
+        ],
+      },
+    }),
+  ]);
 
   await notifyNoShowAlert({ applicationId: appId, actorUserId: loaded.user.id }).catch((err) =>
     logNonCriticalError("checkin.markWorkerNoShow.notify", err),
@@ -83,12 +122,21 @@ export async function confirmCheckoutAndRate(formData: FormData) {
   if (!loaded) return;
 
   const { user, ctx, app } = loaded;
+  // Запрещаем мутировать уже оплаченные смены и закрывать ещё не начавшиеся смены
+  if (app.payoutStatus === "PAID") return;
+
   const now = new Date();
+  if (now.getTime() < app.shift.shiftStart.getTime() - 4 * 3_600_000) return;
+
   const planned = plannedHoursOf(app.shift);
-  const rawHours = Number(String(formData.get("actualHours") ?? "").replace(",", "."));
-  const actualHours =
-    Number.isFinite(rawHours) && rawHours >= 0 && rawHours <= 240 ? rawHours : planned;
-  const actualMinutes = Math.round(actualHours * 60);
+  const rawHoursStr = String(formData.get("actualHours") ?? "").trim().replace(",", ".");
+  // Пустая строка не должна молча превращаться в 0 (NO_SHOW), а отрицательные/запредельные значения — в planned
+  if (rawHoursStr === "") return;
+  const rawHours = Number(rawHoursStr);
+  const maxAllowedHours = app.shift.kind === "HOURLY" ? Math.max(24, Math.ceil(planned * 2)) : 240;
+  if (!Number.isFinite(rawHours) || rawHours < 0 || rawHours > maxAllowedHours) return;
+
+  const actualMinutes = Math.round(rawHours * 60);
   const rawLate = Number(formData.get("lateMinutes") ?? app.lateMinutes);
   const lateMinutes = Number.isFinite(rawLate) ? Math.max(0, Math.min(1440, Math.round(rawLate))) : 0;
   const ratingRaw = Number(formData.get("rating") ?? 0);
@@ -106,7 +154,7 @@ export async function confirmCheckoutAndRate(formData: FormData) {
       where: { id: appId },
       data: {
         checkedInAt: actualMinutes > 0 ? (app.checkedInAt ?? app.shift.shiftStart) : app.checkedInAt,
-        checkedOutAt: actualMinutes > 0 ? now : null,
+        checkedOutAt: actualMinutes > 0 ? (app.checkedOutAt ?? now) : null,
         actualMinutes,
         lateMinutes,
         outcome: actualMinutes > 0 ? "SHOWED" : "NO_SHOW",
@@ -115,45 +163,64 @@ export async function confirmCheckoutAndRate(formData: FormData) {
         supervisorRating,
         supervisorNote,
         payoutStatus:
-          app.payoutStatus === "PAID"
-            ? "PAID"
-            : actualMinutes > 0 && app.payoutChannel === "JUMP_DIRECT"
-              ? "READY"
-              : "PENDING",
+          actualMinutes > 0 && app.payoutChannel === "JUMP_DIRECT" ? "READY" : "PENDING",
       },
     });
 
     if (supervisorRating && actualMinutes > 0) {
-      await tx.review.upsert({
+      // Соблюдаем 7-дневную слепоту отзывов: публикуем сразу только если окно слепоты истекло
+      // или исполнитель уже оставил свой отзыв (тогда раскрываем оба попарно).
+      const workerReview = await tx.review.findFirst({
         where: {
-          shiftId_authorId_subjectId: {
+          shiftId: app.shiftId,
+          authorRole: "WORKER",
+          authorId: app.workerId,
+        },
+        select: { id: true, publishedAt: true },
+      });
+      const shouldPublish = blindOver(app.shift.shiftEnd, now) || Boolean(workerReview);
+
+      const existingHrReview = await tx.review.findFirst({
+        where: { shiftId: app.shiftId, authorRole: "HR", subjectId: app.workerId },
+        select: { id: true },
+      });
+      if (existingHrReview) {
+        await tx.review.update({
+          where: { id: existingHrReview.id },
+          data: {
+            rating: supervisorRating,
+            text: supervisorNote,
+            ...(shouldPublish ? { publishedAt: now } : {}),
+          },
+        });
+      } else {
+        await tx.review.create({
+          data: {
             shiftId: app.shiftId,
             authorId: user.id,
             subjectId: app.workerId,
+            authorRole: "HR",
+            rating: supervisorRating,
+            text: supervisorNote,
+            publishedAt: shouldPublish ? now : null,
           },
-        },
-        update: {
-          rating: supervisorRating,
-          text: supervisorNote,
-          publishedAt: now,
-        },
-        create: {
-          shiftId: app.shiftId,
-          authorId: user.id,
-          subjectId: app.workerId,
-          authorRole: "HR",
-          rating: supervisorRating,
-          text: supervisorNote,
-          publishedAt: now,
-        },
-      });
+        });
+      }
+      if (workerReview && !workerReview.publishedAt) {
+        await tx.review.update({
+          where: { id: workerReview.id },
+          data: { publishedAt: now },
+        });
+      }
     } else if (actualMinutes === 0) {
-      // Если смену перевели в невыход (0 ч), удаляем ранее выставленный отзыв по ней
+      // Если смену перевели в невыход (0 ч), удаляем все отзывы по этой паре (смена, работник)
       await tx.review.deleteMany({
         where: {
           shiftId: app.shiftId,
-          authorId: user.id,
-          subjectId: app.workerId,
+          OR: [
+            { authorRole: "HR", subjectId: app.workerId },
+            { authorRole: "WORKER", authorId: app.workerId },
+          ],
         },
       });
     }

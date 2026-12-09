@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Star } from "lucide-react";
 import { submitReview } from "@/app/reviews/actions";
+import { SubmitButton } from "@/app/_components/SubmitButton";
 
 /**
  * Звёзды кликом — чтобы отзыв писался за пару секунд. Текст необязателен:
@@ -11,9 +12,11 @@ import { submitReview } from "@/app/reviews/actions";
 export function ReviewForm({
   shiftId,
   subjectLabel,
+  targetWorkerId,
 }: {
   shiftId: string;
   subjectLabel: string;
+  targetWorkerId?: string;
 }) {
   const [rating, setRating] = useState(0);
 
@@ -21,6 +24,7 @@ export function ReviewForm({
     <form action={submitReview} className="card space-y-3">
       <div className="font-semibold text-ink-900">Оцените: {subjectLabel}</div>
       <input type="hidden" name="shiftId" value={shiftId} />
+      {targetWorkerId && <input type="hidden" name="targetWorkerId" value={targetWorkerId} />}
       <input type="hidden" name="rating" value={rating} />
 
       <div className="flex items-center gap-1">
@@ -50,9 +54,9 @@ export function ReviewForm({
         никто не увидит.
       </p>
 
-      <button className="btn-primary" disabled={rating === 0}>
+      <SubmitButton className="btn-primary" disabled={rating === 0} pendingLabel="Отправляем…">
         Отправить отзыв
-      </button>
+      </SubmitButton>
     </form>
   );
 }

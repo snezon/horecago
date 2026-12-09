@@ -121,7 +121,9 @@ export function InvitesAndRequestsView({
                       ? "Принято"
                       : inv.status === "EXPIRED"
                         ? "Просрочено"
-                        : "Ожидает"}
+                        : inv.status === "CANCELLED"
+                          ? "Отклонено"
+                          : "Ожидает"}
                   </span>
                 </div>
                 <div className="text-right">

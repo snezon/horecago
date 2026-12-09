@@ -19,12 +19,19 @@ export async function toggleApplicationPaid(formData: FormData) {
   const nextStatus = formData.get("paid") === "1" ? "PAID" : "READY";
   if (!applicationId) return;
 
+  const now = new Date();
   await prisma.application.updateMany({
     where: {
       id: applicationId,
       agencyId,
       status: "HIRED",
-      ...(nextStatus === "PAID" ? { outcome: { not: "NO_SHOW" } } : {}),
+      ...(nextStatus === "PAID"
+        ? {
+            supervisorConfirmedAt: { not: null },
+            outcome: { not: "NO_SHOW" },
+            shift: { shiftEnd: { lte: now } },
+          }
+        : {}),
     },
     data: {
       payoutStatus: nextStatus,

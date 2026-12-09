@@ -35,26 +35,42 @@ export async function applyToShift(formData: FormData) {
   if (!user.workerProfile.photoUrl) redirect("/profile?need=photo");
 
   // Финальный блок СБ (REJECTED) или Чёрный список отеля запрещают отклик
+  // (не раскрываем кандидату факт отказа СБ через query-параметр ?error=blocked)
   if (shift.orgId) {
     const elig = await checkWorkerEligibility(shift.orgId, user.id);
-    if (!elig.allowed) redirect(`/shift/${shiftId}?error=blocked`);
+    if (!elig.allowed) redirect(`/shift/${shiftId}`);
   }
 
-  // Повторное нажатие не должно порождать второе письмо заказчику, поэтому
-  // отличаем новый отклик от уже существующего, а не полагаемся на upsert.
+  // Повторное нажатие не должно порождать второе письмо или 500 P2002
   const existing = await prisma.application.findUnique({
     where: { shiftId_workerId: { shiftId, workerId: user.id } },
   });
-  const application =
-    existing ??
-    (await prisma.application.create({
-      data: {
-        shiftId,
-        workerId: user.id,
-        initiator: "WORKER",
-        payoutChannel: "JUMP_DIRECT",
-      },
-    }));
+  let application = existing;
+  if (!application) {
+    try {
+      application = await prisma.application.create({
+        data: {
+          shiftId,
+          workerId: user.id,
+          initiator: "WORKER",
+          payoutChannel: "JUMP_DIRECT",
+        },
+      });
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === "P2002") {
+        revalidatePath(`/shift/${shiftId}`);
+        return;
+      }
+      throw err;
+    }
+  }
+
+  // Сначала обновляем/создаём очередь СБ (в т.ч. перевод REVISION -> PENDING при повторной подаче),
+  // и только потом запускаем добор автонайма.
+  if (shift.orgId && (!existing || existing.status === "PENDING")) {
+    await ensurePendingClearance(shift.orgId, user.id);
+  }
 
   // Смена с авто-наймом, у которой окно сбора уже прошло, не ждёт человека:
   // подходящий отклик занимает свободное место сразу.
@@ -73,7 +89,6 @@ export async function applyToShift(formData: FormData) {
   if (!existing) {
     await notifyNewApplication(application.id);
     if (shift.orgId) {
-      await ensurePendingClearance(shift.orgId, user.id);
       await notifySecurityPending({
         orgId: shift.orgId,
         workerId: user.id,

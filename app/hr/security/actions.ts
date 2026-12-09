@@ -8,6 +8,37 @@ import { getHotelContext } from "@/lib/domain/permissions";
 import { parseLocalDateInput } from "@/lib/datetime";
 import { normalizeDigits, runCandidateVerification } from "@/lib/domain/verification";
 import { notifySecurityRejectedToAgency } from "@/lib/domain/operational-alerts";
+import { releaseHire } from "@/lib/domain/hiring";
+
+/**
+ * При финальном блоке СБ (`REJECTED`) или ЧС (`BLACKLIST`) отклоняет все
+ * открытые `PENDING`-отклики и снимает будущие ещё не начатые `HIRED`-смены в этом отеле.
+ */
+async function revokeUpcomingOrgShifts(orgId: string, workerId: string, actorUserId: string) {
+  const now = new Date();
+  await prisma.application.updateMany({
+    where: {
+      workerId,
+      status: "PENDING",
+      shift: { orgId },
+    },
+    data: { status: "REJECTED" },
+  });
+
+  const upcomingHired = await prisma.application.findMany({
+    where: {
+      workerId,
+      status: "HIRED",
+      checkedInAt: null,
+      outcome: null,
+      shift: { orgId, shiftStart: { gt: now } },
+    },
+    select: { id: true },
+  });
+  for (const app of upcomingHired) {
+    await releaseHire(app.id, actorUserId, orgId);
+  }
+}
 
 async function workerRelatedToOrg(workerId: string, orgId: string): Promise<boolean> {
   // 152-ФЗ: одностороннее приглашение HR (initiator="HR", status="PENDING") без согласия
@@ -113,6 +144,10 @@ export async function setSecurityStatus(formData: FormData) {
     },
   });
 
+  if (status === "REJECTED") {
+    await revokeUpcomingOrgShifts(ctx.org.id, workerId, user.id);
+  }
+
   if (status === "REVISION" || status === "REJECTED") {
     await notifySecurityRejectedToAgency({
       orgId: ctx.org.id,
@@ -151,6 +186,10 @@ export async function setWorkerListStatus(formData: FormData) {
     update: { listStatus, ...(gradeNote !== undefined ? { gradeNote } : {}) },
     create: { orgId: ctx.org.id, workerId, listStatus, gradeNote: gradeNote ?? null },
   });
+
+  if (listStatus === "BLACKLIST") {
+    await revokeUpcomingOrgShifts(ctx.org.id, workerId, user.id);
+  }
 
   revalidatePath("/hr/security");
   revalidatePath("/hr/checkin");

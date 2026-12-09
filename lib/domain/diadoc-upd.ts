@@ -226,6 +226,18 @@ function getAttr(tag: string, name: string): string {
     .replace(/&amp;/g, "&");
 }
 
+/** Линейное извлечение первого блока `<Tag...>...</Tag>` без ReDoS. */
+function sliceXmlBlock(xml: string, tagName: string): string {
+  const lower = xml.toLowerCase();
+  const open = `<${tagName.toLowerCase()}`;
+  const close = `</${tagName.toLowerCase()}>`;
+  const start = lower.indexOf(open);
+  if (start === -1) return "";
+  const end = lower.indexOf(close, start + open.length);
+  if (end === -1) return "";
+  return xml.slice(start, end + close.length);
+}
+
 /**
  * Парсит входящий XML УПД из Контур.Диадок (`ON_NSCHFDOPPR_*.xml`) для мгновенной
  * авто-сверки бухгалтерией против подтверждённого табеля отеля.
@@ -235,12 +247,12 @@ export function parseUpdXml(xml: string): ParsedUpdDocument {
   const docNumber = getAttr(sfMatch, "НомерДок");
   const docDate = getAttr(sfMatch, "ДатаДок");
 
-  const sellerBlock = xml.match(/<СвПрод(?=\s|\/|>)[\s\S]*?<\/СвПрод>/i)?.[0] ?? "";
+  const sellerBlock = sliceXmlBlock(xml, "СвПрод");
   const sellerTag = sellerBlock.match(/<СвЮЛУч(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
   const sellerName = getAttr(sellerTag, "НаимОрг");
   const sellerInn = getAttr(sellerTag, "ИННЮЛ");
 
-  const buyerBlock = xml.match(/<СвПокуп(?=\s|\/|>)[\s\S]*?<\/СвПокуп>/i)?.[0] ?? "";
+  const buyerBlock = sliceXmlBlock(xml, "СвПокуп");
   const buyerTag = buyerBlock.match(/<СвЮЛУч(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
   const buyerName = getAttr(buyerTag, "НаимОрг");
   const buyerInn = getAttr(buyerTag, "ИННЮЛ");
@@ -311,10 +323,18 @@ export interface UpdReconciliationResult {
 export function reconcileUpdWithTimesheet(
   upd: ParsedUpdDocument,
   agencies: AgencyTimesheetSummary[],
+  expectedBuyerInn?: string | null,
 ): UpdReconciliationResult {
-  const matched =
-    agencies.find((a) => a.agencyInn && upd.sellerInn && a.agencyInn === upd.sellerInn) ??
-    (agencies.length === 1 ? agencies[0] : undefined);
+  const matchedByInn = agencies.find(
+    (a) => a.agencyInn && upd.sellerInn && a.agencyInn === upd.sellerInn,
+  );
+  // Не подставляем единственное агентство, если оба ИНН указаны и явно не совпадают
+  const singleFallback =
+    agencies.length === 1 &&
+    !(agencies[0].agencyInn && upd.sellerInn && agencies[0].agencyInn !== upd.sellerInn)
+      ? agencies[0]
+      : undefined;
+  const matched = matchedByInn ?? singleFallback;
 
   if (!matched) {
     return {
@@ -344,7 +364,7 @@ export function reconcileUpdWithTimesheet(
     const lowerName = l.name.toLowerCase();
     const candidates = matched.groupedLines.map((g, idx) => ({ g, idx }));
 
-    // Приоритет: 1) ЦФО + услуга/ставка (не использована), 2) ЦФО + ставка, 3) ЦФО (не использована), 4) первое совпадение по ЦФО
+    // Все уровни сопоставления строго исключают уже использованные строки (!usedIndices.has(idx))
     const pick =
       candidates.find(
         ({ g, idx }) =>
@@ -361,8 +381,7 @@ export function reconcileUpdWithTimesheet(
       candidates.find(
         ({ g, idx }) =>
           !usedIndices.has(idx) && lowerName.includes(g.departmentName.toLowerCase()),
-      ) ??
-      candidates.find(({ g }) => lowerName.includes(g.departmentName.toLowerCase()));
+      );
 
     if (pick) usedIndices.add(pick.idx);
     const match = pick?.g;
@@ -370,7 +389,14 @@ export function reconcileUpdWithTimesheet(
     const systemRate = match?.hourlyRate ?? null;
     const hoursDiff = Math.round((l.hours - systemHours) * 100) / 100;
     const rateDiff = systemRate != null ? Math.round((l.hourlyRate - systemRate) * 100) / 100 : l.hourlyRate;
-    const ok = Boolean(match) && Math.abs(hoursDiff) < 0.01 && Math.abs(rateDiff) < 0.01;
+    const lineSubtotalOk = match ? Math.abs(l.subtotal - match.subtotal) < 0.01 : false;
+    const lineTotalWithVatOk = match ? Math.abs(l.totalWithVat - match.totalWithVat) < 0.01 : false;
+    const ok =
+      Boolean(match) &&
+      Math.abs(hoursDiff) < 0.01 &&
+      Math.abs(rateDiff) < 0.01 &&
+      lineSubtotalOk &&
+      lineTotalWithVatOk;
     return {
       updLine: l,
       matchedDepartment: match?.departmentName ?? null,
@@ -385,9 +411,17 @@ export function reconcileUpdWithTimesheet(
   const hoursDiff = Math.round((upd.totalHours - matched.totalHours) * 100) / 100;
   const subtotalDiff = Math.round((upd.subtotal - matched.subtotal) * 100) / 100;
   const totalWithVatDiff = Math.round((upd.totalWithVat - matched.totalWithVat) * 100) / 100;
+  const buyerInnOk = !(
+    expectedBuyerInn &&
+    upd.buyerInn &&
+    expectedBuyerInn.replace(/\D/g, "") !== upd.buyerInn.replace(/\D/g, "")
+  );
   const exact =
+    buyerInnOk &&
     Math.abs(hoursDiff) < 0.01 &&
     Math.abs(subtotalDiff) < 0.01 &&
+    Math.abs(totalWithVatDiff) < 0.01 &&
+    usedIndices.size === matched.groupedLines.length &&
     lineChecks.every((c) => c.ok);
 
   return {
