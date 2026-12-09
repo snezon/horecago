@@ -48,6 +48,15 @@ function parseWorkerFormData(formData: FormData) {
 export async function addAgencyWorker(formData: FormData) {
   const { agencyId } = await requireAgencyContext();
 
+  const rl = checkRateLimit({
+    key: `agency-worker-add:${agencyId}`,
+    windowMs: 10 * 60_000,
+    max: 30,
+  });
+  if (!rl.allowed) {
+    redirect("/agency/workers?error=validation");
+  }
+
   const parsed = parseWorkerFormData(formData);
   if (!parsed.success) {
     redirect("/agency/workers?error=missing_fields");
@@ -109,6 +118,14 @@ export async function addAgencyWorker(formData: FormData) {
     }
   }
   if (worker && !activeForThisAgency) {
+    // SEC-4: неверифицированное агентство не может пробивать и слать запросы существующим пользователям платформы
+    const agencyOrg = await prisma.org.findUnique({
+      where: { id: agencyId },
+      select: { name: true, verified: true },
+    });
+    if (!agencyOrg?.verified) {
+      redirect("/agency/workers?error=validation");
+    }
     // Если работник ранее явно отозвал согласие (<7 дней назад), не спамим повторным запросом
     const sevenDaysMs = 7 * 86_400_000;
     if (
@@ -118,10 +135,6 @@ export async function addAgencyWorker(formData: FormData) {
     ) {
       redirect("/agency/workers?error=cooldown&tab=invited");
     }
-    const agencyOrg = await prisma.org.findUnique({
-      where: { id: agencyId },
-      select: { name: true },
-    });
     await prisma.representation.upsert({
       where: { workerId_agencyId: { workerId: worker.id, agencyId } },
       update: { status: "PENDING" },
@@ -507,7 +520,31 @@ export async function removeAgencyWorker(formData: FormData) {
   const workerId = String(formData.get("workerId") ?? "").trim();
   if (!workerId) redirect("/agency/workers");
 
-  await revokeRepresentation(workerId, agencyId);
+  // UX-7: если агентство отменяет собственный неподтверждённый запрос (PENDING),
+  // удаляем PENDING-связь без выставления REVOKED, чтобы не срабатывал 7-дневный бан
+  const rep = await prisma.representation.findUnique({
+    where: { workerId_agencyId: { workerId, agencyId } },
+    select: { status: true },
+  });
+  if (rep?.status === "PENDING") {
+    await prisma.$transaction(async (tx) => {
+      await tx.representation.deleteMany({
+        where: { workerId, agencyId, status: "PENDING" },
+      });
+      const w = await tx.user.findUnique({
+        where: { id: workerId },
+        select: { email: true },
+      });
+      if (w) {
+        await tx.agencyInvite.updateMany({
+          where: { agencyId, email: w.email, status: "PENDING" },
+          data: { status: "CANCELLED" },
+        });
+      }
+    });
+  } else {
+    await revokeRepresentation(workerId, agencyId);
+  }
 
   revalidatePath("/agency/workers");
   revalidatePath("/agency/shifts");
@@ -521,21 +558,35 @@ export async function removeAgencyWorker(formData: FormData) {
 export async function adoptSelfRegisteredWorker(formData: FormData) {
   const { agencyId } = await requireAgencyContext();
 
+  const rl = checkRateLimit({
+    key: `agency-adopt:${agencyId}`,
+    windowMs: 10 * 60_000,
+    max: 30,
+  });
+  if (!rl.allowed) redirect("/agency/workers?tab=invited");
+
   const workerId = String(formData.get("workerId") ?? "").trim();
   if (!workerId) redirect("/agency/workers");
 
   const [worker, agencyOrg, existingRep] = await Promise.all([
     prisma.user.findFirst({
-      where: { id: workerId, role: "WORKER" },
+      where: {
+        id: workerId,
+        role: "WORKER",
+        // SEC-4: приглашать можно только публичных соискателей с согласием ПДн (не скрытых и не чужие заглушки)
+        consentedAt: { not: null },
+        NOT: { email: { endsWith: "@agency.horecago.local" } },
+        workerProfile: { isLookingForWork: true },
+      },
       select: { id: true },
     }),
-    prisma.org.findUnique({ where: { id: agencyId }, select: { name: true } }),
+    prisma.org.findUnique({ where: { id: agencyId }, select: { name: true, verified: true } }),
     prisma.representation.findUnique({
       where: { workerId_agencyId: { workerId, agencyId } },
       select: { status: true, revokedAt: true },
     }),
   ]);
-  if (!worker) redirect("/agency/workers");
+  if (!worker || !agencyOrg?.verified) redirect("/agency/workers");
 
   if (existingRep?.status !== "ACTIVE") {
     // 7-дневный cooldown после отзыва согласия работником (152-ФЗ, M-14)

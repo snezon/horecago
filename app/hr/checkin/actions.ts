@@ -26,6 +26,9 @@ async function loadAuthorizedApp(appId: string) {
     },
   });
   if (!app || app.status !== "HIRED") return null;
+  if (app.shift.status === "CANCELLED") return null;
+  // FIN-3: запрещаем сотруднику отеля отмечать чекин/подтверждать часы самому себе
+  if (app.workerId === user.id) return null;
   if (app.shift.orgId !== ctx.org.id) return null;
   if (!canAccessDepartment(ctx, app.shift.department?.name)) return null;
 

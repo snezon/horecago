@@ -54,21 +54,28 @@ export async function GET(req: NextRequest) {
 
   const isEmailChange = link.purpose === "EMAIL_CHANGE";
   const isRegisterVerify = link.purpose === "REGISTER_VERIFY";
-  const pageTitle = isEmailChange
-    ? "Подтвердите смену почты"
-    : isRegisterVerify
-      ? "Подтвердите регистрацию"
-      : "Подтвердите вход";
-  const pageDesc = isEmailChange
-    ? `Нажмите кнопку ниже, чтобы привязать адрес <span class="email">${escapeHtml(link.email)}</span> к существующему аккаунту Horeca.tech. Если вы не запрашивали смену почты — закройте эту страницу.`
-    : isRegisterVerify
-      ? `Нажмите кнопку ниже, чтобы подтвердить почту <span class="email">${escapeHtml(link.email)}</span> и активировать новый аккаунт с паролем. Если вы не регистрировались — закройте эту страницу.`
-      : `Нажмите кнопку ниже, чтобы войти под адресом <span class="email">${escapeHtml(link.email)}</span>.`;
-  const buttonText = isEmailChange
-    ? "Подтвердить смену почты"
-    : isRegisterVerify
-      ? "Подтвердить регистрацию"
-      : "Войти в Horeca.tech";
+  const isPasswordReset = link.purpose === "PASSWORD_RESET";
+  const pageTitle = isPasswordReset
+    ? "Сброс пароля"
+    : isEmailChange
+      ? "Подтвердите смену почты"
+      : isRegisterVerify
+        ? "Подтвердите регистрацию"
+        : "Подтвердите вход";
+  const pageDesc = isPasswordReset
+    ? `Нажмите кнопку ниже, чтобы сбросить старый пароль для аккаунта <span class="email">${escapeHtml(link.email)}</span> и задать новый. Если вы не запрашивали сброс пароля — закройте эту страницу.`
+    : isEmailChange
+      ? `Нажмите кнопку ниже, чтобы привязать адрес <span class="email">${escapeHtml(link.email)}</span> к существующему аккаунту Horeca.tech. Если вы не запрашивали смену почты — закройте эту страницу.`
+      : isRegisterVerify
+        ? `Нажмите кнопку ниже, чтобы подтвердить почту <span class="email">${escapeHtml(link.email)}</span> и активировать новый аккаунт с паролем. Если вы не регистрировались — закройте эту страницу.`
+        : `Нажмите кнопку ниже, чтобы войти под адресом <span class="email">${escapeHtml(link.email)}</span>.`;
+  const buttonText = isPasswordReset
+    ? "Сбросить пароль"
+    : isEmailChange
+      ? "Подтвердить смену почты"
+      : isRegisterVerify
+        ? "Подтвердить регистрацию"
+        : "Войти в Horeca.tech";
 
   const html = `<!doctype html>
 <html lang="ru">

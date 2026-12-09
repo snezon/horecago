@@ -236,14 +236,20 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
   });
 
   const pendingRequests: PendingRepresentationRow[] = pendingReps.map((r) => {
-    const displayName = r.worker.name || "Исполнитель";
+    // SEC-4: до получения согласия 152-ФЗ маскируем ФИО до «Имя Ф.»
+    const rawName = (r.worker.name ?? "").trim();
+    const parts = rawName.split(/\s+/).filter(Boolean);
+    const maskedName =
+      parts.length >= 2
+        ? `${parts[0]} ${parts[1][0].toUpperCase()}.`
+        : parts[0] || "Исполнитель";
     const digits = (r.worker.phone ?? "").replace(/\D/g, "");
     const maskedPhone = digits.length >= 4 ? `+7 *** ***-**-${digits.slice(-2)}` : null;
     return {
       id: r.id,
       workerId: r.workerId,
-      name: displayName,
-      initials: initialsOf(displayName),
+      name: maskedName,
+      initials: initialsOf(rawName || "Исполнитель"),
       maskedPhone,
       createdAtLabel: r.createdAt.toLocaleDateString("ru-RU", {
         day: "numeric",

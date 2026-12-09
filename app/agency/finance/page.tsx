@@ -98,6 +98,7 @@ export default async function AgencyFinancePage({
         agencyId,
         status: "HIRED",
         shift: {
+          status: { not: "CANCELLED" },
           shiftStart: { gte: period.start, lte: period.end },
         },
       },
@@ -121,7 +122,17 @@ export default async function AgencyFinancePage({
   const monthEnd = period.end;
   const monthLabel = period.label;
 
-  const accruals: AccrualRow[] = applications.map((a) => {
+  const linkByHotel = new Map(links.map((l) => [l.clientOrgId, l]));
+  const roundMoney = (n: number) => Math.round(n * 100) / 100;
+
+  type AccrualWithSnapshot = AccrualRow & {
+    vatRate: number;
+    commissionPct: number;
+    vatAmount: number;
+    commissionAmount: number;
+  };
+
+  const accrualsWithSnap: AccrualWithSnapshot[] = applications.map((a) => {
     const isNoShow = a.outcome === "NO_SHOW";
     const plannedH = plannedHoursOf({
       kind: a.shift.kind,
@@ -140,11 +151,20 @@ export default async function AgencyFinancePage({
           )
         : Math.round((hasFact ? a.actualMinutes! / 60 : plannedH) * 100) / 100;
     const hourlyRate = effectiveHourlyRate(
-      { quotedHourlyRate: a.quotedHourlyRate },
+      {
+        quotedHourlyRate: a.quotedHourlyRate,
+        snapshotHourlyRate: a.snapshotHourlyRate,
+      },
       a.shift,
     );
-    const roundMoney = (n: number) => Math.round(n * 100) / 100;
     const grossAmount = isNoShow ? 0 : roundMoney(hours * hourlyRate);
+    const hotelId = a.shift.org?.id || "";
+    const hotelLink = hotelId ? linkByHotel.get(hotelId) : undefined;
+    // Используем замороженные на момент найма НДС и комиссию (FIN-2), чтобы экран агентства сходился с табелем/УПД отеля
+    const vatRate = a.snapshotVatRate ?? hotelLink?.vatRate ?? 0;
+    const commissionPct = a.snapshotCommissionPct ?? hotelLink?.commissionPct ?? 3;
+    const vatAmount = roundMoney((grossAmount * vatRate) / 100);
+    const commissionAmount = roundMoney((grossAmount * commissionPct) / 100);
 
     let payoutState: AccrualRow["payoutState"];
     if (isNoShow) {
@@ -166,9 +186,9 @@ export default async function AgencyFinancePage({
       workerName: a.worker.name || "Исполнитель",
       shiftTitle: a.shift.title,
       positionName: a.shift.position.name,
-      hotelId: a.shift.org?.id || "",
+      hotelId,
       hotelName: a.shift.org?.name || "Отель",
-      departmentName: a.shift.department?.name ?? null,
+      departmentName: a.snapshotDepartmentName ?? a.shift.department?.name ?? null,
       dateLabel: a.shift.shiftStart.toLocaleDateString("ru-RU", {
         day: "numeric",
         month: "short",
@@ -180,8 +200,16 @@ export default async function AgencyFinancePage({
       hourlyRate,
       grossAmount,
       payoutState,
+      vatRate,
+      commissionPct,
+      vatAmount,
+      commissionAmount,
     };
   });
+
+  const accruals: AccrualRow[] = accrualsWithSnap.map(
+    ({ vatRate: _v, commissionPct: _c, vatAmount: _va, commissionAmount: _ca, ...row }) => row,
+  );
 
   // Объединяем отели-партнёры по договору и отели с открытого рынка,
   // по которым у агентства уже есть подтверждённые или назначенные смены.
@@ -195,7 +223,6 @@ export default async function AgencyFinancePage({
     paymentDays: number;
   };
   const hotelTermsMap = new Map<string, HotelTerms>();
-  const linkByHotel = new Map(links.map((l) => [l.clientOrgId, l]));
   for (const l of links) {
     if (!l.active) continue;
     hotelTermsMap.set(l.clientOrgId, {
@@ -224,9 +251,8 @@ export default async function AgencyFinancePage({
     }
   }
 
-  const roundMoney = (n: number) => Math.round(n * 100) / 100;
   const hotels: HotelPayoutSummary[] = Array.from(hotelTermsMap.values()).map((l) => {
-    const hotelRows = accruals.filter((a) => a.hotelId === l.hotelId);
+    const hotelRows = accrualsWithSnap.filter((a) => a.hotelId === l.hotelId);
     const confirmed = hotelRows.filter(
       (a) =>
         a.payoutState === "TO_PAY" ||
@@ -240,16 +266,15 @@ export default async function AgencyFinancePage({
 
     const confirmedHours = roundMoney(confirmed.reduce((s, r) => s + r.hours, 0));
     const baseAmount = roundMoney(confirmed.reduce((s, r) => s + r.grossAmount, 0));
-    const vatAmount = roundMoney((baseAmount * l.vatRate) / 100);
+    const vatAmount = roundMoney(confirmed.reduce((s, r) => s + r.vatAmount, 0));
     const totalWithVat = roundMoney(baseAmount + vatAmount);
-    const commissionAmount = roundMoney((baseAmount * l.commissionPct) / 100);
+    const commissionAmount = roundMoney(confirmed.reduce((s, r) => s + r.commissionAmount, 0));
     const netReceivable = Math.max(0, roundMoney(totalWithVat - commissionAmount));
 
     const paidBase = roundMoney(paidRows.reduce((s, r) => s + r.grossAmount, 0));
-    const paidNet = Math.max(
-      0,
-      roundMoney(paidBase + roundMoney((paidBase * l.vatRate) / 100) - roundMoney((paidBase * l.commissionPct) / 100)),
-    );
+    const paidVat = roundMoney(paidRows.reduce((s, r) => s + r.vatAmount, 0));
+    const paidComm = roundMoney(paidRows.reduce((s, r) => s + r.commissionAmount, 0));
+    const paidNet = Math.max(0, roundMoney(paidBase + paidVat - paidComm));
     const unpaidNet = Math.max(0, roundMoney(netReceivable - paidNet));
 
     const paymentStatus: HotelPayoutSummary["paymentStatus"] =

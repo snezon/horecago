@@ -35,7 +35,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   role: "Выберите вашу роль.",
 };
 
-type Mode = "password" | "magic" | "code";
+type Mode = "password" | "magic" | "code" | "reset";
 
 function LoginForm() {
   const params = useSearchParams();
@@ -48,7 +48,7 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [joinCode, setJoinCode] = useState((params.get("code") ?? "").toUpperCase());
   const [joinNote, setJoinNote] = useState("");
-  const [sent, setSent] = useState<{ url?: string; deliveryId?: string } | null>(null);
+  const [sent, setSent] = useState<{ url?: string; deliveryId?: string; isReset?: boolean } | null>(null);
   const [bounce, setBounce] = useState<{ reason: string | null; raw: string | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(
@@ -63,15 +63,17 @@ function LoginForm() {
     setSuccessNote(null);
 
     const payload =
-      mode === "magic"
-        ? { email, role, ...(nextPath ? { next: nextPath } : {}) }
-        : {
-            email,
-            password,
-            ...(mode === "code" && joinCode.trim()
-              ? { joinCode: joinCode.trim(), joinNote: joinNote.trim() || undefined }
-              : {}),
-          };
+      mode === "reset"
+        ? { email, intent: "reset_password" }
+        : mode === "magic"
+          ? { email, role, ...(nextPath ? { next: nextPath } : {}) }
+          : {
+              email,
+              password,
+              ...(mode === "code" && joinCode.trim()
+                ? { joinCode: joinCode.trim(), joinNote: joinNote.trim() || undefined }
+                : {}),
+            };
 
     try {
       const res = await fetch("/api/auth/login", {
@@ -105,7 +107,7 @@ function LoginForm() {
           (j.role === "HR" ? "/hr" : j.role === "AGENCY" ? "/agency/shifts" : "/feed");
         return;
       }
-      setSent({ url: j.url, deliveryId: j.deliveryId });
+      setSent({ url: j.url, deliveryId: j.deliveryId, isReset: Boolean(j.resetSent) });
     } catch {
       setError("Ошибка сети. Проверьте подключение и попробуйте ещё раз.");
     } finally {
@@ -164,9 +166,20 @@ function LoginForm() {
               <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#ECFCCB] text-[#3F6212]">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
-              <h1 className="text-xl font-medium text-[#111111]">Ссылка для входа отправлена</h1>
+              <h1 className="text-xl font-medium text-[#111111]">
+                {sent.isReset ? "Ссылка для сброса пароля отправлена" : "Ссылка для входа отправлена"}
+              </h1>
               <p className="text-sm font-light text-black/55">
-                Проверьте почту <span className="font-medium text-[#111111]">{email}</span>
+                {sent.isReset ? (
+                  <>
+                    Если аккаунт <span className="font-medium text-[#111111]">{email}</span> зарегистрирован,
+                    мы отправили на него одноразовую ссылку для сброса пароля.
+                  </>
+                ) : (
+                  <>
+                    Проверьте почту <span className="font-medium text-[#111111]">{email}</span>
+                  </>
+                )}
               </p>
               {sent.url && (
                 <div className="rounded-2xl bg-[#F4F4F5] p-3 text-left">
@@ -242,7 +255,7 @@ function LoginForm() {
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                     required
-                    placeholder="COSMOS-4821"
+                    placeholder="HOTEL-4821"
                     className="w-full rounded-xl bg-white border border-black/[0.08] pl-9 pr-3 py-2 text-sm font-mono uppercase tracking-wider text-[#111111] focus:outline-none focus:ring-2 focus:ring-[#5250F7]/25"
                   />
                 </div>
@@ -301,9 +314,24 @@ function LoginForm() {
             </div>
           </div>
 
-          {mode !== "magic" && (
+          {mode !== "magic" && mode !== "reset" && (
             <div>
-              <label className="block text-xs font-medium text-black/65 mb-1.5">Пароль *</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-black/65">Пароль *</label>
+                {mode === "password" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("reset");
+                      setError(null);
+                      setSuccessNote(null);
+                    }}
+                    className="text-xs font-medium text-[#4F46E5] hover:underline"
+                  >
+                    Забыли пароль?
+                  </button>
+                )}
+              </div>
               <div className="relative">
                 <Lock className="w-4 h-4 text-black/35 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -316,6 +344,22 @@ function LoginForm() {
                   className="input !pl-10 !text-sm"
                 />
               </div>
+            </div>
+          )}
+
+          {mode === "reset" && (
+            <div className="rounded-2xl bg-[#F4F4F5] px-3.5 py-2.5 text-xs text-black/65 flex items-center justify-between gap-2">
+              <span>Отправим на почту одноразовую ссылку для сброса пароля (действует 30 минут).</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("password");
+                  setError(null);
+                }}
+                className="shrink-0 font-medium text-[#111111] underline"
+              >
+                Назад
+              </button>
             </div>
           )}
 
@@ -336,12 +380,16 @@ function LoginForm() {
             className="w-full rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white py-3 text-sm font-medium transition-colors disabled:opacity-55"
           >
             {loading
-              ? "Входим…"
-              : mode === "magic"
-                ? "Отправить ссылку для входа"
-                : mode === "code"
-                  ? "Войти и присоединиться"
-                  : "Войти"}
+              ? mode === "reset"
+                ? "Отправляем…"
+                : "Входим…"
+              : mode === "reset"
+                ? "Отправить ссылку для сброса"
+                : mode === "magic"
+                  ? "Отправить ссылку для входа"
+                  : mode === "code"
+                    ? "Войти и присоединиться"
+                    : "Войти"}
           </button>
         </form>
 

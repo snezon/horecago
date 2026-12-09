@@ -70,7 +70,7 @@ describe("canViewDocumentUrl", () => {
   it("агентство видит документ своего представленного работника", async () => {
     const worker = await makeWorkerWithDoc();
     const owner = await prisma.user.create({
-      data: { email: "owner@example.com", role: "AGENCY" },
+      data: { email: "owner@example.com", role: "AGENCY", emailVerifiedAt: new Date() },
     });
     const agency = await createOrg({
       type: "AGENCY", name: "Кадры", ownerUserId: owner.id,
@@ -107,7 +107,7 @@ describe("canViewDocumentUrl", () => {
       data: { email: "owner2@example.com", role: "AGENCY" },
     });
     const manager = await prisma.user.create({
-      data: { email: "manager@example.com", role: "AGENCY" },
+      data: { email: "manager@example.com", role: "AGENCY", emailVerifiedAt: new Date() },
     });
     const agency = await createOrg({
       type: "AGENCY", name: "Кадры-2", ownerUserId: owner.id,
@@ -171,7 +171,7 @@ describe("canViewWorkerDocuments", () => {
   it("агентство с активным представительством — видит", async () => {
     const worker = await makeWorkerWithDoc();
     const owner = await prisma.user.create({
-      data: { email: "owner5@example.com", role: "AGENCY" },
+      data: { email: "owner5@example.com", role: "AGENCY", emailVerifiedAt: new Date() },
     });
     const agency = await createOrg({
       type: "AGENCY", name: "Кадры-5", ownerUserId: owner.id,

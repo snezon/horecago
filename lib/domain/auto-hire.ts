@@ -145,11 +145,15 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
       const busy = await busyWorkerIds(shift.shiftStart, shift.shiftEnd, shift.id);
       let hiredHere = 0;
       let hitNoSeats = false;
+      const appById = new Map(shift.applications.map((a) => [a.id, a]));
       for (const candidate of rankCandidates(candidatesOf(shift, busy))) {
         if (hiredHere >= seats) break;
+        const appRow = appById.get(candidate.applicationId);
         const result = await hireApplication(candidate.applicationId, undefined, undefined, {
           now,
           disallowInitiator: "HR",
+          // FIN-1: атомарная проверка ставки внутри транзакции авто-найма (защита от подмены на лету)
+          expectedQuotedHourlyRate: appRow?.quotedHourlyRate ?? null,
         });
         if (result === "HIRED") {
           hired.push(candidate.applicationId);
@@ -245,6 +249,7 @@ export async function autoHireOnApplication(
     (await hireApplication(applicationId, undefined, undefined, {
       now,
       disallowInitiator: "HR",
+      expectedQuotedHourlyRate: application.quotedHourlyRate ?? null,
     })) === "HIRED";
   if (hired) await notifyHired(applicationId);
   return hired;

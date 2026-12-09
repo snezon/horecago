@@ -286,6 +286,12 @@ export async function lookupContractorInJump(params: {
       };
       const foundItem = data.items?.[0] ?? data.item;
       if (foundItem?.id) {
+        // FIN-5: при fallback-поиске по телефону проверяем совпадение ИНН,
+        // чтобы не привязать чужого контрагента со старым номером телефона
+        const foundInn = (foundItem.inn ?? "").replace(/\D/g, "");
+        if (inn.length === 12 && foundInn && foundInn !== inn) {
+          continue;
+        }
         item = foundItem;
         break;
       }
@@ -395,7 +401,9 @@ export async function syncContractorToJump(
       resolveJumpAgentId(baseUrl, apiKey),
     ]);
 
-    if (existing.found && existing.contractorId) {
+    const existingInn = (existing.inn ?? "").replace(/\D/g, "");
+    const payloadInn = payload.inn.replace(/\D/g, "");
+    if (existing.found && existing.contractorId && (!existingInn || existingInn === payloadInn)) {
       return {
         mode: "LIVE",
         ok: true,

@@ -85,9 +85,12 @@ export async function markHotelPayoutPaid(formData: FormData) {
       status: "HIRED",
       supervisorConfirmedAt: { not: null },
       outcome: { not: "NO_SHOW" },
-      payoutStatus: { not: "PROCESSING" },
+      // FIN-7: при снятии отметки оплаты (paid=0 -> READY) откатываем только PAID, не трогая PENDING
+      payoutStatus:
+        nextStatus === "READY" ? "PAID" : { notIn: ["PROCESSING", "PAID"] },
       shift: {
         orgId: hotelId,
+        status: { not: "CANCELLED" },
         shiftStart: { gte: parsedFrom, lte: parsedTo },
       },
     },

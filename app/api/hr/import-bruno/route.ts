@@ -131,7 +131,6 @@ export async function POST(req: Request) {
     );
     // При неоднозначном совпадении (>1 смены в этот день) не перезаписываем случайную
     const match = candidates.length === 1 ? candidates[0] : undefined;
-    if (match) usedAppIds.add(match.id);
 
     // Пересчитываем аномалии с учётом плановой длительности найденной смены (OVER_PLANNED)
     const anomalies = match
@@ -145,6 +144,11 @@ export async function POST(req: Request) {
       : row.anomalies;
 
     const hasHardAnomaly = anomalies.some((an) => an.severity === "error");
+    // FIN-8: резервируем слот смены только для строки без критической аномалии,
+    // чтобы случайный 1-минутный пинг не блокировал нормальную 10-часовую строку того же сотрудника
+    if (match && !hasHardAnomaly) {
+      usedAppIds.add(match.id);
+    }
     const isFutureShift = Boolean(match && match.shift.shiftStart.getTime() > now.getTime());
 
     let applied = false;

@@ -63,14 +63,22 @@ export async function requestPasswordReset(formData: FormData) {
 
   const magicRole =
     user.role === "AGENCY" ? "AGENCY" : user.role === "HR" ? "CLIENT" : "WORKER";
-  await createMagicLink(
-    user.email,
-    magicRole,
-    undefined,
-    30,
-    `${basePath}?password=reset_ready`,
-    { purpose: "PASSWORD_RESET", targetUserId: user.id },
-  ).catch(() => {});
+  try {
+    const { delivery } = await createMagicLink(
+      user.email,
+      magicRole,
+      undefined,
+      30,
+      `${basePath}?password=reset_ready`,
+      { purpose: "PASSWORD_RESET", targetUserId: user.id },
+    );
+    if (!delivery.ok) {
+      redirect(`${basePath}?password=reset_failed`);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === "NEXT_REDIRECT") throw err;
+    redirect(`${basePath}?password=reset_failed`);
+  }
 
   redirect(`${basePath}?password=reset_sent`);
 }

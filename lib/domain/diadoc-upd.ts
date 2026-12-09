@@ -239,15 +239,33 @@ export interface ParsedUpdDocument {
 }
 
 function getAttr(tag: string, name: string): string {
-  const re = new RegExp(`${name}="([^"]*)"`, "i");
+  const re = new RegExp(`${name}=(?:"([^"]*)"|'([^']*)')`, "i");
   const m = tag.match(re);
   if (!m) return "";
-  return m[1]
+  return (m[1] ?? m[2] ?? "")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
+}
+
+function parseOptionalNumberAttr(tag: string, name: string): number | null {
+  const raw = getAttr(tag, name).trim().replace(",", ".");
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Нормализует ставку НДС из атрибута НалСт (например "без НДС", "0%", "20%", "20/120") в целое число %. */
+function parseUpdVatRate(raw: string): number | null {
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes("без ндс") || s === "0%" || s === "0") return 0;
+  const m = s.match(/^(\d{1,2})(?:\/\d{2,3})?%?$/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : null;
 }
 
 /** Линейное извлечение первого блока `<Tag...>...</Tag>` без ReDoS. */
@@ -322,12 +340,17 @@ export function parseUpdXml(xml: string): ParsedUpdDocument {
   }
 
   const totalTag = xml.match(/<ВсегоОпл(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
+  // FIN-11: явный 0.00 в <ВсегоОпл> не должен молча подменяться суммой строк через `||`
+  const parsedSubtotalAttr = parseOptionalNumberAttr(totalTag, "СтТовБезНДСВсего");
+  const parsedTotalWithVatAttr = parseOptionalNumberAttr(totalTag, "СтТовУчНалВсего");
   const subtotal =
-    Number(getAttr(totalTag, "СтТовБезНДСВсего")) ||
-    lines.reduce((acc, l) => acc + l.subtotal, 0);
+    parsedSubtotalAttr !== null
+      ? parsedSubtotalAttr
+      : lines.reduce((acc, l) => acc + l.subtotal, 0);
   const totalWithVat =
-    Number(getAttr(totalTag, "СтТовУчНалВсего")) ||
-    lines.reduce((acc, l) => acc + l.totalWithVat, 0);
+    parsedTotalWithVatAttr !== null
+      ? parsedTotalWithVatAttr
+      : lines.reduce((acc, l) => acc + l.totalWithVat, 0);
   const totalHours = Math.round(lines.reduce((acc, l) => acc + l.hours, 0) * 100) / 100;
 
   return {
@@ -453,12 +476,16 @@ export function reconcileUpdWithTimesheet(
     const rateDiff = systemRate != null ? Math.round((l.hourlyRate - systemRate) * 100) / 100 : l.hourlyRate;
     const lineSubtotalOk = match ? Math.abs(l.subtotal - match.subtotal) < 0.01 : false;
     const lineTotalWithVatOk = match ? Math.abs(l.totalWithVat - match.totalWithVat) < 0.01 : false;
+    // FIN-11: сверяем ставку НДС (НалСт), если она указана в строке УПД
+    const parsedLineVat = parseUpdVatRate(l.vatRate);
+    const lineVatRateOk = parsedLineVat === null || parsedLineVat === matched.vatRate;
     const ok =
       Boolean(match) &&
       Math.abs(hoursDiff) < 0.01 &&
       Math.abs(rateDiff) < 0.01 &&
       lineSubtotalOk &&
-      lineTotalWithVatOk;
+      lineTotalWithVatOk &&
+      lineVatRateOk;
     return {
       updLine: l,
       matchedDepartment: match?.departmentName ?? null,

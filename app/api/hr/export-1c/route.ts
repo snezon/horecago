@@ -42,6 +42,10 @@ export async function GET(req: Request) {
     if (!myAgencyId || !clientOrgIdParam) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     }
+    // SEC-7: 152-ФЗ — выгрузка ФИО и телефонов в 1С для агентства требует подтверждённой почты или верифицированного агентства
+    if (!(await canAccessSensitiveWorkerPii(user.id, myAgencyId))) {
+      return NextResponse.json({ error: "EMAIL_OR_ORG_VERIFICATION_REQUIRED" }, { status: 403 });
+    }
     const link = await prisma.hotelAgencyLink.findUnique({
       where: {
         clientOrgId_agencyOrgId: { clientOrgId: clientOrgIdParam, agencyOrgId: myAgencyId },

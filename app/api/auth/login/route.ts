@@ -29,11 +29,63 @@ export async function POST(req: NextRequest) {
     joinCode?: unknown;
     joinNote?: unknown;
     next?: unknown;
+    intent?: unknown;
   }>(req);
   if (!parsedBody.ok) return parsedBody.response;
-  const { email, role, password, joinCode, joinNote, next } = parsedBody.data;
+  const { email, role, password, joinCode, joinNote, next, intent } = parsedBody.data;
   if (!email || typeof email !== "string") {
     return NextResponse.json({ error: "Email required" }, { status: 400 });
+  }
+
+  // UX-3: сброс забытого пароля прямо со страницы /login (нейтральный ответ без энумерации email)
+  if (intent === "reset_password") {
+    if (isDisallowedPublicEmail(email)) {
+      return NextResponse.json({ error: "Укажите корректную почту" }, { status: 400 });
+    }
+    const normalizedEmail = email.toLowerCase().trim();
+    const resetRl = checkRateLimit({
+      key: `login-reset:${normalizedEmail}`,
+      windowMs: 10 * 60_000,
+      max: 3,
+    });
+    if (!resetRl.allowed) {
+      return NextResponse.json({ error: "locked" }, { status: 429 });
+    }
+    const existingUser = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, role: true },
+    });
+    if (existingUser) {
+      const magicRole =
+        existingUser.role === "AGENCY"
+          ? "AGENCY"
+          : existingUser.role === "HR"
+            ? "CLIENT"
+            : "WORKER";
+      const targetPath =
+        existingUser.role === "AGENCY"
+          ? "/agency/settings?password=reset_ready"
+          : "/profile?password=reset_ready";
+      const { url, delivery } = await createMagicLink(
+        normalizedEmail,
+        magicRole,
+        undefined,
+        30,
+        targetPath,
+        { purpose: "PASSWORD_RESET", targetUserId: existingUser.id },
+      );
+      if (!delivery.ok) {
+        return NextResponse.json({ error: "mail" }, { status: 502 });
+      }
+      const exposeDevUrl = process.env.NODE_ENV === "development" && !process.env.SMTP_HOST;
+      return NextResponse.json({
+        ok: true,
+        resetSent: true,
+        url: exposeDevUrl ? url : undefined,
+        deliveryId: delivery.deliveryId,
+      });
+    }
+    return NextResponse.json({ ok: true, resetSent: true });
   }
 
   // Пароль задан — входим им, роль при этом не нужна: у существующего

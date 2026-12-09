@@ -114,18 +114,23 @@ export async function submitAgencyCandidate(formData: FormData) {
         }
       }
       if (existingWorker && !isAlreadyOurs) {
+        // SEC-4: неверифицированное агентство не может пробивать и приглашать чужих пользователей платформы
+        const agencyOrg = await prisma.org.findUnique({
+          where: { id: agencyId },
+          select: { name: true, verified: true },
+        });
+        if (!agencyOrg?.verified) {
+          redirect("/agency/shifts?error=missing_worker");
+        }
         const sevenDaysMs = 7 * 86_400_000;
         if (
           prevRepThisAgency?.status === "REVOKED" &&
           prevRepThisAgency.revokedAt &&
           Date.now() - prevRepThisAgency.revokedAt.getTime() < sevenDaysMs
         ) {
-          redirect("/agency/shifts?error=blocked");
+          // UX-7: отдельный код cooldown вместо вводящего в заблуждение blocked («СБ не допустила»)
+          redirect("/agency/shifts?error=cooldown");
         }
-        const agencyOrg = await prisma.org.findUnique({
-          where: { id: agencyId },
-          select: { name: true },
-        });
         await prisma.representation.upsert({
           where: { workerId_agencyId: { workerId: existingWorker.id, agencyId } },
           update: { status: "PENDING" },
@@ -341,14 +346,14 @@ export async function submitAgencyCandidate(formData: FormData) {
       });
       if (existing) {
         if (existing.status === "HIRED") return { ok: false, error: "already_hired" };
-        if (existing.status === "PENDING" && existing.agencyId !== agencyId) {
+        // FIN-1: запрещаем перезапись quotedHourlyRate in-place у уже поданной PENDING-заявки (защита от подмены ставки)
+        if (existing.status === "PENDING") {
           return { ok: false, error: "already_applied" };
         }
         const updated = await tx.application.updateMany({
           where: {
             id: existing.id,
-            status: { not: "HIRED" },
-            OR: [{ status: "REJECTED" }, { agencyId }],
+            status: "REJECTED",
           },
           data: {
             agencyId,

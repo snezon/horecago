@@ -13,6 +13,9 @@ import { getUploadsDir } from "@/lib/uploads";
 import { appOrigin } from "@/lib/app-url";
 import { runCandidateVerification } from "@/lib/domain/verification";
 import { sanitizeMetroInput } from "@/lib/domain/metro-input";
+import { parseUpdXml, reconcileUpdWithTimesheet } from "@/lib/domain/diadoc-upd";
+import { canViewWorkerDocuments } from "@/lib/domain/documents";
+import { loadAgencyWorkersRoster } from "@/lib/services/agency-workers";
 
 const cookieStore = new Map<string, string>();
 vi.mock("next/headers", () => ({
@@ -355,5 +358,139 @@ describe("Wave 8 — объединённый аудит безопасност�
       if (prevVerifKey === undefined) delete process.env.VERIFICATION_API_KEY;
       else process.env.VERIFICATION_API_KEY = prevVerifKey;
     }
+  });
+
+  it("Wave 8.1 (FIN-10, FIN-11, UX-3, SEC-4, SEC-7): CANCELLED вне биллинга, строгий УПД 0.00/НалСт, GET PASSWORD_RESET, маскировка PENDING и 152-ФЗ гейт документов", async () => {
+    // 1. FIN-11: явный 0.00 в <ВсегоОпл> не подменяется суммой строк, а несовпадение НалСт даёт DISCREPANCY
+    const updZero = parseUpdXml(`
+      <Файл><Документ>
+        <СвСчФакт НомерДок='1' ДатаДок='01.12.2026'/>
+        <СвПрод><СвЮЛУч НаимОрг="Агентство" ИННЮЛ="7700000001"/></СвПрод>
+        <СвПокуп><СвЮЛУч НаимОрг="Отель" ИННЮЛ="7700000002"/></СвПокуп>
+        <СведТов НомСтр="1" НаимТов="Банкеты — Услуги персонала" НаимЕдИзм="ч" КолТов="10" ЦенаТов="500" СтТовБезНДС="5000" НалСт="20%" СтТовУчНал="5000"/>
+        <ВсегоОпл СтТовБезНДСВсего="0.00" СтТовУчНалВсего="0.00"/>
+      </Документ></Файл>
+    `);
+    expect(updZero.docNumber).toBe("1");
+    expect(updZero.subtotal).toBe(0);
+    expect(updZero.totalWithVat).toBe(0);
+
+    const rec = reconcileUpdWithTimesheet(
+      { ...updZero, subtotal: 5000, totalWithVat: 5000 },
+      [
+        {
+          agencyId: "ag1",
+          agencyName: "Агентство",
+          agencyLegalName: "Агентство",
+          agencyInn: "7700000001",
+          agencyKpp: null,
+          agencyEdoId: null,
+          agencyAddress: null,
+          contractNumber: null,
+          contractDate: null,
+          vatRate: 0, // в системе 0%, а в УПД НалСт="20%"
+          commissionPct: 3,
+          paymentDays: 14,
+          shiftsCount: 1,
+          totalHours: 10,
+          subtotal: 5000,
+          vatAmount: 0,
+          totalWithVat: 5000,
+          commissionAmount: 150,
+          groupedLines: [
+            {
+              departmentName: "Банкеты",
+              serviceName: "Услуги персонала",
+              hourlyRate: 500,
+              hours: 10,
+              subtotal: 5000,
+              vatAmount: 0,
+              totalWithVat: 5000,
+            },
+          ],
+        },
+      ],
+      "7700000002",
+    );
+    expect(rec.status).toBe("DISCREPANCY");
+
+    // 2. UX-3: GET /auth/verify показывает «Сброс пароля» для PASSWORD_RESET
+    const { GET } = await import("@/app/auth/verify/route");
+    await prisma.magicLink.create({
+      data: {
+        email: "reset-copy@hotel.ru",
+        token: "tok-reset-get-copy",
+        purpose: "PASSWORD_RESET",
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+    const getRes = await GET(new NextRequest("http://localhost:3100/auth/verify?token=tok-reset-get-copy"));
+    const html = await getRes.text();
+    expect(html).toContain("Сброс пароля");
+    expect(html).toContain("Сбросить пароль");
+
+    // 3. SEC-7 + SEC-4 + FIN-10: проверка 152-ФЗ для документов агентства, маскировки PENDING и исключения CANCELLED из табеля
+    const unverifiedAgUser = await prisma.user.create({
+      data: { email: "unver-ag@ag.ru", role: "AGENCY", emailVerifiedAt: null },
+    });
+    const agOrg = await createOrg({ type: "AGENCY", name: "Агентство Новое", ownerUserId: unverifiedAgUser.id });
+    const worker = await prisma.user.create({
+      data: { email: "w-mask@mail.ru", role: "WORKER", name: "Иван Петрович Сидоров", phone: "+79261234567" },
+    });
+    await prisma.representation.create({
+      data: { workerId: worker.id, agencyId: agOrg.id, status: "ACTIVE", activatedAt: new Date() },
+    });
+    // Неверифицированный сотрудник неверифицированного агентства НЕ видит сканы (SEC-7)
+    expect(await canViewWorkerDocuments(unverifiedAgUser.id, worker.id)).toBe(false);
+    await prisma.user.update({ where: { id: unverifiedAgUser.id }, data: { emailVerifiedAt: new Date() } });
+    expect(await canViewWorkerDocuments(unverifiedAgUser.id, worker.id)).toBe(true);
+
+    // Маскировка ФИО в PENDING-запросе (SEC-4)
+    const pendingWorker = await prisma.user.create({
+      data: { email: "w-pend@mail.ru", role: "WORKER", name: "Мария Соколова", phone: "+79269998877" },
+    });
+    await prisma.representation.create({
+      data: { workerId: pendingWorker.id, agencyId: agOrg.id, status: "PENDING" },
+    });
+    const roster = await loadAgencyWorkersRoster(agOrg.id);
+    const pendRow = roster.pendingRequests.find((r) => r.workerId === pendingWorker.id);
+    expect(pendRow?.name).toBe("Мария С.");
+
+    // FIN-10: CANCELLED смены исключены из buildHotelTimesheet
+    const hr = await prisma.user.create({ data: { email: "hr-canc@hotel.ru", role: "HR", emailVerifiedAt: new Date() } });
+    const hotel = await createOrg({ type: "CLIENT", name: "Отель Отмена", ownerUserId: hr.id });
+    const pos = await prisma.position.create({ data: { name: "Повар" } });
+    const sStart = new Date(Date.now() - 5 * 3_600_000);
+    const sEnd = new Date(Date.now() - 1 * 3_600_000);
+    const cancelledShift = await prisma.shift.create({
+      data: {
+        hrId: hr.id,
+        orgId: hotel.id,
+        positionId: pos.id,
+        title: "Отменённая смена",
+        description: "Тест",
+        payment: 4000,
+        hourlyRate: 500,
+        shiftStart: sStart,
+        shiftEnd: sEnd,
+        address: "Москва",
+        status: "CANCELLED",
+      },
+    });
+    await prisma.application.create({
+      data: {
+        shiftId: cancelledShift.id,
+        workerId: worker.id,
+        status: "HIRED",
+        outcome: "SHOWED",
+        actualMinutes: 240,
+      },
+    });
+    const ts = await buildHotelTimesheet({
+      orgId: hotel.id,
+      from: new Date(sStart.getTime() - 3_600_000),
+      to: new Date(sEnd.getTime() + 3_600_000),
+    });
+    expect(ts.details).toHaveLength(0);
   });
 });

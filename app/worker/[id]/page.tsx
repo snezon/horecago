@@ -15,7 +15,7 @@ import { ReputationCard } from "@/app/_components/ReputationCard";
 import { ReviewList } from "@/app/_components/ReviewList";
 import { WorkerCommitments } from "@/app/_components/WorkerCommitments";
 import { commitmentsFor } from "@/lib/domain/commitments";
-import { canSeeWorkerContacts } from "@/lib/domain/contacts-access";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { representingAgencies } from "@/lib/domain/representation";
 import { canViewWorkerDocuments } from "@/lib/domain/documents";
@@ -88,7 +88,8 @@ export default async function WorkerPage({
     reputationFor(worker.id),
     visibleReviewsFor(worker.id),
     commitmentsFor([worker.id]),
-    canSeeWorkerContacts(user.id),
+    // SEC-7: проверяем доступ к ПДн строго в контексте активного отеля ctx.org.id
+    canAccessSensitiveWorkerPii(user.id, ctx.org.id),
   ]);
   // 152-ФЗ: прямые телефон/email открываются только после отклика/найма в этом отеле
   const showContacts = canSeeContactsBase && hasConsentedApp;

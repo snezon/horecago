@@ -613,6 +613,8 @@ export async function updateShift(formData: FormData) {
     const finalShiftEnd = isLocked ? freshShift.shiftEnd : shiftEnd;
     const finalKind = isLocked ? freshShift.kind : when.kind;
     const finalWorkHoursPerDay = isLocked ? freshShift.workHoursPerDay : when.workHoursPerDay;
+    const finalDepartmentId = isLocked ? freshShift.departmentId : departmentId;
+    const finalGradeId = isLocked ? freshShift.gradeId : gradeId;
     const safeHeadcount = Math.max(freshShift.hiredCount, headcount);
     const autoHireDecideAt = requirements.autoHire
       ? computeDecideAt(freshShift.createdAt, requirements.autoHireWindowMin, finalShiftStart)
@@ -625,7 +627,9 @@ export async function updateShift(formData: FormData) {
         shiftStart.getTime() !== freshShift.shiftStart.getTime() ||
         shiftEnd.getTime() !== freshShift.shiftEnd.getTime() ||
         when.kind !== freshShift.kind ||
-        when.workHoursPerDay !== freshShift.workHoursPerDay);
+        when.workHoursPerDay !== freshShift.workHoursPerDay ||
+        departmentId !== freshShift.departmentId ||
+        gradeId !== freshShift.gradeId);
 
     await tx.shift.update({
       where: { id },
@@ -634,8 +638,8 @@ export async function updateShift(formData: FormData) {
         description,
         payment: finalPayment,
         hourlyRate: finalHourlyRate,
-        departmentId,
-        gradeId,
+        departmentId: finalDepartmentId,
+        gradeId: finalGradeId,
         visibility,
         paymentNote,
         address,

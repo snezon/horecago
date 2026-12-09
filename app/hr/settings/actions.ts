@@ -19,7 +19,6 @@ import { createMagicLink } from "@/lib/auth-token";
 import { sendEmail } from "@/lib/email";
 import { renderBrandedEmail } from "@/lib/email-template";
 import { isAdmin } from "@/lib/domain/access";
-import { requirePlatformAdmin } from "@/lib/guards";
 import { isSyntheticEmail } from "@/lib/format";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { appUrl } from "@/lib/app-url";
@@ -58,8 +57,23 @@ export async function addTeamMember(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim() || null;
   const department = String(formData.get("department") ?? "").trim() || null;
   const presetKey = String(formData.get("preset") ?? "SUPERVISOR");
-  if (!email || !email.includes("@") || isSyntheticEmail(email)) return;
+  if (!email || !email.includes("@") || isSyntheticEmail(email) || email.endsWith(".local")) return;
   if (isAdmin(email) && !(isAdmin(user.email) && Boolean(user.emailVerifiedAt))) return;
+
+  // SEC-3: добавлять сотрудников по email могут только верифицированные отели (защита от пробива ФИО и спама)
+  const orgMeta = await prisma.org.findUnique({
+    where: { id: ctx.org.id },
+    select: { verified: true },
+  });
+  if (!orgMeta?.verified) {
+    redirect("/hr/settings?tab=team&error=verify_org");
+  }
+  const perEmailRl = checkRateLimit({
+    key: `team-add-email:${email}`,
+    windowMs: 60 * 60_000,
+    max: 3,
+  });
+  if (!perEmailRl.allowed) redirect("/hr/settings?tab=team");
 
   const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
   const requestedRole = preset.role;
@@ -376,67 +390,6 @@ export async function deletePositionGrade(formData: FormData) {
   await prisma.positionGrade.deleteMany({ where: { id, orgId: ctx.org.id } });
   revalidatePath("/hr/settings");
   redirect("/hr/settings?tab=catalogs&saved=department");
-}
-
-/**
- * SEC-2: Привязка аккредитованных агентств и настройка комиссии/НДС — только администратор платформы.
- * Управление перенесено в `/admin/orgs` (adminLinkAgencyToHotel / adminToggleAgencyLink).
- */
-export async function linkAgencyToHotel(formData: FormData) {
-  await requirePlatformAdmin();
-  const clientOrgId = String(formData.get("clientOrgId") ?? "").trim();
-  const agencyOrgId = String(formData.get("agencyOrgId") ?? "").trim();
-  if (!clientOrgId || !agencyOrgId || clientOrgId === agencyOrgId) return;
-  const contractNumber = String(formData.get("contractNumber") ?? "").trim() || null;
-  const contractDate = String(formData.get("contractDate") ?? "").trim() || null;
-  const rawComm = Number(String(formData.get("commissionPct") ?? "3").replace(",", "."));
-  const commissionPct = Number.isFinite(rawComm) ? Math.max(0, Math.min(30, rawComm)) : 3;
-  const rawVat = Number(formData.get("vatRate") ?? 22);
-  const vatRate = [0, 5, 7, 10, 20, 22].includes(rawVat) ? rawVat : 22;
-  const rawPayDays = Number(formData.get("paymentDays") ?? 14);
-  const paymentDays = Number.isFinite(rawPayDays) ? Math.min(90, Math.max(1, Math.round(rawPayDays))) : 14;
-  const rawPriority = Number(formData.get("priority") ?? 1);
-  const priority = Number.isFinite(rawPriority) ? Math.min(100, Math.max(1, Math.round(rawPriority))) : 1;
-
-  await prisma.hotelAgencyLink.upsert({
-    where: { clientOrgId_agencyOrgId: { clientOrgId, agencyOrgId } },
-    update: {
-      contractNumber,
-      contractDate,
-      commissionPct,
-      vatRate,
-      paymentDays,
-      priority,
-      active: true,
-    },
-    create: {
-      clientOrgId,
-      agencyOrgId,
-      contractNumber,
-      contractDate,
-      commissionPct,
-      vatRate,
-      paymentDays,
-      priority,
-      active: true,
-    },
-  });
-  revalidatePath("/admin/orgs");
-  revalidatePath("/hr/settings");
-}
-
-export async function toggleAgencyLink(formData: FormData) {
-  await requirePlatformAdmin();
-  const id = String(formData.get("id") ?? "");
-  const active = String(formData.get("active")) === "true";
-  if (!id) return;
-
-  await prisma.hotelAgencyLink.updateMany({
-    where: { id },
-    data: { active },
-  });
-  revalidatePath("/admin/orgs");
-  revalidatePath("/hr/settings");
 }
 
 export async function updateOrgRequisites(formData: FormData) {

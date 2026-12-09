@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { parsePermissions } from "@/lib/domain/permissions";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { isSyntheticEmail } from "@/lib/format";
 
 /**
@@ -26,8 +27,12 @@ export async function canViewWorkerDocuments(
       status: "ACTIVE",
       agency: { memberships: { some: { userId: viewerUserId } } },
     },
+    select: { agencyId: true },
   });
-  if (agencyLink) return true;
+  // SEC-7: 152-ФЗ — агентство видит сканы только после подтверждения почты сотрудника или верификации агентства
+  if (agencyLink && (await canAccessSensitiveWorkerPii(viewerUserId, agencyLink.agencyId))) {
+    return true;
+  }
 
   // 152-ФЗ: в отеле сканы паспортов и медкнижек доступны только сотрудникам с правом SECURITY (или OWNER/ADMIN)
   // подтверждённого отеля (или с подтверждённой реальной почтой), на смену которого откликался работник.

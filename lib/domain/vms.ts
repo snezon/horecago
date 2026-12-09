@@ -228,6 +228,7 @@ export async function buildHotelTimesheet(params: {
       ...(params.agencyId ? { agencyId: params.agencyId } : {}),
       shift: {
         orgId: params.orgId,
+        status: { not: "CANCELLED" },
         shiftStart: { gte: params.from, lte: params.to },
       },
     },

@@ -93,13 +93,14 @@ export async function GET(req: Request) {
     agencyId: targetAgencyId,
   });
 
+  // FIN-11: УПД формируется только для реальных агентств (никогда не выгружаем JUMP_DIRECT с фиктивным ИНН 0000000000)
   const summary = targetAgencyId
     ? ts.byAgency.find((a) => a.agencyId === targetAgencyId)
-    : ts.byAgency[0];
+    : ts.byAgency.find((a) => Boolean(a.agencyId));
 
-  if (!summary || summary.groupedLines.length === 0) {
+  if (!summary || !summary.agencyId || summary.groupedLines.length === 0) {
     return NextResponse.json(
-      { error: "Нет подтверждённых часов за выбранный период для формирования УПД." },
+      { error: "Нет подтверждённых часов агентств за выбранный период для формирования УПД." },
       { status: 400 },
     );
   }
