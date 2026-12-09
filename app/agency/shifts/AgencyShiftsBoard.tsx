@@ -120,6 +120,13 @@ function shiftStatusMeta(s: AgencyShiftItem): {
   const myPending = s.myApplications.filter((a) => a.status === "PENDING");
   const checkedIn = myHired.filter((a) => a.checkedInAtIso && !a.checkedOutAtIso).length;
 
+  if (s.status === "CANCELLED") {
+    return {
+      label: "Отменена",
+      className: "bg-black/[0.06] text-black/50",
+      dotColor: "bg-black/25",
+    };
+  }
   if (s.bucket === "in_progress") {
     return {
       label:
@@ -214,6 +221,7 @@ export function AgencyShiftsBoard({
     [shifts, assignShiftId],
   );
   const submittingRef = useRef(false);
+  const [errorSourceModal, setErrorSourceModal] = useState<"assign" | "create" | null>(null);
   const [candidateMode, setCandidateMode] = useState<"agency" | "self_reg" | "quick">("agency");
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>("");
   const [recsLoading, setRecsLoading] = useState(false);
@@ -239,6 +247,7 @@ export function AgencyShiftsBoard({
   const [createDate, setCreateDate] = useState<string | null>(null);
 
   const openAssignModal = (shift: AgencyShiftItem) => {
+    setErrorSourceModal(null);
     setAssignShiftId(shift.id);
     setCandidateMode("agency");
     setSelectedCandidateId("");
@@ -263,6 +272,7 @@ export function AgencyShiftsBoard({
     if (!submittingRef.current) return;
     submittingRef.current = false;
     if (!bannerError) {
+      setErrorSourceModal(null);
       setAssignShiftId(null);
       setCreateOpen(false);
     }
@@ -685,13 +695,15 @@ export function AgencyShiftsBoard({
                             <Send className="w-3 h-3" />
                             Подать
                           </button>
-                        ) : s.bucket === "completed" ? (
+                        ) : s.bucket === "completed" && s.status !== "CANCELLED" ? (
                           <Link
                             href="/agency/finance"
                             className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-4 py-2 text-xs font-medium hover:bg-[#F4F4F5] transition-colors whitespace-nowrap"
                           >
                             Начисления
                           </Link>
+                        ) : s.status === "CANCELLED" ? (
+                          <span className="text-xs text-black/40">Отменена</span>
                         ) : (
                           <button
                             type="button"
@@ -1032,10 +1044,11 @@ export function AgencyShiftsBoard({
                     action={submitAgencyCandidate}
                     onSubmit={() => {
                       submittingRef.current = true;
+                      setErrorSourceModal("assign");
                     }}
                     className="space-y-4"
                   >
-                    {bannerError && (
+                    {bannerError && errorSourceModal === "assign" && (
                       <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
                         {bannerError}
                       </div>
@@ -1139,7 +1152,7 @@ export function AgencyShiftsBoard({
                                     phone: w.phone,
                                     city: null,
                                     metro: null,
-                                    homeAddress: w.phone || null,
+                                    homeAddress: null,
                                     positions: [],
                                     hasMedBook: false,
                                     hasInn: false,
@@ -1417,13 +1430,15 @@ export function AgencyShiftsBoard({
         defaultDate={createDate ?? tomorrowYmd}
         partnerHotels={partnerHotels}
         positions={positions}
-        bannerError={bannerError}
+        bannerError={errorSourceModal === "create" ? bannerError : undefined}
         onClose={() => {
+          setErrorSourceModal(null);
           setCreateOpen(false);
           setCreateDate(null);
         }}
         onSubmitting={() => {
           submittingRef.current = true;
+          setErrorSourceModal("create");
         }}
       />
     </div>

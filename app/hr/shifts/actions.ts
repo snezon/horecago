@@ -19,7 +19,7 @@ import { checkWorkerEligibility, isUrgentShift, plannedHoursOf } from "@/lib/dom
 import { geocodeAddress } from "@/lib/domain/geo";
 import { notify } from "@/lib/domain/notify";
 import { shiftLabel } from "@/lib/datetime";
-import { isSyntheticEmail } from "@/lib/format";
+import { isAgencyPlaceholderEmail } from "@/lib/format";
 
 function parseWhen(formData: FormData): {
   kind: ShiftKind;
@@ -139,6 +139,13 @@ export async function createShift(formData: FormData) {
 
   const when = parseWhen(formData);
   const { shiftStart, shiftEnd } = when;
+  if (
+    Number.isNaN(shiftStart.getTime()) ||
+    Number.isNaN(shiftEnd.getTime()) ||
+    shiftEnd.getTime() <= shiftStart.getTime()
+  ) {
+    redirect("/hr/shifts/new?error=invalid_time");
+  }
   const publishedAt = new Date();
   const isUrgent = isUrgentShift(shiftStart, publishedAt);
 
@@ -704,26 +711,31 @@ export async function inviteRecommendedWorker(formData: FormData) {
   const elig = await checkWorkerEligibility(ctx.org.id, workerId);
   if (!elig.allowed) return;
 
-  // Если кандидат привязан к аккредитованному агентству этого отеля — подхватываем agencyId
+  // Всегда определяем агентство по БД (не доверяя клиентскому полю source),
+  // чтобы для агентских сотрудников корректно подхватывать agencyId и маршрут приглашения.
   let agencyId: string | null = null;
-  if (source === "AGENCY" && shift.orgId) {
+  if (shift.orgId) {
     const accredited = await prisma.hotelAgencyLink.findMany({
       where: { clientOrgId: shift.orgId, active: true },
       select: { agencyOrgId: true },
     });
-    const rep = await prisma.representation.findFirst({
-      where: {
-        workerId,
-        status: "ACTIVE",
-        agencyId: { in: accredited.map((a) => a.agencyOrgId) },
-      },
-    });
+    const rep = accredited.length
+      ? await prisma.representation.findFirst({
+          where: {
+            workerId,
+            status: "ACTIVE",
+            agencyId: { in: accredited.map((a) => a.agencyOrgId) },
+          },
+        })
+      : await prisma.representation.findFirst({
+          where: { workerId, status: "ACTIVE" },
+        });
     agencyId = rep?.agencyId ?? null;
   }
 
-  // C-6: синтетический работник (@agency.horecago.local) не имеет личного кабинета и не может принять
-  // приглашение сам — уведомляем его HR-агентство подать этого сотрудника на смену вместо блокировки заявки.
-  if (isSyntheticEmail(targetWorker.email) && agencyId) {
+  // C-6: техническая заглушка (@agency.horecago.local) не имеет личного кабинета и не может принять
+  // приглашение сама — уведомляем её HR-агентство подать этого сотрудника на смену вместо блокировки заявки.
+  if (isAgencyPlaceholderEmail(targetWorker.email) && agencyId) {
     const agencyMembers = await prisma.membership.findMany({
       where: { orgId: agencyId },
       select: { userId: true },

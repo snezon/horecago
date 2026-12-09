@@ -130,18 +130,22 @@ export function mskYmd(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-/** Начало суток по МСК (YYYY-MM-DDT00:00:00+03:00) или null при невалидной дате. */
+/** Начало суток по МСК (YYYY-MM-DDT00:00:00+03:00) или null при невалидной/несуществующей дате. */
 export function parseMskDateStart(ymd: string | null | undefined): Date | null {
-  if (!ymd || !DATE_INPUT_RE.test(ymd.trim())) return null;
-  const d = new Date(`${ymd.trim()}T00:00:00+03:00`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  const trimmed = ymd?.trim() ?? "";
+  if (!DATE_INPUT_RE.test(trimmed)) return null;
+  const d = new Date(`${trimmed}T00:00:00+03:00`);
+  if (Number.isNaN(d.getTime()) || mskYmd(d) !== trimmed) return null;
+  return d;
 }
 
-/** Конец суток по МСК (YYYY-MM-DDT23:59:59.999+03:00) или null при невалидной дате. */
+/** Конец суток по МСК (YYYY-MM-DDT23:59:59.999+03:00) или null при невалидной/несуществующей дате. */
 export function parseMskDateEnd(ymd: string | null | undefined): Date | null {
-  if (!ymd || !DATE_INPUT_RE.test(ymd.trim())) return null;
-  const d = new Date(`${ymd.trim()}T23:59:59.999+03:00`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  const trimmed = ymd?.trim() ?? "";
+  if (!DATE_INPUT_RE.test(trimmed)) return null;
+  const d = new Date(`${trimmed}T23:59:59.999+03:00`);
+  if (Number.isNaN(d.getTime()) || mskYmd(d) !== trimmed) return null;
+  return d;
 }
 
 /** Границы календарного месяца в МСК (`year`, `monthIndex` 0..11). */

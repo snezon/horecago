@@ -86,7 +86,10 @@ export async function createAgencyOrgInvite(formData: FormData) {
   const roleRaw = String(formData.get("role") ?? "MANAGER");
   const role = roleRaw === "ADMIN" ? "ADMIN" : "MANAGER";
   const department = String(formData.get("department") ?? "").trim() || null;
-  const maxUses = Math.max(1, Math.min(20, Number(formData.get("maxUses") ?? 1)));
+  const rawMaxUses = Number(formData.get("maxUses") ?? 1);
+  const maxUses = Number.isFinite(rawMaxUses)
+    ? Math.max(1, Math.min(20, Math.round(rawMaxUses)))
+    : 1;
 
   await createOrgInvite({
     orgId: agencyId,

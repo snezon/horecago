@@ -59,10 +59,13 @@ export async function POST(req: NextRequest) {
   );
 
   if (!result.ok) {
-    return NextResponse.json(
-      { error: result.reason === "TOO_SHORT" ? "short" : "role" },
-      { status: 400 },
-    );
+    const errorMsg =
+      result.reason === "TOO_SHORT"
+        ? "short"
+        : result.reason === "BAD_EMAIL"
+          ? "Укажите корректный рабочий или личный email."
+          : "role";
+    return NextResponse.json({ error: errorMsg }, { status: 400 });
   }
 
   // userId пустой — адрес уже занят. Аккаунт не создаём и о нём не сообщаем:

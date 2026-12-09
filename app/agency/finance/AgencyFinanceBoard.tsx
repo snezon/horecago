@@ -20,7 +20,7 @@ export interface AccrualRow {
   isFactHours: boolean;
   hourlyRate: number;
   grossAmount: number;
-  payoutState: "PAID" | "TO_PAY" | "PENDING_REVIEW" | "IN_PROGRESS" | "NO_SHOW";
+  payoutState: "PAID" | "PROCESSING" | "TO_PAY" | "PENDING_REVIEW" | "IN_PROGRESS" | "NO_SHOW";
 }
 
 export interface HotelPayoutSummary {
@@ -59,6 +59,9 @@ type StatusFilter = "ALL" | "TO_PAY" | "PAID" | "PENDING";
 function accrualStatusPill(state: AccrualRow["payoutState"]) {
   if (state === "PAID") {
     return { label: "Оплачено", cls: "bg-[#A3D133] text-[#1A2E05]" };
+  }
+  if (state === "PROCESSING") {
+    return { label: "В выплате", cls: "bg-[#E0E7FF] text-[#3730A3]" };
   }
   if (state === "TO_PAY") {
     return { label: "К оплате", cls: "bg-[#EEF2FF] text-[#4338CA]" };
@@ -536,6 +539,8 @@ export function AgencyFinanceBoard({
                             applicationId={row.id}
                             isPaid={row.payoutState === "PAID"}
                           />
+                        ) : row.payoutState === "PROCESSING" ? (
+                          <span className="text-[11px] font-light text-[#4338CA]">В процессе выплаты</span>
                         ) : row.payoutState === "NO_SHOW" ? (
                           <span className="text-[11px] font-light text-black/35">Не оплачивается</span>
                         ) : (

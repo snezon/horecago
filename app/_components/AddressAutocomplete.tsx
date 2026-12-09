@@ -208,7 +208,10 @@ export function AddressAutocomplete({
                   e.preventDefault();
                   handlePick(item);
                 }}
-                className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#F4F4F5] transition-colors flex items-start justify-between gap-2"
+                onMouseEnter={() => setActiveIdx(idx)}
+                className={`w-full text-left px-3.5 py-2 text-xs transition-colors flex items-start justify-between gap-2 ${
+                  idx === activeIdx ? "bg-[#EEF2FF]" : "hover:bg-[#F4F4F5]"
+                }`}
               >
                 <span className="text-[#111111] leading-snug">{item.value}</span>
                 {item.metro && (

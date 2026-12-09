@@ -100,12 +100,12 @@ function RegisterForm() {
           </div>
           <h1 className="text-xl font-medium text-[#111111]">Заявка отправлена</h1>
           <p className="text-sm font-light text-black/60 leading-relaxed">{joinedNotice}</p>
-          <Link
+          <a
             href="/feed"
             className="inline-flex items-center justify-center w-full rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A]"
           >
             Перейти в личный кабинет
-          </Link>
+          </a>
         </div>
       </div>
     );

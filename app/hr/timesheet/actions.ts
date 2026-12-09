@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { sendHotelMonthlyReport } from "@/lib/domain/monthly-report";
+import { parseMskDateStart } from "@/lib/datetime";
 
 export async function sendMonthlyReportNowAction(formData: FormData) {
   const user = await requireUser();
@@ -13,13 +14,13 @@ export async function sendMonthlyReportNowAction(formData: FormData) {
 
   const fromStr = String(formData.get("from") ?? "").trim();
   const toStr = String(formData.get("to") ?? "").trim();
-  const parsed = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date();
-  const baseDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const baseDate = parseMskDateStart(fromStr) ?? new Date();
+  const mskBase = new Date(baseDate.getTime() + 3 * 3_600_000);
 
   const res = await sendHotelMonthlyReport({
     orgId: ctx.org.id,
-    year: baseDate.getFullYear(),
-    month: baseDate.getMonth() + 1,
+    year: mskBase.getUTCFullYear(),
+    month: mskBase.getUTCMonth() + 1,
     force: true,
   });
 

@@ -701,6 +701,11 @@ function EmailEditor({
           Слишком много запросов на смену почты. Попробуйте снова через час.
         </div>
       )}
+      {status === "need_email_before_unlink" && (
+        <div className="rounded-2xl bg-[#FEF3C7] px-3.5 py-2.5 text-xs text-[#92400E]">
+          Сначала укажите и подтвердите реальную почту, чтобы не потерять доступ к аккаунту после отвязки мессенджера.
+        </div>
+      )}
       {status === "same" && (
         <div className="rounded-2xl bg-black/[0.05] px-3.5 py-2.5 text-xs text-black/60">
           Этот адрес уже указан в вашем профиле.

@@ -1,6 +1,9 @@
 import { MessageCircle, CheckCircle2, ExternalLink } from "lucide-react";
+import { prisma } from "@/lib/db";
+import { isSyntheticEmail } from "@/lib/format";
 import { issueMessengerLinkToken } from "@/lib/domain/messenger-link";
 import { unlinkMessengerAction } from "@/app/profile/actions";
+import { ConfirmForm } from "@/components/ui/ConfirmForm";
 
 interface Props {
   userId: string;
@@ -22,16 +25,21 @@ export async function MessengerConnectCard({
   maxUserId,
   maxUsername,
 }: Props) {
-  const [tgToken, maxToken] = await Promise.all([
+  const [tgToken, maxToken, userRow] = await Promise.all([
     telegramId ? Promise.resolve(null) : issueMessengerLinkToken(userId, "telegram"),
     maxUserId ? Promise.resolve(null) : issueMessengerLinkToken(userId, "max"),
+    prisma.user.findUnique({ where: { id: userId }, select: { email: true } }),
   ]);
+  const isSynth = isSyntheticEmail(userRow?.email);
+  const canUnlinkTelegram = !isSynth || Boolean(maxUserId);
+  const canUnlinkMax = !isSynth || Boolean(telegramId);
+
   const tgBot = process.env.TELEGRAM_MINIAPP_BOT_USERNAME?.trim() || "horecagobot";
   const maxBot = process.env.MAX_BOT_USERNAME?.trim() || "id310259579703_1_bot";
 
   const tgUrl = tgToken ? `https://t.me/${tgBot}?start=link_${encodeURIComponent(tgToken)}` : null;
   const maxUrl = maxToken ? `https://max.ru/${maxBot}?start=link_${encodeURIComponent(maxToken)}` : null;
-  const needsEmailVerification = !telegramId && !maxUserId && !tgToken && !maxToken;
+  const needsEmailVerification = (!telegramId && !tgToken) || (!maxUserId && !maxToken);
 
   return (
     <section className="rounded-[24px] bg-white border border-black/[0.08] p-5 sm:p-6 shadow-[0_8px_28px_rgba(0,0,0,0.04)] space-y-4">
@@ -55,7 +63,7 @@ export async function MessengerConnectCard({
 
       <div className="grid sm:grid-cols-2 gap-3">
         {/* Telegram */}
-        <div className="rounded-[18px] bg-[#F4F4F5] p-4 flex items-center justify-between gap-3">
+        <div className="rounded-[18px] bg-[#F4F4F5] p-4 flex items-center justify-between gap-3 flex-wrap">
           <div className="min-w-0">
             <div className="text-sm font-medium text-[#111111]">Telegram</div>
             {telegramId ? (
@@ -83,21 +91,24 @@ export async function MessengerConnectCard({
             ) : (
               <span className="text-[11px] text-black/40 shrink-0">Ждёт email</span>
             )
+          ) : canUnlinkTelegram ? (
+            <ConfirmForm
+              action={unlinkMessengerAction}
+              hiddenFields={{ platform: "telegram" }}
+              confirmMessage="Отвязать Telegram? Уведомления перестанут приходить туда."
+              buttonLabel="Отвязать"
+              pendingLabel="Отвязываем…"
+              buttonClassName="rounded-full border border-black/15 bg-white hover:border-[#BE123C] hover:text-[#BE123C] px-3 py-1.5 text-[11px] font-medium text-black/65 transition-colors"
+            />
           ) : (
-            <form action={unlinkMessengerAction} className="shrink-0">
-              <input type="hidden" name="platform" value="telegram" />
-              <button
-                type="submit"
-                className="rounded-full border border-black/15 bg-white hover:border-[#BE123C] hover:text-[#BE123C] px-3 py-1.5 text-[11px] font-medium text-black/65 transition-colors"
-              >
-                Отвязать
-              </button>
-            </form>
+            <span className="text-[11px] text-black/40 shrink-0" title="Укажите почту в профиле, чтобы можно было отвязать единственный способ входа">
+              Основной вход
+            </span>
           )}
         </div>
 
         {/* MAX */}
-        <div className="rounded-[18px] bg-[#F4F4F5] p-4 flex items-center justify-between gap-3">
+        <div className="rounded-[18px] bg-[#F4F4F5] p-4 flex items-center justify-between gap-3 flex-wrap">
           <div className="min-w-0">
             <div className="text-sm font-medium text-[#111111]">MAX</div>
             {maxUserId ? (
@@ -125,16 +136,19 @@ export async function MessengerConnectCard({
             ) : (
               <span className="text-[11px] text-black/40 shrink-0">Ждёт email</span>
             )
+          ) : canUnlinkMax ? (
+            <ConfirmForm
+              action={unlinkMessengerAction}
+              hiddenFields={{ platform: "max" }}
+              confirmMessage="Отвязать MAX? Уведомления перестанут приходить туда."
+              buttonLabel="Отвязать"
+              pendingLabel="Отвязываем…"
+              buttonClassName="rounded-full border border-black/15 bg-white hover:border-[#BE123C] hover:text-[#BE123C] px-3 py-1.5 text-[11px] font-medium text-black/65 transition-colors"
+            />
           ) : (
-            <form action={unlinkMessengerAction} className="shrink-0">
-              <input type="hidden" name="platform" value="max" />
-              <button
-                type="submit"
-                className="rounded-full border border-black/15 bg-white hover:border-[#BE123C] hover:text-[#BE123C] px-3 py-1.5 text-[11px] font-medium text-black/65 transition-colors"
-              >
-                Отвязать
-              </button>
-            </form>
+            <span className="text-[11px] text-black/40 shrink-0" title="Укажите почту в профиле, чтобы можно было отвязать единственный способ входа">
+              Основной вход
+            </span>
           )}
         </div>
       </div>

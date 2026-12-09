@@ -186,30 +186,52 @@ export async function resolveMiniAppUser(params: {
 
     const existingSynthetic = await prisma.user.findUnique({
       where: { email: syntheticEmail },
-      select: { id: true },
+      select: { id: true, passwordHash: true },
     });
-    user = await prisma.user.upsert({
-      where: { email: syntheticEmail },
-      update:
-        platform === "telegram"
-          ? { telegramId: payload.id, telegramUsername: payload.username }
-          : { maxUserId: payload.id, maxUsername: payload.username },
-      create: {
-        email: syntheticEmail,
-        name: payload.fullName,
-        role: "WORKER",
-        // Синтетическая почта MiniApp не является подтверждённым корпоративным адресом
-        emailVerifiedAt: null,
-        ...(platform === "telegram"
-          ? { telegramId: payload.id, telegramUsername: payload.username }
-          : { maxUserId: payload.id, maxUsername: payload.username }),
-        workerProfile: {
-          create: {
-            isLookingForWork: true,
+    if (existingSynthetic) {
+      // H-1: если кто-то заранее зарегистрировал синтетический .local-адрес по паролю,
+      // при входе реального владельца TG/MAX сбрасываем пароль и отзываем все старые сессии.
+      const [updatedUser] = await prisma.$transaction([
+        prisma.user.update({
+          where: { id: existingSynthetic.id },
+          data: {
+            ...(platform === "telegram"
+              ? { telegramId: payload.id, telegramUsername: payload.username }
+              : { maxUserId: payload.id, maxUsername: payload.username }),
+            ...(existingSynthetic.passwordHash
+              ? {
+                  passwordHash: null,
+                  failedLogins: 0,
+                  lockedUntil: null,
+                  pendingEmail: null,
+                }
+              : {}),
+          },
+        }),
+        ...(existingSynthetic.passwordHash
+          ? [prisma.session.deleteMany({ where: { userId: existingSynthetic.id } })]
+          : []),
+      ]);
+      user = updatedUser;
+    } else {
+      user = await prisma.user.create({
+        data: {
+          email: syntheticEmail,
+          name: payload.fullName,
+          role: "WORKER",
+          // Синтетическая почта MiniApp не является подтверждённым корпоративным адресом
+          emailVerifiedAt: null,
+          ...(platform === "telegram"
+            ? { telegramId: payload.id, telegramUsername: payload.username }
+            : { maxUserId: payload.id, maxUsername: payload.username }),
+          workerProfile: {
+            create: {
+              isLookingForWork: true,
+            },
           },
         },
-      },
-    });
+      });
+    }
     isNew = !existingSynthetic;
   } else if (
     (platform === "telegram" && user.telegramUsername !== payload.username) ||

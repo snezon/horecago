@@ -8,6 +8,7 @@ import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
 import { blindOver } from "@/lib/domain/reviews";
 import { notifyNoShowAlert } from "@/lib/domain/operational-alerts";
+import { releaseHire } from "@/lib/domain/hiring";
 import { logNonCriticalError } from "@/lib/guards";
 
 async function loadAuthorizedApp(appId: string) {
@@ -264,6 +265,31 @@ export async function confirmCheckoutAndRate(
       }
     }
   });
+
+  if (listAction === "BLACKLIST") {
+    const futureNow = new Date();
+    await prisma.application.updateMany({
+      where: {
+        workerId: app.workerId,
+        status: "PENDING",
+        shift: { orgId: ctx.org.id },
+      },
+      data: { status: "REJECTED" },
+    });
+    const upcomingHired = await prisma.application.findMany({
+      where: {
+        workerId: app.workerId,
+        status: "HIRED",
+        checkedInAt: null,
+        outcome: null,
+        shift: { orgId: ctx.org.id, shiftStart: { gt: futureNow } },
+      },
+      select: { id: true },
+    });
+    for (const futureApp of upcomingHired) {
+      await releaseHire(futureApp.id, user.id, ctx.org.id);
+    }
+  }
 
   if (actualMinutes === 0 && app.outcome !== "NO_SHOW") {
     await notifyNoShowAlert({ applicationId: appId, actorUserId: user.id }).catch((err) =>

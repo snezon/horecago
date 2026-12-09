@@ -36,6 +36,23 @@ export function isSyntheticEmail(email: string | null | undefined): boolean {
   );
 }
 
+/**
+ * Техническая заглушка сотрудника без личного кабинета, созданная агентством вручную.
+ * В отличие от `@miniapp.horecago.local`, это НЕ живой пользователь Telegram/MAX.
+ */
+export function isAgencyPlaceholderEmail(email: string | null | undefined): boolean {
+  return (email ?? "").trim().toLowerCase().endsWith("@agency.horecago.local");
+}
+
+const BASIC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Запрещает невалидные, синтетические и любые `.local`-адреса в публичной регистрации. */
+export function isDisallowedPublicEmail(email: string | null | undefined): boolean {
+  const low = (email ?? "").trim().toLowerCase();
+  if (!BASIC_EMAIL_RE.test(low)) return true;
+  return isSyntheticEmail(low) || low.endsWith(".local");
+}
+
 export function parseCoord(raw: FormDataEntryValue | string | number | null | undefined): number | null {
   if (raw === null || raw === undefined) return null;
   const s = String(raw).trim();

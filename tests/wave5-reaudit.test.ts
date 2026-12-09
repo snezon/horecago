@@ -12,6 +12,9 @@ import { releaseHire } from "@/lib/domain/hiring";
 import { generateUpdXml503 } from "@/lib/domain/diadoc-upd";
 import { mskMonthBounds, mskYmd, parseMskDateEnd, parseMskDateStart } from "@/lib/datetime";
 import { createMagicLink } from "@/lib/auth-token";
+import { registerWithPassword } from "@/lib/domain/registration";
+import { resolveMiniAppUser } from "@/lib/domain/miniapp-auth";
+import { isAgencyPlaceholderEmail, isDisallowedPublicEmail } from "@/lib/format";
 
 vi.mock("@/lib/email", () => ({
   sendEmail: vi.fn(async () => ({ ok: true })),
@@ -256,5 +259,62 @@ describe("Wave 5 — повторный аудит безопасности и �
     const bounds = mskMonthBounds(2026, 9);
     expect(bounds.firstYmd).toBe("2026-10-01");
     expect(bounds.lastYmd).toBe("2026-10-31");
+    // Несуществующие календарные даты (например, 31 февраля) не должны сдвигаться на март
+    expect(parseMskDateStart("2026-02-31")).toBeNull();
+    expect(parseMskDateEnd("2026-02-31")).toBeNull();
+  });
+
+  it("Wave 6 H-1: публичная регистрация отклоняет .local и невалидные email, а resolveMiniAppUser чистит пре-захваченный passwordHash/сессии", async () => {
+    expect(isDisallowedPublicEmail("tg.123@miniapp.horecago.local")).toBe(true);
+    expect(isDisallowedPublicEmail("bot@any.local")).toBe(true);
+    expect(isDisallowedPublicEmail("not-an-email")).toBe(true);
+    expect(isDisallowedPublicEmail("user@hotel.ru")).toBe(false);
+
+    const blocked = await registerWithPassword(
+      "tg.777888@miniapp.horecago.local",
+      "strongpass123",
+      "WORKER",
+    );
+    expect(blocked).toEqual({ ok: false, reason: "BAD_EMAIL" });
+
+    // Даже если pre-takeover запись уже существует в БД — resolveMiniAppUser сбрасывает её пароль и сессии
+    const preTaken = await prisma.user.create({
+      data: {
+        email: "tg.777888@miniapp.horecago.local",
+        role: "WORKER",
+        passwordHash: "attacker-hash",
+      },
+    });
+    await prisma.session.create({
+      data: {
+        token: "attacker-miniapp-sess",
+        userId: preTaken.id,
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+    });
+
+    const resolved = await resolveMiniAppUser({
+      platform: "telegram",
+      payload: {
+        id: "777888",
+        username: "real_victim",
+        firstName: "Виктория",
+        lastName: "",
+        fullName: "Виктория",
+        startParam: null,
+        authDate: Math.floor(Date.now() / 1000),
+      },
+    });
+    expect(resolved.userId).toBe(preTaken.id);
+    const fresh = await prisma.user.findUnique({ where: { id: preTaken.id } });
+    expect(fresh?.passwordHash).toBeNull();
+    expect(fresh?.telegramId).toBe("777888");
+    expect(await prisma.session.findUnique({ where: { token: "attacker-miniapp-sess" } })).toBeNull();
+  });
+
+  it("Wave 6 H-2: isAgencyPlaceholderEmail различает агентскую заглушку и живого MiniApp-пользователя", () => {
+    expect(isAgencyPlaceholderEmail("worker-abc@agency.horecago.local")).toBe(true);
+    expect(isAgencyPlaceholderEmail("tg.12345@miniapp.horecago.local")).toBe(false);
+    expect(isAgencyPlaceholderEmail("real@hotel.ru")).toBe(false);
   });
 });

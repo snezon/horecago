@@ -53,13 +53,22 @@ export async function GET(req: NextRequest) {
   if (link.expiresAt < new Date()) return NextResponse.redirect(appUrl("/login?error=expired"));
 
   const isEmailChange = link.purpose === "EMAIL_CHANGE";
+  const isRegisterVerify = link.purpose === "REGISTER_VERIFY";
   const pageTitle = isEmailChange
     ? "Подтвердите смену почты"
-    : "Подтвердите вход";
+    : isRegisterVerify
+      ? "Подтвердите регистрацию"
+      : "Подтвердите вход";
   const pageDesc = isEmailChange
     ? `Нажмите кнопку ниже, чтобы привязать адрес <span class="email">${escapeHtml(link.email)}</span> к существующему аккаунту Horeca.tech. Если вы не запрашивали смену почты — закройте эту страницу.`
-    : `Нажмите кнопку ниже, чтобы войти под адресом <span class="email">${escapeHtml(link.email)}</span>.`;
-  const buttonText = isEmailChange ? "Подтвердить смену почты" : "Войти в Horeca.tech";
+    : isRegisterVerify
+      ? `Нажмите кнопку ниже, чтобы подтвердить почту <span class="email">${escapeHtml(link.email)}</span> и активировать новый аккаунт с паролем. Если вы не регистрировались — закройте эту страницу.`
+      : `Нажмите кнопку ниже, чтобы войти под адресом <span class="email">${escapeHtml(link.email)}</span>.`;
+  const buttonText = isEmailChange
+    ? "Подтвердить смену почты"
+    : isRegisterVerify
+      ? "Подтвердить регистрацию"
+      : "Войти в Horeca.tech";
 
   const html = `<!doctype html>
 <html lang="ru">

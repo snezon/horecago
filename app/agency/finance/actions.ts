@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
+import { parseMskDateEnd, parseMskDateStart } from "@/lib/datetime";
 
 /**
  * Отмечает отдельное подтверждённое начисление как оплаченное или возвращает в «К оплате».
@@ -57,17 +58,12 @@ export async function markHotelPayoutPaid(formData: FormData) {
   const toStr = String(formData.get("to") ?? "").trim();
   if (!hotelId) return;
 
-  const parsedFrom = /^\d{4}-\d{2}-\d{2}$/.test(fromStr)
-    ? new Date(`${fromStr}T00:00:00+03:00`)
-    : null;
-  const parsedTo = /^\d{4}-\d{2}-\d{2}$/.test(toStr)
-    ? new Date(`${toStr}T23:59:59+03:00`)
-    : null;
-
-  const shiftStartFilter =
-    parsedFrom && parsedTo && !Number.isNaN(parsedFrom.getTime()) && !Number.isNaN(parsedTo.getTime())
-      ? { gte: parsedFrom, lte: parsedTo }
-      : undefined;
+  const parsedFrom = parseMskDateStart(fromStr);
+  const parsedTo = parseMskDateEnd(toStr);
+  // M-2: не откатываемся к обновлению всех прошлых месяцев при пустых/невалидных границах
+  if (!parsedFrom || !parsedTo || parsedFrom.getTime() > parsedTo.getTime()) {
+    return;
+  }
 
   await prisma.application.updateMany({
     where: {
@@ -78,7 +74,7 @@ export async function markHotelPayoutPaid(formData: FormData) {
       payoutStatus: { not: "PROCESSING" },
       shift: {
         orgId: hotelId,
-        ...(shiftStartFilter ? { shiftStart: shiftStartFilter } : {}),
+        shiftStart: { gte: parsedFrom, lte: parsedTo },
       },
     },
     data: {

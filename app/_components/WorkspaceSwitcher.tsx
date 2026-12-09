@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import {
   Building2,
   Briefcase,
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
+  const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -155,6 +157,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
       setJoinOkMsg(data.message || "Заявка отправлена руководителю организации.");
       setJoinCode("");
       setJoinNote("");
+      router.refresh();
     } catch {
       setJoinErr("Ошибка сети — попробуйте ещё раз.");
     } finally {

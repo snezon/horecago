@@ -785,19 +785,25 @@ export function ShiftsBoard({
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${pill.className}`}
                             >
-                              {s.status === "REQUESTED"
-                                ? "Ждёт HR"
+                              {s.status === "CANCELLED"
+                                ? "Отменена"
                                 : s.bucket === "in_progress"
                                   ? "Чекин"
-                                  : s.pendingCount > 0
-                                    ? `+${s.pendingCount}`
-                                    : s.invitedCount > 0
-                                      ? `Ждём ${s.invitedCount}`
-                                      : s.hiredCount >= s.headcount
-                                      ? "Ок"
-                                      : s.isUrgent
-                                        ? "Срочно"
-                                        : "Набор"}
+                                  : s.bucket === "archive"
+                                    ? s.isBurned || s.hiredCount < s.headcount
+                                      ? "Недобор"
+                                      : "Закрыта"
+                                    : s.status === "REQUESTED"
+                                      ? "Ждёт HR"
+                                      : s.pendingCount > 0
+                                        ? `+${s.pendingCount}`
+                                        : s.invitedCount > 0
+                                          ? `Ждём ${s.invitedCount}`
+                                          : s.hiredCount >= s.headcount
+                                            ? "Ок"
+                                            : s.isUrgent
+                                              ? "Срочно"
+                                              : "Набор"}
                             </span>
                           </div>
                           {s.status === "REQUESTED" && canDispatch && (

@@ -7,6 +7,7 @@ import { attemptPasswordLogin } from "@/lib/domain/password-auth";
 import { redeemOrgInvite, redeemOrgInviteInTx } from "@/lib/domain/workspace";
 import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
+import { isDisallowedPublicEmail } from "@/lib/format";
 
 export async function POST(req: NextRequest) {
   const csrfDenied = verifySameOriginJson(req);
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
   if (!token) {
     return NextResponse.json({ error: "Отсутствует токен приглашения." }, { status: 400 });
   }
-  if (!email || !email.includes("@")) {
+  if (!email || isDisallowedPublicEmail(email)) {
     return NextResponse.json({ error: "Укажите корректный email." }, { status: 400 });
   }
 

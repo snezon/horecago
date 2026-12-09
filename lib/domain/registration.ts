@@ -3,12 +3,13 @@ import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
 import { createMagicLink } from "@/lib/auth-token";
 import { userRoleFor } from "@/lib/domain/signup";
 import { isAdmin } from "@/lib/domain/access";
+import { isDisallowedPublicEmail } from "@/lib/format";
 
 const RESEND_COOLDOWN_MS = 60_000;
 
 export type RegisterResult =
   | { ok: true; userId: string | null }
-  | { ok: false; reason: "TOO_SHORT" | "BAD_ROLE" };
+  | { ok: false; reason: "TOO_SHORT" | "BAD_ROLE" | "BAD_EMAIL" };
 
 function normalize(email: string): string {
   return email.toLowerCase().trim();
@@ -37,6 +38,9 @@ export async function registerWithPassword(
   if (password.length < MIN_PASSWORD_LENGTH) return { ok: false, reason: "TOO_SHORT" };
 
   const normalized = normalize(email);
+  if (isDisallowedPublicEmail(normalized)) {
+    return { ok: false, reason: "BAD_EMAIL" };
+  }
   const existing = await prisma.user.findUnique({ where: { email: normalized } });
 
   // Не создаём парольный аккаунт на занятый адрес или адрес из ADMIN_EMAILS —

@@ -190,11 +190,18 @@ function InvitationCard({ a }: { a: any }) {
 }
 
 function MyAppCard({ a }: { a: any }) {
+  const isCancelled = a.shift.status === "CANCELLED";
   const isClosed = a.shift.status === "CLOSED";
   const showLabel =
-    a.status === "PENDING" && isClosed ? "Смена закрыта" : STATUS_LABEL[a.status];
+    isCancelled && a.status !== "HIRED"
+      ? "Смена отменена"
+      : a.status === "PENDING" && isClosed
+        ? "Смена закрыта"
+        : STATUS_LABEL[a.status];
   const showClass =
-    a.status === "PENDING" && isClosed ? "badge-muted" : STATUS_CLASS[a.status];
+    (isCancelled && a.status !== "HIRED") || (a.status === "PENDING" && isClosed)
+      ? "badge-muted"
+      : STATUS_CLASS[a.status];
 
   return (
     <li>

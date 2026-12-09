@@ -14,7 +14,7 @@ import { cityKeyOf } from "@/lib/domain/city";
 import { reindexWorker } from "@/lib/domain/worker-index";
 import { isAdmin } from "@/lib/domain/access";
 import { notify } from "@/lib/domain/notify";
-import { isSyntheticEmail, parseCoord } from "@/lib/format";
+import { isAgencyPlaceholderEmail, isSyntheticEmail, parseCoord } from "@/lib/format";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 function parseWorkerFormData(formData: FormData) {
@@ -93,13 +93,13 @@ export async function addAgencyWorker(formData: FormData) {
   // 152-ФЗ и изоляция агентств: никогда не перехватываем чужих сотрудников (в т.ч. синтетических
   // @agency.horecago.local другого агентства) и не отправляем их ПДн в Jump до согласия.
   if (worker && !activeForThisAgency) {
-    // C-6: синтетический аккаунт (@agency.horecago.local) другого агентства (или без личного кабинета)
-    // не может подтвердить запрос 152-ФЗ в ЛК — не отправляем тупиковое PENDING-уведомление на .local.
-    if (isSyntheticEmail(worker.email)) {
+    // C-6 + H-2: только техническая заглушка `@agency.horecago.local` не имеет ЛК и не может
+    // подтвердить 152-ФЗ. Живые MiniApp-пользователи (`@miniapp.horecago.local`) получают запрос в ЛК!
+    if (isAgencyPlaceholderEmail(worker.email)) {
       if (activeForOtherAgency) {
         redirect("/agency/workers?error=validation");
       }
-      // Если это ранее удалённый синтетический аккаунт без активных связей — создаём новую запись, не перехватывая старую
+      // Если это ранее удалённая агентская заглушка без активных связей — создаём новую запись, не перехватывая старую
       worker = null;
     }
   }
@@ -331,6 +331,9 @@ export async function updateAgencyWorker(formData: FormData) {
     where: { id: workerId },
     select: {
       email: true,
+      telegramId: true,
+      maxUserId: true,
+      passwordHash: true,
       workerProfile: { select: { inn: true } },
     },
   });
@@ -361,8 +364,17 @@ export async function updateAgencyWorker(formData: FormData) {
   }
 
   let emailUpdate: { email: string; emailVerifiedAt: null } | Record<string, never> = {};
-  if (nextEmail && currentWorker && isSyntheticEmail(currentWorker.email)) {
-    if (!isAdmin(nextEmail) && !isSyntheticEmail(nextEmail)) {
+  // H-2: разрешаем задать email только агентской заглушке без привязанных TG/MAX и пароля,
+  // чтобы менеджер агентства не мог подменить email живого MiniApp-пользователя и угнать аккаунт.
+  if (
+    nextEmail &&
+    currentWorker &&
+    isAgencyPlaceholderEmail(currentWorker.email) &&
+    !currentWorker.telegramId &&
+    !currentWorker.maxUserId &&
+    !currentWorker.passwordHash
+  ) {
+    if (!isAdmin(nextEmail) && !isSyntheticEmail(nextEmail) && !nextEmail.endsWith(".local")) {
       const taken = await prisma.user.findUnique({
         where: { email: nextEmail },
         select: { id: true },

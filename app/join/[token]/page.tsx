@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Building2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { acceptOrgInviteAction } from "./actions";
+import { acceptOrgInviteAction, openMemberOrgAction } from "./actions";
 import { JoinAuthForm } from "./JoinAuthForm";
 
 export const dynamic = "force-dynamic";
@@ -89,18 +89,19 @@ export default async function JoinOrgInvitePage({
             )}
 
             {existingMembership && invite ? (
-              <div className="space-y-4">
+              <form action={openMemberOrgAction} className="space-y-4">
+                <input type="hidden" name="orgId" value={invite.orgId} />
                 <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-xs text-[#3F6212] flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>Вы уже состоите в команде «{invite.org.name}».</span>
                 </div>
-                <Link
-                  href={invite.org.type === "AGENCY" ? "/agency/shifts" : "/hr"}
+                <button
+                  type="submit"
                   className="inline-flex items-center justify-center gap-2 w-full rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
                 >
                   Открыть кабинет
-                </Link>
-              </div>
+                </button>
+              </form>
             ) : user ? (
               <form action={acceptOrgInviteAction} className="space-y-4">
                 <input type="hidden" name="token" value={invite.token} />

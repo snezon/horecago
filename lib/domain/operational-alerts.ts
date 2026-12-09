@@ -34,14 +34,16 @@ export async function notifySecurityPending(params: {
   ]);
   if (!worker || !org) return 0;
 
-  // Уведомляем в первую очередь сотрудников с правом SECURITY (и OWNER, если отдельного СБ нет)
+  // Уведомляем в первую очередь сотрудников с правом SECURITY (и OWNER/ADMIN, если отдельного СБ нет)
   const dedicatedSb = members.filter(
-    (m) => m.role !== "OWNER" && parsePermissions(m.permissions).includes("SECURITY"),
+    (m) => m.role !== "OWNER" && m.role !== "ADMIN" && parsePermissions(m.permissions).includes("SECURITY"),
   );
   const targets =
     dedicatedSb.length > 0
       ? dedicatedSb
-      : members.filter((m) => m.role === "OWNER" || parsePermissions(m.permissions).includes("SECURITY"));
+      : members.filter(
+          (m) => m.role === "OWNER" || m.role === "ADMIN" || parsePermissions(m.permissions).includes("SECURITY"),
+        );
 
   if (targets.length === 0) return 0;
 
@@ -194,6 +196,7 @@ export async function notifyNoShowAlert(params: {
       (m) =>
         m.userId !== params.actorUserId &&
         (m.role === "OWNER" ||
+          m.role === "ADMIN" ||
           parsePermissions(m.permissions).includes("AGENCIES") ||
           parsePermissions(m.permissions).includes("TIMESHEET")),
     );

@@ -25,7 +25,8 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const isUnverifiedReal = !user.emailVerifiedAt && !user.email.endsWith(".local");
+  const isUnverifiedReal =
+    !user.emailVerifiedAt && !user.email.toLowerCase().endsWith("@miniapp.horecago.local");
   const maxPer10Min = isUnverifiedReal ? 2 : user.role === "WORKER" ? 8 : 20;
   const maxPerDay = isUnverifiedReal ? 3 : user.role === "WORKER" ? 20 : 120;
   const rl = checkRateLimit({

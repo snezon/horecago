@@ -801,7 +801,7 @@ export default async function HRShiftPage({
               const wDocs = docsByWorker.get(a.workerId) ?? [];
               return (
                 <li key={a.id} className="card !p-4">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 flex-wrap">
                     <div className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-emerald-50 text-emerald-700 shrink-0">
                       <CheckCircle2 className="w-4 h-4" />
                     </div>

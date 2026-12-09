@@ -136,13 +136,16 @@ export default async function AgencyFinancePage({
       a.quotedHourlyRate ??
       a.shift.hourlyRate ??
       Math.round(a.shift.payment / Math.max(1, plannedH));
-    const grossAmount = isNoShow ? 0 : Math.round(hours * hourlyRate);
+    const roundMoney = (n: number) => Math.round(n * 100) / 100;
+    const grossAmount = isNoShow ? 0 : roundMoney(hours * hourlyRate);
 
     let payoutState: AccrualRow["payoutState"];
     if (isNoShow) {
       payoutState = "NO_SHOW";
     } else if (a.payoutStatus === "PAID") {
       payoutState = "PAID";
+    } else if (a.payoutStatus === "PROCESSING") {
+      payoutState = "PROCESSING";
     } else if (a.supervisorConfirmedAt) {
       payoutState = "TO_PAY";
     } else if (a.shift.shiftStart.getTime() <= nowMs && a.shift.shiftEnd.getTime() > nowMs) {
@@ -162,8 +165,9 @@ export default async function AgencyFinancePage({
       dateLabel: a.shift.shiftStart.toLocaleDateString("ru-RU", {
         day: "numeric",
         month: "short",
+        timeZone: "Europe/Moscow",
       }),
-      monthKey: `${a.shift.shiftStart.getFullYear()}-${String(a.shift.shiftStart.getMonth() + 1).padStart(2, "0")}`,
+      monthKey: mskYmd(a.shift.shiftStart).slice(0, 7),
       hours,
       isFactHours: hasFact,
       hourlyRate,
@@ -210,30 +214,33 @@ export default async function AgencyFinancePage({
     }
   }
 
+  const roundMoney = (n: number) => Math.round(n * 100) / 100;
   const hotels: HotelPayoutSummary[] = Array.from(hotelTermsMap.values()).map((l) => {
     const hotelRows = accruals.filter((a) => a.hotelId === l.hotelId);
     const confirmed = hotelRows.filter(
-      (a) => a.payoutState === "TO_PAY" || a.payoutState === "PAID",
+      (a) =>
+        a.payoutState === "TO_PAY" ||
+        a.payoutState === "PAID" ||
+        a.payoutState === "PROCESSING",
     );
     const paidRows = confirmed.filter((a) => a.payoutState === "PAID");
-    const unpaidRows = confirmed.filter((a) => a.payoutState === "TO_PAY");
+    const unpaidRows = confirmed.filter(
+      (a) => a.payoutState === "TO_PAY" || a.payoutState === "PROCESSING",
+    );
 
-    const confirmedHours = confirmed.reduce((s, r) => s + r.hours, 0);
-    const baseAmount = confirmed.reduce((s, r) => s + r.grossAmount, 0);
-    const vatAmount = Math.round((baseAmount * l.vatRate) / 100);
-    const totalWithVat = baseAmount + vatAmount;
-    const commissionAmount = Math.round((baseAmount * l.commissionPct) / 100);
+    const confirmedHours = roundMoney(confirmed.reduce((s, r) => s + r.hours, 0));
+    const baseAmount = roundMoney(confirmed.reduce((s, r) => s + r.grossAmount, 0));
+    const vatAmount = roundMoney((baseAmount * l.vatRate) / 100);
+    const totalWithVat = roundMoney(baseAmount + vatAmount);
+    const commissionAmount = roundMoney((baseAmount * l.commissionPct) / 100);
+    const netReceivable = Math.max(0, roundMoney(totalWithVat - commissionAmount));
 
-    const withVatAndFee = (rows: AccrualRow[]) => {
-      const base = rows.reduce((s, r) => s + r.grossAmount, 0);
-      const vat = Math.round((base * l.vatRate) / 100);
-      const fee = Math.round((base * l.commissionPct) / 100);
-      return Math.max(0, base + vat - fee);
-    };
-
-    const paidNet = withVatAndFee(paidRows);
-    const unpaidNet = withVatAndFee(unpaidRows);
-    const netReceivable = paidNet + unpaidNet;
+    const paidBase = roundMoney(paidRows.reduce((s, r) => s + r.grossAmount, 0));
+    const paidNet = Math.max(
+      0,
+      roundMoney(paidBase + roundMoney((paidBase * l.vatRate) / 100) - roundMoney((paidBase * l.commissionPct) / 100)),
+    );
+    const unpaidNet = Math.max(0, roundMoney(netReceivable - paidNet));
 
     const paymentStatus: HotelPayoutSummary["paymentStatus"] =
       confirmed.length === 0

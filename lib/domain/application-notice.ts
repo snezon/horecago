@@ -49,7 +49,7 @@ export async function notifyNewApplication(
       select: { userId: true, role: true, permissions: true },
     });
     for (const m of members) {
-      if (m.role === "OWNER" || parsePermissions(m.permissions).includes("AGENCIES")) {
+      if (m.role === "OWNER" || m.role === "ADMIN" || parsePermissions(m.permissions).includes("AGENCIES")) {
         recipientIds.add(m.userId);
       }
     }

@@ -241,6 +241,7 @@ export async function sendHotelMonthlyReport(params: {
       const perms = parsePermissions(m.permissions);
       const isRelevant =
         m.role === "OWNER" ||
+        m.role === "ADMIN" ||
         m.role === "SUPERVISOR" ||
         perms.includes("TIMESHEET") ||
         perms.includes("ANALYTICS") ||
@@ -301,7 +302,7 @@ export async function sendHotelMonthlyReport(params: {
       const { title, body } = formatMonthlyReportMessage(targetReport, null);
 
       const targetUrl =
-        m.role === "OWNER" || perms.includes("TIMESHEET")
+        m.role === "OWNER" || m.role === "ADMIN" || perms.includes("TIMESHEET")
           ? `/hr/timesheet?from=${fromStr}&to=${toStr}`
           : "/hr/checkin";
 

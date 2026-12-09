@@ -101,6 +101,12 @@ export async function unlinkMessengerAction(formData: FormData) {
   const user = await requireUser();
   const raw = String(formData.get("platform") ?? "");
   if (raw !== "telegram" && raw !== "max") return;
+  // M-1: не даём MiniApp-пользователю с синтетической почтой отвязать единственный мессенджер (самоблокировка)
+  const hasOtherMessenger =
+    raw === "telegram" ? Boolean(user.maxUserId) : Boolean(user.telegramId);
+  if (isSyntheticEmail(user.email) && !hasOtherMessenger) {
+    redirect("/profile?emailStatus=need_email_before_unlink#email-section");
+  }
   await unlinkMessenger(user.id, raw);
   revalidatePath("/profile");
   revalidatePath("/agency/settings");

@@ -268,6 +268,16 @@ function ApplicationStatus({
       </div>
     );
   }
+  if (shift.status === "CANCELLED") {
+    return (
+      <div className="card text-center">
+        <p className="text-sm text-ink-600">
+          Смена отменена заказчиком.{" "}
+          <Link href="/feed" className="text-ink-900 font-medium underline">Открыть ленту</Link>
+        </p>
+      </div>
+    );
+  }
   if (app.status === "REJECTED") {
     return (
       <div className="card text-center">
