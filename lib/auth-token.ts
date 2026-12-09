@@ -21,21 +21,27 @@ function ttlLabel(ttlMinutes: number) {
 
 // "HR" остаётся в объединении, пока Task 5 не переведёт вызовы на "CLIENT":
 // без него сборка сломается между задачами.
+export type MagicLinkPurpose = "LOGIN" | "EMAIL_CHANGE" | "REGISTER_VERIFY";
+
 export async function createMagicLink(
   email: string,
   role?: "WORKER" | "AGENCY" | "CLIENT" | "HR",
   agencyId?: string,
   ttlMinutes: number = LOGIN_TTL_MIN,
   nextPath?: string | null,
+  opts?: { purpose?: MagicLinkPurpose; targetUserId?: string },
 ) {
   const token = generateToken();
   const expiresAt = new Date(Date.now() + ttlMinutes * 60_000);
+  const purpose: MagicLinkPurpose = opts?.purpose ?? "LOGIN";
   await prisma.magicLink.create({
     data: {
       email: email.toLowerCase().trim(),
       token,
       role,
       agencyId: agencyId ?? null,
+      purpose,
+      targetUserId: opts?.targetUserId ?? null,
       expiresAt,
     },
   });

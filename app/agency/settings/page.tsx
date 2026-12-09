@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function AgencySettingsPage({
   searchParams,
 }: {
-  searchParams: { saved?: string; transferred?: string; password?: string; error?: string };
+  searchParams: { saved?: string; transferred?: string; password?: string; error?: string; verify?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
@@ -70,6 +70,17 @@ export default async function AgencySettingsPage({
           Реквизиты для выставления УПД 5.03 (Диадок), код доступа для коллег-рекрутеров и безопасность аккаунта.
         </p>
       </div>
+
+      {searchParams.verify === "sent" && (
+        <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
+          Письмо для подтверждения почты отправлено — проверьте «Входящие» и «Спам».
+        </div>
+      )}
+      {(searchParams.verify === "wait" || searchParams.verify === "rate") && (
+        <div className="rounded-[18px] bg-[#FEF3C7] px-4 py-3 text-sm text-[#92400E]">
+          Письмо уже отправлялось недавно — подождите пару минут перед повторной отправкой.
+        </div>
+      )}
 
       {searchParams.saved === "1" && (
         <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">

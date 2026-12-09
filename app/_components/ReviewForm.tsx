@@ -19,10 +19,23 @@ export function ReviewForm({
   targetWorkerId?: string;
 }) {
   const [rating, setRating] = useState(0);
+  const [error, setError] = useState<string | null>(null);
 
   return (
-    <form action={submitReview} className="card space-y-3">
+    <form
+      action={async (fd) => {
+        setError(null);
+        const res = await submitReview(fd);
+        if (res && !res.ok) {
+          setError(res.error ?? "Не удалось сохранить отзыв.");
+        }
+      }}
+      className="card space-y-3"
+    >
       <div className="font-semibold text-ink-900">Оцените: {subjectLabel}</div>
+      {error && (
+        <div className="rounded-xl bg-[#FFF1F2] px-3 py-2 text-xs text-[#9F1239]">{error}</div>
+      )}
       <input type="hidden" name="shiftId" value={shiftId} />
       {targetWorkerId && <input type="hidden" name="targetWorkerId" value={targetWorkerId} />}
       <input type="hidden" name="rating" value={rating} />

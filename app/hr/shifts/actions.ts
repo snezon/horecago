@@ -623,6 +623,15 @@ export async function hireApplicant(formData: FormData) {
   if (result === "NO_SEATS") {
     redirect(`/hr/shifts/${app.shiftId}?error=no_seats`);
   }
+  if (result === "BLOCKED") {
+    redirect(`/hr/shifts/${app.shiftId}?error=blocked`);
+  }
+  if (result === "CONFLICT") {
+    redirect(`/hr/shifts/${app.shiftId}?error=conflict`);
+  }
+  if (result === "NOT_FOUND" || result === "ALREADY") {
+    redirect(`/hr/shifts/${app.shiftId}?error=shift_closed`);
+  }
   if (result === "HIRED") await notifyHired(appId);
   revalidatePath(`/hr/shifts/${app.shiftId}`);
 }

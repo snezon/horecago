@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { loadHotelSecurityQueue } from "@/lib/services/hr-security";
 import { csvQuotedCell } from "@/lib/csv";
 import { safeDownloadFilename } from "@/lib/safe-redirect";
@@ -27,6 +28,12 @@ export async function GET(req: NextRequest) {
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("SECURITY")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (!(await canAccessSensitiveWorkerPii(user.id, ctx.org.id))) {
+    return NextResponse.json(
+      { error: "Подтвердите корпоративную почту или организацию для выгрузки ПДн СБ" },
+      { status: 403 },
+    );
   }
 
   const tab = (req.nextUrl.searchParams.get("tab") || "PENDING").toUpperCase();

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { lookupWorkerFromDatabases } from "@/lib/domain/worker-lookup";
@@ -15,6 +16,9 @@ import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
  * - Предпроверки реестров СБ
  */
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Необходима авторизация" }, { status: 401 });

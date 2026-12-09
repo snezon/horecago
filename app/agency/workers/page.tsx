@@ -54,9 +54,11 @@ export default async function AgencyWorkersPage({
   const bannerError =
     searchParams.docError
       ? searchParams.docError
-      : searchParams.error === "missing_fields" || searchParams.error === "validation"
-        ? "Проверьте ФИО, корректный телефон и заполненные поля сотрудника."
-        : undefined;
+      : searchParams.error === "cooldown"
+        ? "Сотрудник недавно отозвал согласие на сотрудничество — повторный запрос можно отправить через 7 дней."
+        : searchParams.error === "missing_fields" || searchParams.error === "validation"
+          ? "Проверьте ФИО, корректный телефон и заполненные поля сотрудника."
+          : undefined;
 
   return (
     <AgencyWorkersBoard

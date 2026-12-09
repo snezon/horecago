@@ -16,6 +16,10 @@ export interface CheckinItemProps {
   dateLabel: string;
   plannedHours: number;
   actualHours: number;
+  maxAllowedHours?: number;
+  canCheckIn?: boolean;
+  canMarkNoShow?: boolean;
+  isLockedPayout?: boolean;
   lateMinutes: number;
   checkedInTime: string | null;
   isDone: boolean;
@@ -220,6 +224,11 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
     ),
   );
   const [noteVal, setNoteVal] = useState(item.note ?? "");
+  const [formError, setFormError] = useState<string | null>(null);
+  const maxAllowed = item.maxAllowedHours ?? 240;
+  const canCheckIn = item.canCheckIn ?? true;
+  const canMarkNoShow = item.canMarkNoShow ?? true;
+  const isLockedPayout = item.isLockedPayout ?? false;
 
   // Синхронизируем локальный ввод при серверном обновлении строки (revalidatePath)
   useEffect(() => {
@@ -312,8 +321,14 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
               <form action={markWorkerNoShow}>
                 <input type="hidden" name="appId" value={item.id} />
                 <SubmitButton
+                  disabled={!canMarkNoShow}
                   pendingLabel="…"
-                  className="text-xs font-light text-black/45 hover:text-[#E11D48] px-2 py-1.5 transition-colors disabled:opacity-50"
+                  title={
+                    canMarkNoShow
+                      ? "Отметить невыход"
+                      : "Отметить невыход можно после времени начала смены"
+                  }
+                  className="text-xs font-light text-black/45 hover:text-[#E11D48] px-2 py-1.5 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
                 >
                   Не вышел
                 </SubmitButton>
@@ -321,8 +336,14 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
               <form action={checkInWorker}>
                 <input type="hidden" name="appId" value={item.id} />
                 <SubmitButton
+                  disabled={!canCheckIn}
                   pendingLabel="…"
-                  className="px-5 py-2 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-xs font-medium transition-all active:scale-[0.98] disabled:opacity-55"
+                  title={
+                    canCheckIn
+                      ? "Отметить приход"
+                      : "Отметить приход можно за 4 часа до начала смены"
+                  }
+                  className="px-5 py-2 rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white text-xs font-medium transition-all active:scale-[0.98] disabled:opacity-35 disabled:cursor-not-allowed"
                 >
                   Пришёл
                 </SubmitButton>
@@ -333,8 +354,12 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
           {item.mode === "CLOSE" && (
             <button
               type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className={`px-5 py-2 rounded-full text-xs font-medium transition-all ${
+              disabled={isLockedPayout}
+              onClick={() => {
+                setFormError(null);
+                setExpanded((v) => !v);
+              }}
+              className={`px-5 py-2 rounded-full text-xs font-medium transition-all disabled:opacity-40 ${
                 expanded
                   ? "bg-[#F4F4F5] text-[#111111]"
                   : "bg-[#111111] hover:bg-[#2A2A2A] text-white"
@@ -344,14 +369,20 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
             </button>
           )}
 
-          {item.mode === "DONE" && (
+          {item.mode === "DONE" && !isLockedPayout && (
             <button
               type="button"
-              onClick={() => setExpanded((v) => !v)}
+              onClick={() => {
+                setFormError(null);
+                setExpanded((v) => !v);
+              }}
               className="text-xs text-black/45 hover:text-black px-2 py-1 transition-colors"
             >
               {expanded ? "Скрыть" : "Изменить"}
             </button>
+          )}
+          {item.mode === "DONE" && isLockedPayout && (
+            <span className="text-[11px] text-black/40 px-2 py-1">В оплате</span>
           )}
         </div>
       </div>
@@ -368,11 +399,22 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
       {expanded && (
         <form
           action={async (fd) => {
-            await confirmCheckoutAndRate(fd);
+            setFormError(null);
+            const res = await confirmCheckoutAndRate(fd);
+            if (res && !res.ok) {
+              setFormError(res.error ?? "Не удалось сохранить часы");
+              return;
+            }
             setExpanded(false);
           }}
-          className="px-5 py-4 bg-[#F8F8FA] border-t border-black/[0.05] flex flex-wrap items-center justify-between gap-4"
+          className="px-5 py-4 bg-[#F8F8FA] border-t border-black/[0.05] space-y-3"
         >
+          {formError && (
+            <div className="rounded-xl bg-[#FFF1F2] px-3 py-2 text-xs text-[#9F1239]">
+              {formError}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-4">
           <input type="hidden" name="appId" value={item.id} />
           <input type="hidden" name="rating" value={rating} />
           <input type="hidden" name="listStatus" value={listStatus} />
@@ -384,9 +426,10 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
               <input
                 name="actualHours"
                 type="number"
+                required
                 step="any"
                 min="0"
-                max="240"
+                max={maxAllowed}
                 value={hoursVal}
                 onChange={(e) => setHoursVal(e.target.value)}
                 className="w-20 px-2.5 py-1.5 rounded-xl border border-black/12 bg-white text-center text-sm font-medium text-[#111]"
@@ -450,6 +493,7 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
           >
             Подтвердить в табель
           </SubmitButton>
+          </div>
         </form>
       )}
     </li>

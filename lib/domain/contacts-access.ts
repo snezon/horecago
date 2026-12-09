@@ -1,24 +1,50 @@
 import { prisma } from "@/lib/db";
+import { isSyntheticEmail } from "@/lib/format";
 
 /**
  * Видит ли заказчик контакты соискателей.
  *
- * Ограничение точечное, а не «на всякий случай»: единственный настоящий вред
- * от регистрации на чужой корпоративный адрес — собрать под видом отеля
- * телефоны живых людей. Публиковать смены и нанимать неподтверждённый
- * заказчик может.
- *
- * Открывает любое из двух: подтверждённая почта или подтверждённая вручную
- * организация. Второе — ответ для корпоративной почты, до которой письмо не
- * дойдёт никогда, а человеческий разговор всё равно происходит.
+ * Открывает любое из двух:
+ * — подтверждённый РЕАЛЬНЫЙ email (синтетические `@miniapp.horecago.local` не считаются),
+ * — или подтверждённая вручную организация (`org.verified === true`).
  */
 export async function canSeeWorkerContacts(userId: string): Promise<boolean> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    include: { memberships: { include: { org: true } } },
+    select: {
+      email: true,
+      emailVerifiedAt: true,
+      memberships: { select: { org: { select: { verified: true } } } },
+    },
   });
   if (!user) return false;
-  if (user.emailVerifiedAt) return true;
+  if (user.emailVerifiedAt && !isSyntheticEmail(user.email)) return true;
 
+  return user.memberships.some((m) => m.org.verified);
+}
+
+/**
+ * 152-ФЗ: строгая проверка доступа сотрудника отеля к чувствительным ПДн исполнителей
+ * (сканы паспортов/ЛМК, очередь СБ, выгрузки СБ и 1С, телефоны в аналитике).
+ *
+ * Требует подтверждённую реальную почту ИЛИ подтверждённую организацию (`org.verified`).
+ */
+export async function canAccessSensitiveWorkerPii(
+  userId: string,
+  orgId?: string | null,
+): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      email: true,
+      emailVerifiedAt: true,
+      memberships: { select: { orgId: true, org: { select: { verified: true } } } },
+    },
+  });
+  if (!user) return false;
+  if (user.emailVerifiedAt && !isSyntheticEmail(user.email)) return true;
+  if (orgId) {
+    return user.memberships.some((m) => m.orgId === orgId && m.org.verified);
+  }
   return user.memberships.some((m) => m.org.verified);
 }

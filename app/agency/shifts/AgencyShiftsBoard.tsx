@@ -40,6 +40,7 @@ import type { RecommendedCandidate } from "@/lib/domain/geo-matching";
 
 export interface AgencyShiftAppItem {
   id: string;
+  workerId: string;
   workerName: string;
   workerPhone: string | null;
   status: string; // PENDING | HIRED | REJECTED
@@ -218,6 +219,7 @@ export function AgencyShiftsBoard({
   const [recsLoading, setRecsLoading] = useState(false);
   const [agencyRecs, setAgencyRecs] = useState<RecommendedCandidate[]>([]);
   const [selfRegRecs, setSelfRegRecs] = useState<RecommendedCandidate[]>([]);
+  const [candidateSearch, setCandidateSearch] = useState("");
 
   // Поля быстрого добавления нового сотрудника (с автоподтягиванием Jump/ФНС и адресом)
   const [quickName, setQuickName] = useState("");
@@ -1050,7 +1052,7 @@ export function AgencyShiftsBoard({
                       >
                         <span>Из агентства</span>
                         <span className="text-[11px] tabular-nums text-black/40">
-                          {agencyRecs.length || workers.length}
+                          {Math.max(agencyRecs.length, workers.length)}
                         </span>
                       </button>
                       <button
@@ -1090,6 +1092,15 @@ export function AgencyShiftsBoard({
                     {candidateMode === "agency" || candidateMode === "self_reg" ? (
                       <div className="space-y-2.5">
                         <input type="hidden" name="workerId" value={selectedCandidateId} />
+                        {candidateMode === "agency" && workers.length > 5 && (
+                          <input
+                            type="search"
+                            value={candidateSearch}
+                            onChange={(e) => setCandidateSearch(e.target.value)}
+                            placeholder="Поиск по ФИО или телефону в базе агентства…"
+                            className="input !py-2 !text-xs"
+                          />
+                        )}
                         {recsLoading ? (
                           <div className="flex items-center justify-center gap-2 py-8 text-xs text-black/50">
                             <Loader2 className="w-4 h-4 animate-spin text-[#5250F7]" />
@@ -1097,7 +1108,64 @@ export function AgencyShiftsBoard({
                           </div>
                         ) : (
                           (() => {
-                            const list = candidateMode === "agency" ? agencyRecs : selfRegRecs;
+                            // В «Из агентства» объединяем гео-рекомендации (топ-20) и всю остальную базу `workers`,
+                            // чтобы агентство могло найти и подать любого сотрудника #21+ (и при ошибке API рекомендаций).
+                            let list: RecommendedCandidate[];
+                            if (candidateMode === "agency") {
+                              const recById = new Set(agencyRecs.map((r) => r.id));
+                              const activeAppliedIds = new Set(
+                                (assignShift?.myApplications ?? [])
+                                  .filter((a) => a.status === "PENDING" || a.status === "HIRED")
+                                  .map((a) => a.workerId),
+                              );
+                              const extraWorkers: RecommendedCandidate[] = workers
+                                .filter((w) => !recById.has(w.id))
+                                .map((w) => {
+                                  const parts = w.name.trim().split(/\s+/).filter(Boolean);
+                                  const initials =
+                                    parts.length >= 2
+                                      ? (parts[0][0] + parts[1][0]).toUpperCase()
+                                      : (w.name.slice(0, 2) || "??").toUpperCase();
+                                  return {
+                                    id: w.id,
+                                    name: w.name,
+                                    initials,
+                                    phone: w.phone,
+                                    city: null,
+                                    metro: null,
+                                    homeAddress: w.phone || null,
+                                    positions: [],
+                                    hasMedBook: false,
+                                    hasInn: false,
+                                    npdStatus: null,
+                                    hasJump: false,
+                                    sbStatus: "NONE",
+                                    isTop: false,
+                                    avgRating: null,
+                                    ratingsCount: 0,
+                                    shiftsCount: 0,
+                                    noShows: 0,
+                                    distanceKm: null,
+                                    distanceLabel: null,
+                                    matchScore: 0,
+                                    reasons: ["База агентства"],
+                                    source: "AGENCY",
+                                    agencyName: agencyName,
+                                    alreadyApplied: activeAppliedIds.has(w.id),
+                                  };
+                                });
+                              const merged = [...agencyRecs, ...extraWorkers];
+                              const q = candidateSearch.trim().toLowerCase();
+                              list = q
+                                ? merged.filter(
+                                    (c) =>
+                                      c.name.toLowerCase().includes(q) ||
+                                      (c.phone ?? "").toLowerCase().includes(q),
+                                  )
+                                : merged;
+                            } else {
+                              list = selfRegRecs;
+                            }
                             if (list.length === 0) {
                               return (
                                 <div className="rounded-2xl bg-[#F4F4F5] p-5 text-center space-y-1">

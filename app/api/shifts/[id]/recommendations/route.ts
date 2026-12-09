@@ -63,11 +63,11 @@ export async function GET(
       isAccredited = Boolean(link?.active);
     }
 
-    // Неаккредитованному агентству не раскрываем внутренние статусы СБ / TOP чужого отеля
+    // Неаккредитованному агентству не раскрываем внутренние статусы СБ / TOP чужого отеля (явный null!)
     const recs = await recommendWorkersForShift({
       shiftId: shift.id,
       agencyId,
-      orgId: isAccredited ? (shift.orgId ?? undefined) : undefined,
+      orgId: isAccredited ? (shift.orgId ?? null) : null,
       limitPerGroup: 20,
     });
     return NextResponse.json(

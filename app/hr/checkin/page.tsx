@@ -67,7 +67,7 @@ export default async function CheckinBoardPage({
     const actualH =
       a.actualMinutes != null ? Math.round((a.actualMinutes / 60) * 100) / 100 : planned;
     const rate = effectiveHourlyRate(a, a.shift);
-    const isDone = Boolean(a.supervisorConfirmedAt);
+    const isDone = Boolean(a.supervisorConfirmedAt || a.outcome);
     const forgotCheckout =
       Boolean(a.checkedInAt) &&
       !isDone &&
@@ -92,8 +92,14 @@ export default async function CheckinBoardPage({
         ? "CLOSE"
         : "ARRIVAL";
 
-    const workerName = a.worker.name || a.worker.email;
+    const workerName = a.worker.name || "Исполнитель";
     const cl = clearanceByWorker.get(a.workerId);
+    const maxAllowedHours =
+      a.shift.kind === "HOURLY" ? Math.max(24, Math.ceil(planned * 2)) : 240;
+    const isLockedPayout = a.payoutStatus === "PAID" || a.payoutStatus === "PROCESSING";
+    const canCheckIn =
+      !isLockedPayout && now.getTime() >= a.shift.shiftStart.getTime() - 4 * 3_600_000;
+    const canMarkNoShow = !isLockedPayout && now.getTime() >= a.shift.shiftStart.getTime();
 
     const item: CheckinItemProps = {
       id: a.id,
@@ -108,6 +114,10 @@ export default async function CheckinBoardPage({
       }),
       plannedHours: planned,
       actualHours: actualH,
+      maxAllowedHours,
+      canCheckIn,
+      canMarkNoShow,
+      isLockedPayout,
       lateMinutes: a.lateMinutes,
       checkedInTime: a.checkedInAt ? timeHm(a.checkedInAt) : null,
       isDone,

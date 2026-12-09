@@ -1,20 +1,98 @@
+import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
-import { verifyMessengerLinkToken } from "@/lib/messenger-notify";
+
+const LINK_TOKEN_TTL_MS = 15 * 60_000;
+const REUSE_WINDOW_MS = 2 * 60_000;
+
+/**
+ * Выдаёт одноразовый 15-минутный токен привязки для конкретной платформы (`telegram` | `max`).
+ * Повторный рендер карточки в течение 2 минут переиспользует свежий неиспользованный токен,
+ * чтобы не засорять таблицу при навигации.
+ */
+export async function issueMessengerLinkToken(
+  userId: string,
+  platform: "telegram" | "max",
+): Promise<string> {
+  const now = new Date();
+  const existing = await prisma.messengerLinkToken.findFirst({
+    where: {
+      userId,
+      platform,
+      used: false,
+      expiresAt: { gt: new Date(now.getTime() + LINK_TOKEN_TTL_MS - REUSE_WINDOW_MS) },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { token: true },
+  });
+  if (existing) return existing.token;
+
+  const token = randomBytes(16).toString("hex");
+  await prisma.messengerLinkToken.create({
+    data: {
+      token,
+      userId,
+      platform,
+      expiresAt: new Date(now.getTime() + LINK_TOKEN_TTL_MS),
+    },
+  });
+  return token;
+}
 
 export async function linkMessengerByToken(params: {
   token: string;
   platform: "telegram" | "max";
   externalId: string;
   username?: string | null;
-}): Promise<{ ok: boolean; reason?: "invalid_token" | "user_not_found" | "already_used"; userName?: string }> {
-  const userId = verifyMessengerLinkToken(params.token);
-  if (!userId) return { ok: false, reason: "invalid_token" };
+}): Promise<{
+  ok: boolean;
+  reason?: "invalid_token" | "user_not_found" | "already_used" | "already_linked";
+  userName?: string;
+}> {
+  const cleanToken = params.token.trim();
+  if (!cleanToken) return { ok: false, reason: "invalid_token" };
+
+  const now = new Date();
+  // Атомарно гасим одноразовый токен, проверяя совпадение платформы и срок действия
+  const claimed = await prisma.messengerLinkToken.updateMany({
+    where: {
+      token: cleanToken,
+      platform: params.platform,
+      used: false,
+      expiresAt: { gt: now },
+    },
+    data: { used: true },
+  });
+  if (claimed.count !== 1) {
+    return { ok: false, reason: "invalid_token" };
+  }
+
+  const tokenRow = await prisma.messengerLinkToken.findUnique({
+    where: { token: cleanToken },
+    select: { userId: true },
+  });
+  if (!tokenRow) return { ok: false, reason: "invalid_token" };
 
   const targetUser = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true, name: true, email: true },
+    where: { id: tokenRow.userId },
+    select: { id: true, name: true, email: true, telegramId: true, maxUserId: true },
   });
   if (!targetUser) return { ok: false, reason: "user_not_found" };
+
+  // Запрещаем перезаписывать уже привязанный мессенджер без явной отвязки
+  if (
+    params.platform === "telegram" &&
+    targetUser.telegramId &&
+    targetUser.telegramId !== params.externalId
+  ) {
+    return { ok: false, reason: "already_linked" };
+  }
+  if (
+    params.platform === "max" &&
+    targetUser.maxUserId &&
+    targetUser.maxUserId !== params.externalId
+  ) {
+    return { ok: false, reason: "already_linked" };
+  }
 
   try {
     const result = await prisma.$transaction(async (tx) => {

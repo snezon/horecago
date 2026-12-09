@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
 import { createMagicLink } from "@/lib/auth-token";
 import { userRoleFor } from "@/lib/domain/signup";
+import { isAdmin } from "@/lib/domain/access";
 
 const RESEND_COOLDOWN_MS = 60_000;
 
@@ -38,7 +39,9 @@ export async function registerWithPassword(
   const normalized = normalize(email);
   const existing = await prisma.user.findUnique({ where: { email: normalized } });
 
-  if (existing) {
+  // Не создаём парольный аккаунт на занятый адрес или адрес из ADMIN_EMAILS —
+  // шлём обычную ссылку входа без раскрытия статуса адреса.
+  if (existing || isAdmin(normalized)) {
     await createMagicLink(normalized, role as never);
     return { ok: true, userId: null };
   }
@@ -51,9 +54,12 @@ export async function registerWithPassword(
     },
   });
 
-  // Письмо-подтверждение — та же магическая ссылка: переход по ней и есть
-  // доказательство владения адресом.
-  await createMagicLink(normalized, role as never);
+  // Помечаем ссылку как REGISTER_VERIFY для этого user.id:
+  // независимый вход по LOGIN-ссылке сбросит неподтверждённый пароль (защита от pre-takeover).
+  await createMagicLink(normalized, role as never, undefined, undefined, undefined, {
+    purpose: "REGISTER_VERIFY",
+    targetUserId: user.id,
+  });
 
   return { ok: true, userId: user.id };
 }

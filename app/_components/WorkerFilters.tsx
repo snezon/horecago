@@ -30,8 +30,9 @@ export function WorkerFiltersForm({
   filters: WorkerFilters;
   hidden?: Record<string, string | undefined>;
 }) {
+  const formKey = `${filters.city ?? ""}|${filters.metro ?? ""}|${filters.medBook ? "1" : "0"}|${filters.workPermit ? "1" : "0"}`;
   return (
-    <form action={action} className="card !p-4 flex flex-wrap items-end gap-3">
+    <form key={formKey} action={action} className="card !p-4 flex flex-wrap items-end gap-3">
       {Object.entries(hidden).map(([name, value]) =>
         value ? <input key={name} type="hidden" name={name} value={value} /> : null,
       )}

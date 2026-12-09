@@ -38,18 +38,15 @@ export function ShiftScheduleAndPay({
     Boolean(defaultPayment && defaultPayment > 0),
   );
 
-  const initializedHoursRef = useRef(false);
+  // Храним предыдущие часы вне updater-функции setHours (безопасно при React StrictMode)
+  const prevHoursRef = useRef<number | null>(null);
   const handleHoursChange = useCallback((nextHours: number) => {
-    setHours((prev) => {
-      if (!initializedHoursRef.current) {
-        initializedHoursRef.current = true;
-        return nextHours;
-      }
-      if (prev !== nextHours && nextHours > 0) {
-        setIsManual(false);
-      }
-      return nextHours;
-    });
+    const prev = prevHoursRef.current;
+    prevHoursRef.current = nextHours;
+    setHours(nextHours);
+    if (prev !== null && prev !== nextHours && nextHours > 0) {
+      setIsManual(false);
+    }
   }, []);
 
   const rateNum = Number(hourlyRate);
@@ -102,7 +99,8 @@ export function ShiftScheduleAndPay({
             onChange={(e) => {
               const next = e.target.value;
               setManualPayment(next);
-              setIsManual(next.trim() !== "");
+              // Оставляем ручной режим даже при очистке поля, чтобы пользователь мог стереть сумму и ввести новую
+              setIsManual(true);
             }}
           />
           {!isManual && autoPayment !== null && (

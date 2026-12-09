@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { isAllowedPhoto } from "@/lib/domain/worker-photo";
 import { appUrl } from "@/lib/app-url";
+import { verifySameOriginRequest } from "@/lib/csrf";
 import { matchesFileMagic } from "@/lib/file-magic";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { safeParseFormData } from "@/lib/validation/primitives";
@@ -23,6 +24,9 @@ function failUpload(req: NextRequest, error: string, status: number) {
 }
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginRequest(req);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user || user.role !== "WORKER") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

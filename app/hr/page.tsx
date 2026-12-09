@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shiftLabel } from "@/lib/datetime";
 import { isBurned } from "@/lib/domain/feed-days";
-import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
 import { ensureOrgJoinCode } from "@/lib/domain/workspace";
 import { OnboardingGuide, type GuideStep, type GuideShareAction } from "@/app/_components/OnboardingGuide";
@@ -30,6 +30,16 @@ export default async function HRDashboardPage() {
     if (ctx.can("TIMESHEET")) redirect("/hr/timesheet");
     if (ctx.can("ANALYTICS")) redirect("/hr/analytics");
     if (ctx.can("TEAM")) redirect("/hr/settings");
+    // Если у пользователя сняты все 7 прав (permissions: "[]"), не показываем доску смен и код отеля
+    return (
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-3">
+        <h1 className="text-2xl font-semibold text-[#111111]">Доступ к разделам не назначен</h1>
+        <p className="text-sm text-black/60 leading-relaxed">
+          Вы состоите в команде «{ctx.org.name}», но администратор ещё не выдал права на рабочие разделы.
+          Попросите владельца или администратора настроить права в разделе «Настройки → Команда».
+        </p>
+      </div>
+    );
   }
 
   const now = new Date();
@@ -73,7 +83,9 @@ export default async function HRDashboardPage() {
         },
       }),
     ]);
-  const shifts = [...upcomingShifts, ...archivedShifts];
+  const shifts = [...upcomingShifts, ...archivedShifts].filter((s) =>
+    canAccessDepartment(ctx, s.department?.name ?? null),
+  );
 
   const nowMs = now.getTime();
   const canCreate = ctx.can("SHIFTS");
@@ -94,7 +106,7 @@ export default async function HRDashboardPage() {
     ).length;
 
     let bucket: "open" | "in_progress" | "archive";
-    if (endMs <= nowMs) {
+    if (endMs <= nowMs || s.status === "CANCELLED") {
       bucket = "archive";
     } else if (startMs <= nowMs || checkedInCount > 0) {
       bucket = "in_progress";

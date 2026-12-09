@@ -189,7 +189,7 @@ describe("переход по ссылке из письма", () => {
     expect(location).toBe(`${APP_URL}/onboarding/worker`);
   });
 
-  it("POST /auth/verify завершает смену pendingEmail и отзывает старые сессии", async () => {
+  it("POST /auth/verify завершает смену pendingEmail только по токену EMAIL_CHANGE и отзывает старые сессии", async () => {
     const user = await prisma.user.create({
       data: {
         email: "old-mail@example.com",
@@ -207,8 +207,19 @@ describe("переход по ссылке из письма", () => {
     });
     expect(oldSession.id).toBeTruthy();
 
-    const token = await linkFor("new-mail@example.com", "CLIENT");
-    const location = await verify(token, { next: "/profile?emailStatus=verified#email-section" });
+    await createMagicLink(
+      "new-mail@example.com",
+      "CLIENT",
+      undefined,
+      30,
+      "/profile?emailStatus=verified#email-section",
+      { purpose: "EMAIL_CHANGE", targetUserId: user.id },
+    );
+    const link = await prisma.magicLink.findFirst({
+      where: { email: "new-mail@example.com" },
+      orderBy: { createdAt: "desc" },
+    });
+    const location = await verify(link!.token, { next: "/profile?emailStatus=verified#email-section" });
     expect(location).toBe(`${APP_URL}/profile?emailStatus=verified#email-section`);
 
     const updated = await prisma.user.findUnique({ where: { id: user.id } });
@@ -217,5 +228,50 @@ describe("переход по ссылке из письма", () => {
 
     const remainingOld = await prisma.session.findUnique({ where: { token: "old-session-tok" } });
     expect(remainingOld).toBeNull();
+  });
+
+  it("C-1: чужой pendingEmail НЕ захватывает будущую обычную регистрацию жертвы по LOGIN-ссылке", async () => {
+    const attacker = await prisma.user.create({
+      data: {
+        email: "attacker@example.com",
+        pendingEmail: "victim-future@example.com",
+        role: "WORKER",
+        passwordHash: "attacker-secret-hash",
+        emailVerifiedAt: new Date(),
+      },
+    });
+
+    const victimToken = await linkFor("victim-future@example.com", "CLIENT");
+    const location = await verify(victimToken);
+    expect(location).toBe(`${APP_URL}/onboarding/hr`);
+
+    // Аккаунт атакующего НЕ переименован в жертву, а pendingEmail очищен
+    const attackerAfter = await prisma.user.findUnique({ where: { id: attacker.id } });
+    expect(attackerAfter?.email).toBe("attacker@example.com");
+    expect(attackerAfter?.pendingEmail).toBeNull();
+
+    // Жертва получила свой чистый аккаунт без passwordHash атакующего
+    const victim = await prisma.user.findUnique({ where: { email: "victim-future@example.com" } });
+    expect(victim).not.toBeNull();
+    expect(victim!.id).not.toBe(attacker.id);
+    expect(victim!.passwordHash).toBeNull();
+  });
+
+  it("C-2: независимый вход по LOGIN-ссылке сбрасывает неподтверждённый passwordHash (anti pre-takeover)", async () => {
+    const preTaken = await prisma.user.create({
+      data: {
+        email: "pretaken@example.com",
+        role: "WORKER",
+        passwordHash: "attacker-pre-hash",
+        emailVerifiedAt: null,
+      },
+    });
+
+    const loginToken = await linkFor("pretaken@example.com", "WORKER");
+    await verify(loginToken);
+
+    const after = await prisma.user.findUnique({ where: { id: preTaken.id } });
+    expect(after?.emailVerifiedAt).not.toBeNull();
+    expect(after?.passwordHash).toBeNull();
   });
 });

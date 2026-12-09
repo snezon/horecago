@@ -133,38 +133,60 @@ export async function POST(req: NextRequest) {
     _count: { select: { memberships: true, representations: true } },
   } as const;
 
-  let user = await prisma.user.findUnique({
-    where: { email: link.email },
-    include,
-  });
+  let user = null as Awaited<ReturnType<typeof prisma.user.findUnique<{
+    where: { email: string };
+    include: typeof include;
+  }>>>;
 
-  // Если по новому адресу никто не зарегистрирован, проверяем ожидающую смену почты (`pendingEmail`).
-  if (!user) {
-    const pendingOwner = await prisma.user.findFirst({
-      where: { pendingEmail: link.email },
+  // Смена email разрешена СТРОГО по токену с purpose === "EMAIL_CHANGE" и targetUserId,
+  // чтобы чужой pendingEmail не мог перехватить будущую обычную регистрацию жертвы.
+  if (link.purpose === "EMAIL_CHANGE") {
+    if (!link.targetUserId) {
+      return redirect303("/profile?emailStatus=invalid#email-section");
+    }
+    const pendingOwner = await prisma.user.findUnique({
+      where: { id: link.targetUserId },
       include,
     });
-    if (pendingOwner) {
-      try {
-        await prisma.$transaction([
-          prisma.session.deleteMany({ where: { userId: pendingOwner.id } }),
-          prisma.user.update({
-            where: { id: pendingOwner.id },
-            data: {
-              email: link.email,
-              pendingEmail: null,
-              emailVerifiedAt: new Date(),
-            },
-          }),
-        ]);
-        user = await prisma.user.findUnique({
-          where: { id: pendingOwner.id },
-          include,
-        });
-      } catch {
-        return redirect303("/profile?emailStatus=taken#email-section");
-      }
+    if (!pendingOwner || pendingOwner.pendingEmail !== link.email) {
+      return redirect303("/profile?emailStatus=invalid#email-section");
     }
+    const taken = await prisma.user.findUnique({
+      where: { email: link.email },
+      select: { id: true },
+    });
+    if (taken && taken.id !== pendingOwner.id) {
+      return redirect303("/profile?emailStatus=taken#email-section");
+    }
+    try {
+      await prisma.$transaction([
+        prisma.session.deleteMany({ where: { userId: pendingOwner.id } }),
+        prisma.user.update({
+          where: { id: pendingOwner.id },
+          data: {
+            email: link.email,
+            pendingEmail: null,
+            emailVerifiedAt: new Date(),
+          },
+        }),
+      ]);
+      user = await prisma.user.findUnique({
+        where: { id: pendingOwner.id },
+        include,
+      });
+    } catch {
+      return redirect303("/profile?emailStatus=taken#email-section");
+    }
+  } else {
+    // Обычный вход / регистрация: очищаем любые чужие pendingEmail на этот адрес
+    await prisma.user.updateMany({
+      where: { pendingEmail: link.email },
+      data: { pendingEmail: null },
+    });
+    user = await prisma.user.findUnique({
+      where: { email: link.email },
+      include,
+    });
   }
 
   const isNewUser = !user;
@@ -200,12 +222,21 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // При первой верификации отзываем прежние неподтверждённые сессии (защита от pre-account takeover).
+  // При первой верификации отзываем прежние неподтверждённые сессии.
+  // Если вход идёт по независимой LOGIN-ссылке (а не по REGISTER_VERIFY от самой регистрации),
+  // сбрасываем незаверенный passwordHash, чтобы атакующий при pre-account takeover потерял доступ.
   if (!user.emailVerifiedAt) {
+    const keepUnverifiedPassword =
+      link.purpose === "REGISTER_VERIFY" && link.targetUserId === user.id;
     await prisma.session.deleteMany({ where: { userId: user.id } });
     user = await prisma.user.update({
       where: { id: user.id },
-      data: { emailVerifiedAt: new Date() },
+      data: {
+        emailVerifiedAt: new Date(),
+        ...(keepUnverifiedPassword
+          ? {}
+          : { passwordHash: null, failedLogins: 0, lockedUntil: null }),
+      },
       include,
     });
   }

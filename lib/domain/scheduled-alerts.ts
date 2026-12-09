@@ -206,9 +206,11 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
       supervisorConfirmedAt: null,
       shift: {
         orgId: { not: null },
+        status: { not: "CANCELLED" },
         shiftEnd: { gte: checkoutNewerThan, lte: checkoutOlderThan },
       },
     },
+    orderBy: [{ shift: { shiftStart: "asc" } }, { id: "asc" }],
     include: {
       worker: { select: { name: true, email: true } },
       shift: {
@@ -325,6 +327,7 @@ export async function runDailyDigest(now: Date = new Date()): Promise<{
       status: "HIRED",
       shift: {
         orgId: { not: null },
+        status: { not: "CANCELLED" },
         shiftStart: { gte: startOfMskDay, lte: endOfMskDay },
       },
     },
@@ -461,7 +464,31 @@ export async function runDailyDigest(now: Date = new Date()): Promise<{
     }),
   ]);
 
-  // Дедуплицируем по workerId, выбирая ближайшую дату окончания ЛМК
+  const candidateWorkerIds = Array.from(
+    new Set([
+      ...expiringProfiles.map((p) => p.user.id),
+      ...expiringDocs.map((d) => d.worker.user.id),
+    ]),
+  );
+  // Подтягиваем ВСЕ действующие ЛМК (> in14Days) этих кандидатов, чтобы продлённая медкнижка
+  // гарантированно подавляла ложный алерт по старому документу.
+  const [freshProfiles, freshDocs] = candidateWorkerIds.length
+    ? await Promise.all([
+        prisma.workerProfile.findMany({
+          where: { userId: { in: candidateWorkerIds }, medBookExpiresAt: { gt: in14Days } },
+          select: { userId: true },
+        }),
+        prisma.document.findMany({
+          where: { workerId: { in: candidateWorkerIds }, kind: "MED_BOOK", expiresAt: { gt: in14Days } },
+          select: { workerId: true },
+        }),
+      ])
+    : [[], []];
+  const renewedWorkerIds = new Set<string>([
+    ...freshProfiles.map((p) => p.userId),
+    ...freshDocs.map((d) => d.workerId),
+  ]);
+
   const expiringByWorker = new Map<
     string,
     {
@@ -473,22 +500,21 @@ export async function runDailyDigest(now: Date = new Date()): Promise<{
   >();
 
   for (const p of expiringProfiles) {
-    if (!p.medBookExpiresAt) continue;
+    if (!p.medBookExpiresAt || renewedWorkerIds.has(p.user.id)) continue;
     expiringByWorker.set(p.user.id, {
       workerId: p.user.id,
-      workerName: p.user.name?.trim() || p.user.email,
+      workerName: p.user.name?.trim() || "Исполнитель",
       expiresAt: p.medBookExpiresAt,
       agencyIds: p.user.representations.map((r) => r.agencyId),
     });
   }
   for (const d of expiringDocs) {
-    if (!d.expiresAt) continue;
+    if (!d.expiresAt || renewedWorkerIds.has(d.worker.user.id)) continue;
     const prev = expiringByWorker.get(d.worker.user.id);
-    // Берём наиболее свежую (максимальную) дату действия ЛМК, чтобы не слать ложные алерты после продления
     if (!prev || d.expiresAt > prev.expiresAt) {
       expiringByWorker.set(d.worker.user.id, {
         workerId: d.worker.user.id,
-        workerName: d.worker.user.name?.trim() || d.worker.user.email,
+        workerName: d.worker.user.name?.trim() || "Исполнитель",
         expiresAt: d.expiresAt,
         agencyIds: d.worker.user.representations.map((r) => r.agencyId),
       });

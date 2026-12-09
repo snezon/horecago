@@ -41,7 +41,10 @@ export async function leaveReview(
 
   const shift = await prisma.shift.findUnique({
     where: { id: shiftId },
-    include: { applications: { where: { status: "HIRED" } } },
+    include: {
+      department: { select: { name: true } },
+      applications: { where: { status: "HIRED" } },
+    },
   });
   if (!shift) return "NOT_FOUND";
 
@@ -51,9 +54,16 @@ export async function leaveReview(
       where: { userId_orgId: { userId: authorId, orgId: shift.orgId } },
       include: { org: { select: { type: true } } },
     });
+    const deptAllowed =
+      !member ||
+      member.role !== "SUPERVISOR" ||
+      hasPermission(member, "AGENCIES") ||
+      !member.department ||
+      member.department.trim().toLowerCase() === (shift.department?.name ?? "").trim().toLowerCase();
     isEmployer = Boolean(
       member &&
         member.org.type === "CLIENT" &&
+        deptAllowed &&
         (member.role === "OWNER" ||
           member.role === "ADMIN" ||
           member.role === "SUPERVISOR" ||

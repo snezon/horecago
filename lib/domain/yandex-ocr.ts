@@ -46,12 +46,16 @@ function normalizeDateToIso(raw: string | null | undefined): string | null {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function detectYandexMime(fileType: string, fileName: string): "JPEG" | "PNG" | "PDF" {
-  const lowType = fileType.toLowerCase();
-  const lowName = fileName.toLowerCase();
-  if (lowType.includes("pdf") || lowName.endsWith(".pdf")) return "PDF";
-  if (lowType.includes("png") || lowName.endsWith(".png")) return "PNG";
-  return "JPEG";
+/**
+ * Определяет реальный MIME для Yandex Vision OCR строго по magic bytes буфера.
+ * HEIC/WEBP не поддерживаются Yandex Vision API напрямую и отклоняются до запроса.
+ */
+export function detectYandexMimeFromBuffer(buf: Buffer): "JPEG" | "PNG" | "PDF" | null {
+  if (buf.length < 4) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "JPEG";
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "PNG";
+  if (buf.subarray(0, 5).toString("ascii") === "%PDF-") return "PDF";
+  return null;
 }
 
 async function callYandexOcr(params: {
@@ -180,8 +184,11 @@ export async function scanRussianDocumentWithYandex(params: {
   apiKey: string;
   folderId: string;
 }): Promise<ScannedDocumentFields> {
+  const mimeType = detectYandexMimeFromBuffer(params.buffer);
+  if (!mimeType) {
+    throw new Error("UNSUPPORTED_OCR_FORMAT");
+  }
   const base64 = params.buffer.toString("base64");
-  const mimeType = detectYandexMime(params.fileType, params.fileName);
 
   const ocrModel = params.kind === "MED_BOOK" ? "handwritten" : "passport";
   const { fullText, entities } = await callYandexOcr({

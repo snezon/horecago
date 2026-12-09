@@ -126,7 +126,7 @@ export default async function AgencyFinancePage({
     const hasFact = typeof a.actualMinutes === "number" && a.actualMinutes > 0;
     const hours = isNoShow
       ? 0
-      : Math.round((hasFact ? a.actualMinutes! / 60 : plannedH) * 10) / 10;
+      : Math.round((hasFact ? a.actualMinutes! / 60 : plannedH) * 100) / 100;
     const hourlyRate =
       a.quotedHourlyRate ??
       a.shift.hourlyRate ??

@@ -77,8 +77,9 @@ export async function updateUserEmail(formData: FormData) {
     nextEmail,
     magicRole,
     undefined,
-    undefined,
+    30,
     "/profile?emailStatus=verified#email-section",
+    { purpose: "EMAIL_CHANGE", targetUserId: user.id },
   ).catch(() => {});
 
   revalidatePath("/profile");
@@ -151,6 +152,12 @@ export async function acceptAgencyRepresentation(formData: FormData) {
       data: { status: "ACTIVE", activatedAt: new Date(), revokedAt: null },
     });
     if (res.count > 0) {
+      // Гарантируем WorkerProfile, чтобы сразу после согласия работала загрузка сканов документов (C-8)
+      await tx.workerProfile.upsert({
+        where: { userId: user.id },
+        update: {},
+        create: { userId: user.id },
+      });
       await tx.agencyInvite.updateMany({
         where: { agencyId, email: user.email.toLowerCase(), status: "PENDING" },
         data: { status: "ACCEPTED", acceptedAt: new Date() },

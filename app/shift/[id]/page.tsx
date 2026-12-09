@@ -6,9 +6,10 @@ import {
 } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { applyToShift } from "./actions";
+import { applyToShift, withdrawApplication } from "./actions";
 import { acceptInvitation, declineInvitation } from "@/app/applications/actions";
 import { seatsLabelForWorker } from "@/lib/domain/seats";
+import { REVIEW_WINDOW_DAYS } from "@/lib/domain/reviews";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
@@ -32,7 +33,13 @@ function requirementsLine(shift: {
 
 export const dynamic = "force-dynamic";
 
-export default async function ShiftPage({ params }: { params: { id: string } }) {
+export default async function ShiftPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams?: { notice?: string };
+}) {
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
     include: {
@@ -83,21 +90,41 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
     notFound();
   }
 
+  const nowMs = Date.now();
+  const withinReviewWindow = nowMs - shift.shiftEnd.getTime() <= REVIEW_WINDOW_DAYS * 86_400_000;
   const canReview =
     myApp?.status === "HIRED" &&
     myApp.outcome === "SHOWED" &&
-    shift.shiftEnd.getTime() <= Date.now() &&
+    shift.shiftEnd.getTime() <= nowMs &&
+    withinReviewWindow &&
     !myReview;
-  const isClosed = shift.status === "CLOSED";
-  const isPast = shift.shiftStart.getTime() <= Date.now();
-  const isAgencyOnlyBlocked = shift.visibility === "AGENCIES_ONLY" && !activeAgencyRep;
+  const isClosed = shift.status === "CLOSED" || shift.status === "CANCELLED";
+  const isPast = shift.shiftStart.getTime() <= nowMs;
+  const isAgencyOnlyBlocked = shift.visibility === "AGENCIES_ONLY";
   const employerName = shift.org?.name || shift.hr.hrProfile?.hotelName || "Работодатель";
+  const reqs = requirementsLine(shift);
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
       <Link href="/feed" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
         <ArrowLeft className="w-4 h-4" /> К ленте
       </Link>
+
+      {searchParams?.notice === "unavailable" && (
+        <div className="rounded-2xl bg-[#FEF3C7] px-4 py-3 text-sm text-[#92400E]">
+          Запись на эту смену сейчас недоступна. Посмотрите другие актуальные смены в ленте.
+        </div>
+      )}
+      {searchParams?.notice === "agency_only" && (
+        <div className="rounded-2xl bg-[#EEF2FF] px-4 py-3 text-sm text-[#3730A3]">
+          Подача на эту смену выполняется через ваше HR-агентство.
+        </div>
+      )}
+      {searchParams?.notice === "withdrawn" && (
+        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-black/70">
+          Вы отозвали отклик на эту смену.
+        </div>
+      )}
 
       <article className="card">
         <div className="flex items-start justify-between gap-4 mb-4 flex-wrap">
@@ -138,7 +165,7 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
 
         <ShiftPerksBadges shift={shift} />
 
-        {shift.autoHire && (
+        {shift.autoHire ? (
           <div className="rounded-lg bg-ink-50 border border-ink-200/70 p-3 mb-6 text-sm text-ink-700">
             <span className="font-medium text-ink-900">Работодатель нанимает автоматически.</span>{" "}
             {shift.autoHireDoneAt
@@ -146,11 +173,13 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
               : shift.autoHireDecideAt
                 ? `Решение — ${shift.autoHireDecideAt.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}. До этого момента отклики собираются.`
                 : "Отклики собираются, решение примут до начала смены."}
-            {requirementsLine(shift) && (
-              <div className="text-ink-600 mt-1">Условия: {requirementsLine(shift)}.</div>
-            )}
+            {reqs && <div className="text-ink-600 mt-1">Требования: {reqs}.</div>}
           </div>
-        )}
+        ) : reqs ? (
+          <div className="rounded-lg bg-ink-50 border border-ink-200/70 p-3 mb-6 text-sm text-ink-700">
+            <span className="font-medium text-ink-900">Требования:</span> {reqs}.
+          </div>
+        ) : null}
 
         <div className="border-t border-ink-200/70 pt-6">
           <h2 className="section-title mb-3">Описание</h2>
@@ -159,7 +188,7 @@ export default async function ShiftPage({ params }: { params: { id: string } }) 
           </div>
         </div>
 
-        <ShiftFileList files={shift.files} />
+        {user && <ShiftFileList files={shift.files} />}
       </article>
 
       {canReview && (
@@ -295,15 +324,22 @@ function ApplicationStatus({
   }
   return (
     <div className="card">
-      <div className="flex items-start gap-3">
-        <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-accent-100 text-accent-700 shrink-0">
-          <Clock className="w-5 h-5" />
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-start gap-3">
+          <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-accent-100 text-accent-700 shrink-0">
+            <Clock className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="font-semibold">Заявка отправлена</div>
+            <p className="text-sm text-ink-600 mt-1">
+              Ожидайте подтверждения от отеля — прямые контакты менеджера откроются сразу после утверждения выхода.
+            </p>
+          </div>
         </div>
-        <div>
-          <div className="font-semibold">Заявка отправлена</div>
-          <p className="text-sm text-ink-600 mt-1">Ждите подтверждения. Контакты для связи:</p>
-          <ContactBlock hr={shift.hr} />
-        </div>
+        <form action={withdrawApplication}>
+          <input type="hidden" name="appId" value={app.id} />
+          <button className="btn-secondary !py-1.5 !px-3.5 text-xs">Отозвать заявку</button>
+        </form>
       </div>
     </div>
   );

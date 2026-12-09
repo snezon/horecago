@@ -69,7 +69,9 @@ export default async function HotelSettingsPage({
   ] = await Promise.all([
     prisma.membership.findMany({
       where: { orgId: ctx.org.id },
-      include: { user: true },
+      include: {
+        user: { select: { id: true, name: true, email: true, phone: true } },
+      },
       orderBy: { createdAt: "asc" },
     }),
     prisma.department.findMany({
@@ -219,6 +221,11 @@ export default async function HotelSettingsPage({
         )}
 
         {/* Баннеры подтверждения с понятным следующим шагом */}
+        {searchParams.error === "owner_only" && (
+          <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+            Передать права владельца или изменить роль владельца может только действующий владелец отеля.
+          </div>
+        )}
         {searchParams.invited && (
           <div className="rounded-2xl bg-[#ECFCCB] border border-[#84CC16]/30 p-4 space-y-3">
             <div className="flex items-start gap-2.5 text-sm text-[#3F6212]">

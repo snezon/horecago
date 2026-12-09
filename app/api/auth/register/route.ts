@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSession } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { registerWithPassword } from "@/lib/domain/registration";
 import { requestJoinByCode, normalizeJoinCode } from "@/lib/domain/workspace";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
@@ -7,6 +8,9 @@ import { safeParseJson } from "@/lib/validation/primitives";
 import { prisma } from "@/lib/db";
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
+
   const rl = checkRateLimit({
     key: `register:${clientIpOf(req)}`,
     windowMs: 10 * 60_000,

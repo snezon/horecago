@@ -50,7 +50,57 @@ export default async function ProfilePage({
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.role !== "WORKER" && user.role !== "HR") redirect("/");
+  if (user.role !== "WORKER" && user.role !== "HR" && user.role !== "AGENCY") redirect("/");
+
+  if (user.role === "AGENCY") {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold mb-1">Личный профиль</h1>
+          <p className="text-ink-500 text-sm">
+            Личные контакты, почта для входа и пароль сотрудника HR-агентства
+          </p>
+        </div>
+
+        {searchParams.saved === "1" && (
+          <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
+            Профиль сохранён.
+          </div>
+        )}
+        <VerifyBanner status={searchParams.verify} />
+
+        <form action={saveStaffProfile} className="card space-y-4">
+          <h2 className="section-title mb-1">Личные данные</h2>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label className="label">Ваше имя</label>
+              <input name="name" className="input" defaultValue={user.name ?? ""} required />
+            </div>
+            <div>
+              <label className="label">Телефон (необязательно)</label>
+              <PhoneInput name="phone" defaultValue={user.phone} required={false} />
+            </div>
+          </div>
+          <button className="btn-primary">Сохранить</button>
+        </form>
+
+        <MessengerConnectCard
+          userId={user.id}
+          telegramId={user.telegramId}
+          telegramUsername={user.telegramUsername}
+          maxUserId={user.maxUserId}
+          maxUsername={user.maxUsername}
+        />
+
+        <EmailEditor
+          email={user.email}
+          pendingEmail={user.pendingEmail}
+          status={searchParams.emailStatus}
+        />
+        <PasswordSection hasPassword={Boolean(user.passwordHash)} status={searchParams.password} />
+      </div>
+    );
+  }
 
   if (user.role === "HR") {
     const hotelCtx = await getHotelContext(user.id);
@@ -573,7 +623,7 @@ function VerifyBanner({ status }: { status?: string }) {
       </div>
     );
   }
-  if (status === "rate") {
+  if (status === "rate" || status === "wait") {
     return (
       <div className="rounded-2xl bg-[#FEF3C7] px-4 py-3 text-sm text-[#92400E]">
         Письмо уже отправлялось недавно — подождите пару минут перед повторной отправкой.

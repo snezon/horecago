@@ -8,6 +8,7 @@ import { hasConsent } from "@/lib/domain/consent";
 import { canUploadFor } from "@/lib/domain/documents";
 import { parseLocalDateInput } from "@/lib/datetime";
 import { appUrl } from "@/lib/app-url";
+import { verifySameOriginRequest } from "@/lib/csrf";
 import { matchesFileMagic } from "@/lib/file-magic";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { safeParseFormData } from "@/lib/validation/primitives";
@@ -28,6 +29,9 @@ function failDoc(req: NextRequest, basePath: string, error: string, status: numb
 }
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginRequest(req);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user || (user.role !== "WORKER" && user.role !== "AGENCY")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -121,6 +125,12 @@ export async function POST(req: NextRequest) {
 
   const cleanFilename = path.basename(file.name).slice(0, 180) || `document${ext}`;
   try {
+    // Гарантируем наличие WorkerProfile (FK Document.workerId -> WorkerProfile.userId, защита от P2003)
+    await prisma.workerProfile.upsert({
+      where: { userId: workerId },
+      update: {},
+      create: { userId: workerId },
+    });
     await prisma.document.create({
       data: {
         workerId,

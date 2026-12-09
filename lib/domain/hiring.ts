@@ -188,13 +188,17 @@ export async function releaseHire(
     });
     if (taken.count === 0) return "NOT_HIRED";
 
-    // CAS-цикл обновления счётчика hiredCount (исключает потерю обновлений при конкурентном снятии/найме)
+    // CAS-цикл обновления счётчика hiredCount (при исчерпании попыток откатываем транзакцию целиком)
+    let decremented = false;
     for (let attempt = 0; attempt < 5; attempt++) {
       const freshShift = await tx.shift.findUnique({
         where: { id: application.shiftId },
         select: { hiredCount: true, headcount: true, status: true },
       });
-      if (!freshShift) break;
+      if (!freshShift) {
+        decremented = true;
+        break;
+      }
       const nextCount = Math.max(0, freshShift.hiredCount - 1);
       const shouldReopen =
         freshShift.status === "CLOSED" && nextCount < freshShift.headcount;
@@ -209,7 +213,13 @@ export async function releaseHire(
           ...(shouldReopen ? { status: "OPEN" } : {}),
         },
       });
-      if (updated.count > 0) break;
+      if (updated.count > 0) {
+        decremented = true;
+        break;
+      }
+    }
+    if (!decremented) {
+      throw new Error("RELEASE_HIRE_CAS_CONFLICT");
     }
 
     return "RELEASED";

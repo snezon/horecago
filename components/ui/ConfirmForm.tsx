@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 
 interface ConfirmFormProps {
@@ -14,8 +15,9 @@ interface ConfirmFormProps {
 }
 
 /**
- * Безопасная клиентская обёртка для деструктивных Server Action форм
- * (удаление сотрудника, подразделения, грейда, передача прав владельца).
+ * Безопасная 2-шаговая обёртка для деструктивных Server Action форм.
+ * Не использует нативный window.confirm() (который блокируется в Telegram/MAX WebView)
+ * и вызывает onConfirmed только после ответа сервера.
  */
 export function ConfirmForm({
   action,
@@ -27,24 +29,53 @@ export function ConfirmForm({
   formClassName = "",
   onConfirmed,
 }: ConfirmFormProps) {
+  const [confirming, setConfirming] = useState(false);
+
+  if (!confirming) {
+    return (
+      <div className={formClassName}>
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className={buttonClassName}
+        >
+          {buttonLabel}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <form
-      action={action}
-      className={formClassName}
-      onSubmit={(e) => {
-        if (!confirm(confirmMessage)) {
-          e.preventDefault();
-          return;
-        }
+      action={async (fd) => {
         onConfirmed?.();
+        try {
+          await action(fd);
+        } finally {
+          setConfirming(false);
+        }
       }}
+      className={`inline-flex flex-wrap items-center gap-2 ${formClassName}`}
     >
       {Object.entries(hiddenFields).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
-      <SubmitButton pendingLabel={pendingLabel} className={buttonClassName}>
-        {buttonLabel}
+      <span className="text-[11px] text-[#9F1239] max-w-[260px] leading-snug">
+        {confirmMessage}
+      </span>
+      <SubmitButton
+        pendingLabel={pendingLabel}
+        className="rounded-full bg-[#BE123C] hover:bg-[#9F1239] text-white px-3 py-1 text-[11px] font-medium transition-colors disabled:opacity-55"
+      >
+        Подтвердить
       </SubmitButton>
+      <button
+        type="button"
+        onClick={() => setConfirming(false)}
+        className="rounded-full border border-black/15 bg-white px-2.5 py-1 text-[11px] text-black/65 hover:text-[#111111]"
+      >
+        Отмена
+      </button>
     </form>
   );
 }

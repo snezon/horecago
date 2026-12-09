@@ -44,9 +44,11 @@ export function ShiftFilters({
     Boolean(values.payTo) ||
     values.dates.length > 0;
 
+  const formKey = `${values.city}|${values.positionId ?? ""}|${values.payFrom}|${values.payTo}|${values.dates.join(",")}|${values.sort ?? ""}`;
+
   return (
     <div className="card space-y-4">
-      <form action={action} method="get" className="space-y-4">
+      <form key={formKey} action={action} method="get" className="space-y-4">
         <input type="hidden" name="dates" value={values.dates.join(",")} />
         {values.sort && <input type="hidden" name="sort" value={values.sort} />}
 

@@ -21,12 +21,9 @@ export async function applyToShift(formData: FormData) {
   // Смена, у которой время начала прошло, сгорела: откликаться некуда.
   if (shift.shiftStart.getTime() <= Date.now()) return;
 
+  // H-17: на смены AGENCIES_ONLY нельзя откликаться напрямую с JUMP_DIRECT в обход биллинга агентства
   if (shift.visibility === "AGENCIES_ONLY") {
-    const hasAgency = await prisma.representation.findFirst({
-      where: { workerId: user.id, status: "ACTIVE" },
-      select: { id: true },
-    });
-    if (!hasAgency) return;
+    redirect(`/shift/${shiftId}?notice=agency_only`);
   }
 
   if (!user.workerProfile) redirect("/onboarding/worker");
@@ -35,10 +32,10 @@ export async function applyToShift(formData: FormData) {
   if (!user.workerProfile.photoUrl) redirect("/profile?need=photo");
 
   // Финальный блок СБ (REJECTED) или Чёрный список отеля запрещают отклик
-  // (не раскрываем кандидату факт отказа СБ через query-параметр ?error=blocked)
+  // (нейтральное уведомление без раскрытия решения СБ и без тихой перезагрузки)
   if (shift.orgId) {
     const elig = await checkWorkerEligibility(shift.orgId, user.id);
-    if (!elig.allowed) redirect(`/shift/${shiftId}`);
+    if (!elig.allowed) redirect(`/shift/${shiftId}?notice=unavailable`);
   }
 
   // Повторное нажатие не должно порождать второе письмо или 500 P2002
@@ -98,4 +95,21 @@ export async function applyToShift(formData: FormData) {
   }
 
   revalidatePath(`/shift/${shiftId}`);
+}
+
+/** Отзыв собственной неподтверждённой заявки (PENDING) соискателем. */
+export async function withdrawApplication(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "WORKER") redirect("/");
+
+  const appId = String(formData.get("appId") ?? "").trim();
+  if (!appId) return;
+  const app = await prisma.application.findUnique({ where: { id: appId } });
+  if (!app || app.workerId !== user.id || app.status !== "PENDING" || app.initiator === "HR") {
+    return;
+  }
+  await prisma.application.delete({ where: { id: appId } });
+  revalidatePath(`/shift/${app.shiftId}`);
+  revalidatePath("/applications");
+  redirect(`/shift/${app.shiftId}?notice=withdrawn`);
 }

@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { loadHotelSecurityQueue } from "@/lib/services/hr-security";
+import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { DOC_KIND_LABELS } from "@/lib/format";
 import type { VerificationReportDetails } from "@/lib/domain/verification";
 import { saveAndVerifyCandidate } from "./actions";
@@ -32,6 +34,16 @@ export default async function SecurityQueuePage({
   if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
+
+  const canSeePii = await canAccessSensitiveWorkerPii(user.id, ctx.org.id);
+  if (!canSeePii) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
+        <h1 className="text-2xl font-bold text-ink-900">Допуски и проверка СБ</h1>
+        <ContactsLocked />
+      </div>
+    );
+  }
 
   const tab = searchParams.tab || "PENDING";
   const { allRows, checkByWorker } = await loadHotelSecurityQueue(ctx.org.id);

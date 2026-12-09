@@ -4,7 +4,7 @@ import { verifySameOriginJson } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import { isAdmin } from "@/lib/domain/access";
 import { attemptPasswordLogin } from "@/lib/domain/password-auth";
-import { redeemOrgInvite } from "@/lib/domain/workspace";
+import { redeemOrgInvite, redeemOrgInviteInTx } from "@/lib/domain/workspace";
 import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 
@@ -186,26 +186,41 @@ export async function POST(req: NextRequest) {
     return sendNeutralMagicLink();
   }
 
-  const newUser = await prisma.user.create({
-    data: {
-      email,
-      name,
-      role: targetRole,
-      passwordHash: await hashPassword(password),
-      emailVerifiedAt: null,
-    },
-  });
+  const passwordHash = await hashPassword(password);
+  let createdResult: { userId: string; orgId: string } | null = null;
+  let redeemError: string | null = null;
 
-  const res = await redeemOrgInvite({ userId: newUser.id, token });
-  if (!res.ok || !res.orgId) {
-    return NextResponse.json(
-      { error: res.error ?? "Не удалось принять приглашение." },
-      { status: 400 },
-    );
+  try {
+    await prisma.$transaction(async (tx) => {
+      const newUser = await tx.user.create({
+        data: {
+          email,
+          name,
+          role: targetRole,
+          passwordHash,
+          emailVerifiedAt: null,
+        },
+      });
+      const res = await redeemOrgInviteInTx(tx, { userId: newUser.id, token });
+      if (!res.ok || !res.orgId) {
+        redeemError = res.error ?? "Не удалось принять приглашение.";
+        throw new Error("INVITE_REDEEM_FAILED");
+      }
+      createdResult = { userId: newUser.id, orgId: res.orgId };
+    });
+  } catch (err) {
+    if (redeemError) {
+      return NextResponse.json({ error: redeemError }, { status: 400 });
+    }
+    throw err;
   }
 
-  await createMagicLink(email, targetRole, undefined, undefined, redirectTo).catch(() => {});
+  const finalCreated = createdResult as unknown as { userId: string; orgId: string };
+  await createMagicLink(email, magicRole, undefined, undefined, redirectTo, {
+    purpose: "REGISTER_VERIFY",
+    targetUserId: finalCreated.userId,
+  }).catch(() => {});
 
-  await createSession(newUser.id, res.orgId);
+  await createSession(finalCreated.userId, finalCreated.orgId);
   return NextResponse.json({ ok: true, redirectTo });
 }

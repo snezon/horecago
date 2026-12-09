@@ -198,7 +198,8 @@ export async function resolveMiniAppUser(params: {
         email: syntheticEmail,
         name: payload.fullName,
         role: "WORKER",
-        emailVerifiedAt: new Date(),
+        // Синтетическая почта MiniApp не является подтверждённым корпоративным адресом
+        emailVerifiedAt: null,
         ...(platform === "telegram"
           ? { telegramId: payload.id, telegramUsername: payload.username }
           : { maxUserId: payload.id, maxUsername: payload.username }),
@@ -226,19 +227,19 @@ export async function resolveMiniAppUser(params: {
   let activeOrgId: string | null = null;
   let role = user.role;
   let joinMessage: string | undefined;
+  let explicitRedirect: string | undefined;
 
-  // Deep-link поддержка: `join_<token>` (инвайт-ссылка) или `code_<COSMOS-4821>` (код организации)
-  if (startParam.startsWith("join_")) {
-    const token = startParam.slice("join_".length);
-    const res = await redeemOrgInvite({ userId: user.id, token });
-    if (res.ok && res.orgId) {
-      activeOrgId = res.orgId;
-      role = res.orgType === "AGENCY" ? "AGENCY" : "HR";
-      await prisma.user.update({ where: { id: user.id }, data: { role } });
-      joinMessage = `Вы подключены к «${res.orgName}»`;
+  // Deep-link поддержка:
+  // `join_<token>` принимаем ТОЛЬКО из подписанного `payload.startParam` (не из query URL)
+  // и переводим на явный экран подтверждения `/join/<token>`, без молчаливого вступления.
+  const signedStartParam = (payload.startParam ?? "").trim();
+  if (signedStartParam.startsWith("join_")) {
+    const token = signedStartParam.slice("join_".length).trim();
+    if (/^[A-Za-z0-9_-]{8,128}$/.test(token)) {
+      explicitRedirect = `/join/${encodeURIComponent(token)}`;
     }
-  } else if (startParam.startsWith("code_")) {
-    const code = startParam.slice("code_".length);
+  } else if (signedStartParam.startsWith("code_")) {
+    const code = signedStartParam.slice("code_".length);
     const res = await requestJoinByCode({ userId: user.id, code });
     if (res.ok) {
       joinMessage = res.message;
@@ -263,13 +264,14 @@ export async function resolveMiniAppUser(params: {
   }
 
   const redirectTo =
-    role === "AGENCY"
+    explicitRedirect ??
+    (role === "AGENCY"
       ? "/agency/shifts"
       : role === "HR"
         ? "/hr"
         : isNew
           ? "/onboarding/worker"
-          : "/feed";
+          : "/feed");
 
   return {
     userId: user.id,

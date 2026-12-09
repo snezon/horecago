@@ -2,11 +2,7 @@
 
 import { useRef, useState, type ChangeEvent } from "react";
 import { Camera, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
-import {
-  parseRussianDocumentText,
-  type ScannedDocumentFields,
-  type ScanDocKind,
-} from "@/lib/domain/document-ocr";
+import type { ScannedDocumentFields, ScanDocKind } from "@/lib/domain/document-ocr";
 
 interface Props {
   onScanned: (fields: ScannedDocumentFields) => void;
@@ -71,7 +67,7 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
     try {
       const { blob, fileName } = await prepareDocumentFile(file);
 
-      // 1) Серверный пайплайн Yandex Cloud Vision OCR + YandexGPT (152-ФЗ, РФ)
+      // Серверный пайплайн Yandex Cloud Vision OCR + YandexGPT (российский контур 152-ФЗ)
       const fd = new FormData();
       fd.set("file", blob, fileName);
       fd.set("kind", kind);
@@ -81,7 +77,7 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
       });
 
       if (apiRes.ok) {
-        const data = (await apiRes.json()) as {
+        const data = (await apiRes.json().catch(() => ({}))) as {
           mode?: string;
           fields?: ScannedDocumentFields;
         };
@@ -96,41 +92,25 @@ export function DocumentScannerButton({ onScanned, compact = false }: Props) {
           }
           return;
         }
-      } else if (apiRes.status === 429 || apiRes.status === 400) {
-        const errData = (await apiRes.json().catch(() => ({}))) as { error?: string };
-        setError(errData.error ?? "Не удалось обработать файл.");
+        setError("Не удалось распознать документ — попробуйте ещё раз или введите данные вручную.");
         return;
       }
 
-      // 2) Резервное локальное распознавание на устройстве (только если облачный OCR не настроен)
-      setProgressText("Загружаем резервный OCR-модуль…");
-      const { createWorker } = await import("tesseract.js");
-      const worker = await createWorker(["rus", "eng"], 1, {
-        logger: (m) => {
-          if (m.status === "recognizing text" && typeof m.progress === "number") {
-            setProgressText(`Распознаём текст… ${Math.round(m.progress * 100)}%`);
-          }
-        },
-      });
-
-      try {
-        const {
-          data: { text },
-        } = await worker.recognize(blob);
-        const parsed = parseRussianDocumentText(text, kind);
-        onScanned(parsed);
-        if (parsed.detectedLabels.length > 0) {
-          setSummary(parsed.detectedLabels);
-        } else {
-          setError(
-            "Текст на фото нечитаем — сделайте снимок ровнее при хорошем освещении без бликов.",
-          );
-        }
-      } finally {
-        await worker.terminate();
+      if (apiRes.status === 401) {
+        setError("Сессия истекла — обновите страницу и войдите снова.");
+        return;
       }
+      if (apiRes.status === 413) {
+        setError("Файл слишком большой — загрузите фото или PDF до 10 МБ.");
+        return;
+      }
+      const errData = (await apiRes.json().catch(() => ({}))) as { error?: string };
+      setError(
+        errData.error ??
+          "Не удалось распознать документ — попробуйте фото в формате JPG/PNG или заполните поля вручную.",
+      );
     } catch {
-      setError("Не удалось распознать документ — попробуйте ещё раз или введите данные вручную.");
+      setError("Ошибка сети при распознавании документа — попробуйте ещё раз или введите данные вручную.");
     } finally {
       setScanningKind(null);
       setProgressText("");

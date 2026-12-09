@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -103,7 +104,7 @@ export async function addAgencyWorker(formData: FormData) {
       prevRepThisAgency.revokedAt &&
       Date.now() - prevRepThisAgency.revokedAt.getTime() < sevenDaysMs
     ) {
-      redirect("/agency/workers?ok=invited_worker&tab=invited");
+      redirect("/agency/workers?error=cooldown&tab=invited");
     }
     const agencyOrg = await prisma.org.findUnique({
       where: { id: agencyId },
@@ -155,32 +156,20 @@ export async function addAgencyWorker(formData: FormData) {
       isAdmin(email) ||
       isSyntheticEmail(email) ||
       Boolean(await prisma.user.findUnique({ where: { email }, select: { id: true } }));
+    // Случайный синтетический email исключает коллизию/перехват чужого сотрудника по старому номеру
     const targetEmail = !emailBlocked
       ? email!
-      : `w.${phone.replace(/\D/g, "")}@agency.horecago.local`;
+      : `w.${randomBytes(8).toString("hex")}@agency.horecago.local`;
     createdNewWithEmail = !emailBlocked;
-    const existingTarget = await prisma.user.findUnique({
-      where: { email: targetEmail },
-      select: { id: true, role: true },
+    const created = await prisma.user.create({
+      data: {
+        email: targetEmail,
+        name,
+        phone,
+        role: "WORKER",
+        emailVerifiedAt: null,
+      },
     });
-    if (existingTarget && existingTarget.role !== "WORKER") {
-      redirect("/agency/workers?error=validation");
-    }
-    const created = existingTarget
-      ? await prisma.user.update({
-          where: { id: existingTarget.id },
-          data: { name, phone },
-        })
-      : await prisma.user.create({
-          data: {
-            email: targetEmail,
-            name,
-            phone,
-            role: "WORKER",
-            // Реальный email не считаем подтверждённым до перехода работника по ссылке
-            emailVerifiedAt: createdNewWithEmail ? null : new Date(),
-          },
-        });
     worker = { ...created, representations: [] };
   } else if (name && worker.name !== name) {
     const updated = await prisma.user.update({

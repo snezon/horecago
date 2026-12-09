@@ -33,6 +33,7 @@ export async function commitmentsFor(
       status: "HIRED",
       shift: {
         ...(exceptShiftId ? { id: { not: exceptShiftId } } : {}),
+        status: { not: "CANCELLED" },
         shiftEnd: { gt: from },
       },
     },

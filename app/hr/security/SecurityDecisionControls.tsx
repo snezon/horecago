@@ -66,6 +66,17 @@ export function SecurityDecisionControls({
           Не допущен (блок)
         </button>
 
+        {listStatus === "BLACKLIST" && (
+          <form action={setWorkerListStatus}>
+            <input type="hidden" name="workerId" value={workerId} />
+            <input type="hidden" name="returnTab" value={currentTab} />
+            <input type="hidden" name="listStatus" value="NONE" />
+            <SubmitButton className="rounded-full border border-black/15 bg-white px-3.5 py-1.5 text-xs font-medium text-[#111111] hover:bg-black/[0.04] transition-colors">
+              Снять из ЧС
+            </SubmitButton>
+          </form>
+        )}
+
         <form action={setWorkerListStatus}>
           <input type="hidden" name="workerId" value={workerId} />
           <input type="hidden" name="returnTab" value={currentTab} />

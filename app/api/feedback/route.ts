@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import path from "path";
 import { getCurrentUser } from "@/lib/auth";
+import { verifySameOriginRequest } from "@/lib/csrf";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { sendTelegramAttachment, sendTelegramNotification } from "@/lib/telegram";
+import { matchesFileMagic } from "@/lib/file-magic";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 МБ
+const ALLOWED_FEEDBACK_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".pdf", ".doc", ".docx"]);
 
 const CATEGORY_LABELS: Record<string, string> = {
   question: "❓ Вопрос",
@@ -19,6 +23,9 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 export async function POST(request: Request) {
+  const csrfDenied = verifySameOriginRequest(request);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json(
@@ -60,6 +67,20 @@ export async function POST(request: Request) {
       if (maybeFile.size > MAX_FILE_BYTES) {
         return NextResponse.json(
           { ok: false, error: "Файл слишком большой — максимум 10 МБ" },
+          { status: 400 },
+        );
+      }
+      const ext = (path.extname(maybeFile.name) || "").toLowerCase();
+      if (!ALLOWED_FEEDBACK_EXTS.has(ext)) {
+        return NextResponse.json(
+          { ok: false, error: "Допустимы только изображения (JPG, PNG, WEBP), PDF и DOC/DOCX" },
+          { status: 400 },
+        );
+      }
+      const probeBuf = Buffer.from(await maybeFile.arrayBuffer());
+      if (!matchesFileMagic(probeBuf, ext)) {
+        return NextResponse.json(
+          { ok: false, error: "Содержимое файла не соответствует заявленному формату" },
           { status: 400 },
         );
       }

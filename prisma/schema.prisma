@@ -421,16 +421,32 @@ model Application {
 }
 
 model MagicLink {
+  id           String   @id @default(cuid())
+  email        String
+  token        String   @unique
+  role         String?  // role hint at signup time
+  agencyId     String?
+  purpose      String   @default("LOGIN") // "LOGIN" | "EMAIL_CHANGE"
+  targetUserId String?
+  expiresAt    DateTime
+  used         Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([expiresAt])
+}
+
+/// Одноразовый 15-минутный токен привязки Telegram / MAX к конкретному аккаунту.
+model MessengerLinkToken {
   id        String   @id @default(cuid())
-  email     String
   token     String   @unique
-  role      String?  // role hint at signup time
-  agencyId  String?
+  userId    String
+  platform  String   // "telegram" | "max"
   expiresAt DateTime
   used      Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  @@index([email, createdAt])
+  @@index([userId, platform, createdAt])
   @@index([expiresAt])
 }
 

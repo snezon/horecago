@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hireApplication } from "@/lib/domain/hiring";
@@ -23,7 +24,9 @@ export async function acceptInvitation(formData: FormData) {
   if (app.initiator !== "HR" || app.status !== "PENDING") return;
 
   const now = new Date();
-  if (app.shift.shiftEnd.getTime() <= now.getTime()) return;
+  if (app.shift.shiftStart.getTime() <= now.getTime()) {
+    redirect("/applications?error=expired");
+  }
 
   const res = await hireApplication(appId, undefined, undefined, { now });
   if (res === "HIRED") {
@@ -36,7 +39,7 @@ export async function acceptInvitation(formData: FormData) {
       }).catch(() => {});
     }
     await notifyHired(appId).catch(() => {});
-    const workerName = user.name?.trim() || user.email;
+    const workerName = user.name?.trim() || "Исполнитель";
     await notify(app.shift.hrId, {
       kind: "HIRED",
       title: `✅ Приглашение принято: ${workerName}`,
@@ -47,9 +50,20 @@ export async function acceptInvitation(formData: FormData) {
       url: `/hr/shifts/${app.shiftId}`,
       buttonText: "Открыть смену",
     }).catch(() => {});
+    revalidatePath("/applications");
+    revalidatePath(`/shift/${app.shiftId}`);
+    return;
   }
+
   revalidatePath("/applications");
   revalidatePath(`/shift/${app.shiftId}`);
+  const errCode =
+    res === "CONFLICT"
+      ? "conflict"
+      : res === "NO_SEATS"
+        ? "no_seats"
+        : "unavailable";
+  redirect(`/applications?error=${errCode}`);
 }
 
 export async function declineInvitation(formData: FormData) {

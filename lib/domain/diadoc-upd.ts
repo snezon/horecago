@@ -181,7 +181,21 @@ export function generateUpdXml503(input: GenerateUpdInput): {
     ? `<ОснПер РеквНаимДок="Договор" РеквНомерДок="${escapeXml(seller.contractNumber)}"${seller.contractDate ? ` РеквДатаДок="${escapeXml(seller.contractDate)}"` : ""} />`
     : `<ОснПер РеквНаимДок="Без документа-основания" />`;
 
-  const xml = `<?xml version="1.0" encoding="windows-1251"?>\r\n<Файл ИдФайл="${escapeXml(idFile)}" ВерсФорм="5.03" ВерсПрог="Horeca.tech VMS 1.0">\r\n  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="${fmtDateRu(now)}" ВремИнфПр="${fmtTimeDot(now)}" НаимЭконСубСост="${escapeXml(`${sellerName}, ИНН/КПП ${sellerInn}/${sellerKpp}`)}">\r\n    <СвСчФакт НомерДок="${escapeXml(input.docNumber)}" ДатаДок="${fmtDateRu(input.docDate)}">\r\n      <СвПрод>\r\n        <ИдСв>\r\n          <СвЮЛУч НаимОрг="${escapeXml(sellerName)}" ИННЮЛ="${escapeXml(sellerInn)}" КПП="${escapeXml(sellerKpp)}" />\r\n        </ИдСв>\r\n      </СвПрод>\r\n      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${escapeXml(input.docNumber)}" РеквДатаДок="${fmtDateRu(input.docDate)}" />\r\n      <СвПокуп>\r\n        <ИдСв>\r\n          <СвЮЛУч НаимОрг="${escapeXml(input.buyer.legalName)}" ИННЮЛ="${escapeXml(buyerInn)}" КПП="${escapeXml(buyerKpp)}" />\r\n        </ИдСв>\r\n      </СвПокуп>\r\n      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль" />\r\n    </СвСчФакт>\r\n    <ТаблСчФакт>\r\n${rowsXml}\r\n      <ВсегоОпл СтТовБезНДСВсего="${fmtDec(seller.subtotal)}" СтТовУчНалВсего="${fmtDec(seller.totalWithVat)}">\r\n        ${totalVatBlock}\r\n      </ВсегоОпл>\r\n    </ТаблСчФакт>\r\n    <СвПродПер>\r\n      <СвПер СодОпер="Товары переданы, работы сданы, услуги оказаны" ДатаПер="${fmtDateRu(input.docDate)}">\r\n        ${osnPerXml}\r\n      </СвПер>\r\n    </СвПродПер>\r\n  </Документ>\r\n</Файл>\r\n`;
+  const formatPartyIdXml = (name: string, inn: string, kpp: string): string => {
+    const digits = inn.replace(/\D/g, "");
+    if (digits.length === 12) {
+      // Формат ФНС 5.03 для ИП (12-значный ИНН): тег <СвИП> с <ФИО>
+      const cleaned = name.replace(/^ИП\s+/i, "").trim();
+      const [fam = cleaned || "ИП", im = "-", otch] = cleaned.split(/\s+/);
+      return `<СвИП ИННФЛ="${escapeXml(digits)}"><ФИО Фамилия="${escapeXml(fam)}" Имя="${escapeXml(im)}"${otch ? ` Отчество="${escapeXml(otch)}"` : ""} /></СвИП>`;
+    }
+    return `<СвЮЛУч НаимОрг="${escapeXml(name)}" ИННЮЛ="${escapeXml(inn)}" КПП="${escapeXml(kpp)}" />`;
+  };
+
+  const sellerPartyXml = formatPartyIdXml(sellerName, sellerInn, sellerKpp);
+  const buyerPartyXml = formatPartyIdXml(input.buyer.legalName, buyerInn, buyerKpp);
+
+  const xml = `<?xml version="1.0" encoding="windows-1251"?>\r\n<Файл ИдФайл="${escapeXml(idFile)}" ВерсФорм="5.03" ВерсПрог="Horeca.tech VMS 1.0">\r\n  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="${fmtDateRu(now)}" ВремИнфПр="${fmtTimeDot(now)}" НаимЭконСубСост="${escapeXml(`${sellerName}, ИНН/КПП ${sellerInn}/${sellerKpp}`)}">\r\n    <СвСчФакт НомерДок="${escapeXml(input.docNumber)}" ДатаДок="${fmtDateRu(input.docDate)}">\r\n      <СвПрод>\r\n        <ИдСв>\r\n          ${sellerPartyXml}\r\n        </ИдСв>\r\n      </СвПрод>\r\n      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${escapeXml(input.docNumber)}" РеквДатаДок="${fmtDateRu(input.docDate)}" />\r\n      <СвПокуп>\r\n        <ИдСв>\r\n          ${buyerPartyXml}\r\n        </ИдСв>\r\n      </СвПокуп>\r\n      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль" />\r\n    </СвСчФакт>\r\n    <ТаблСчФакт>\r\n${rowsXml}\r\n      <ВсегоОпл СтТовБезНДСВсего="${fmtDec(seller.subtotal)}" СтТовУчНалВсего="${fmtDec(seller.totalWithVat)}">\r\n        ${totalVatBlock}\r\n      </ВсегоОпл>\r\n    </ТаблСчФакт>\r\n    <СвПродПер>\r\n      <СвПер СодОпер="Товары переданы, работы сданы, услуги оказаны" ДатаПер="${fmtDateRu(input.docDate)}">\r\n        ${osnPerXml}\r\n      </СвПер>\r\n    </СвПродПер>\r\n  </Документ>\r\n</Файл>\r\n`;
 
   return {
     filename: `${idFile}.xml`,
@@ -238,6 +252,32 @@ function sliceXmlBlock(xml: string, tagName: string): string {
   return xml.slice(start, end + close.length);
 }
 
+function parsePartyFromBlock(block: string): { name: string; inn: string } {
+  const ulTag = block.match(/<СвЮЛУч(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
+  if (ulTag) {
+    return {
+      name: getAttr(ulTag, "НаимОрг"),
+      inn: getAttr(ulTag, "ИННЮЛ"),
+    };
+  }
+  const ipTag = block.match(/<СвИП(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
+  if (ipTag) {
+    const fioTag = block.match(/<ФИО(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
+    const fio = [
+      getAttr(fioTag, "Фамилия"),
+      getAttr(fioTag, "Имя"),
+      getAttr(fioTag, "Отчество"),
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return {
+      name: fio ? `ИП ${fio}` : "ИП",
+      inn: getAttr(ipTag, "ИННФЛ"),
+    };
+  }
+  return { name: "", inn: "" };
+}
+
 /**
  * Парсит входящий XML УПД из Контур.Диадок (`ON_NSCHFDOPPR_*.xml`) для мгновенной
  * авто-сверки бухгалтерией против подтверждённого табеля отеля.
@@ -247,15 +287,13 @@ export function parseUpdXml(xml: string): ParsedUpdDocument {
   const docNumber = getAttr(sfMatch, "НомерДок");
   const docDate = getAttr(sfMatch, "ДатаДок");
 
-  const sellerBlock = sliceXmlBlock(xml, "СвПрод");
-  const sellerTag = sellerBlock.match(/<СвЮЛУч(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
-  const sellerName = getAttr(sellerTag, "НаимОрг");
-  const sellerInn = getAttr(sellerTag, "ИННЮЛ");
+  const seller = parsePartyFromBlock(sliceXmlBlock(xml, "СвПрод"));
+  const sellerName = seller.name;
+  const sellerInn = seller.inn;
 
-  const buyerBlock = sliceXmlBlock(xml, "СвПокуп");
-  const buyerTag = buyerBlock.match(/<СвЮЛУч(?=\s|\/|>)[^>]*>/i)?.[0] ?? "";
-  const buyerName = getAttr(buyerTag, "НаимОрг");
-  const buyerInn = getAttr(buyerTag, "ИННЮЛ");
+  const buyer = parsePartyFromBlock(sliceXmlBlock(xml, "СвПокуп"));
+  const buyerName = buyer.name;
+  const buyerInn = buyer.inn;
 
   const lines: ParsedUpdLine[] = [];
   const rowMatches = xml.matchAll(/<СведТов(?=\s|\/|>)([^>]*)>/gi);
@@ -305,6 +343,7 @@ export interface UpdReconciliationResult {
   hoursDiff: number;
   subtotalDiff: number;
   totalWithVatDiff: number;
+  buyerInnOk?: boolean;
   status: "EXACT_MATCH" | "DISCREPANCY" | "AGENCY_NOT_FOUND";
   lineChecks: Array<{
     updLine: ParsedUpdLine;
@@ -433,6 +472,7 @@ export function reconcileUpdWithTimesheet(
     hoursDiff,
     subtotalDiff,
     totalWithVatDiff,
+    buyerInnOk,
     status: exact ? "EXACT_MATCH" : "DISCREPANCY",
     lineChecks,
   };

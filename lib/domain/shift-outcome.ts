@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { notify } from "@/lib/domain/notify";
 import { hasPermission } from "@/lib/domain/permissions";
+import { plannedHoursOf } from "@/lib/domain/vms";
 
 export type Outcome = "SHOWED" | "NO_SHOW";
 
@@ -63,7 +64,9 @@ export async function markOutcome(
   }
   if (!isEmployer) return "NOT_OWNER";
   if (application.status !== "HIRED") return "NOT_HIRED";
-  if (application.payoutStatus === "PAID") return "FROZEN";
+  if (application.payoutStatus === "PAID" || application.payoutStatus === "PROCESSING") {
+    return "FROZEN";
+  }
   if (application.shift.shiftEnd.getTime() > now.getTime()) return "TOO_EARLY";
 
   // Проверяем отзывы только по конкретному работнику (чтобы на многоместной смене
@@ -79,10 +82,35 @@ export async function markOutcome(
   });
   if (reviews > 0 && application.outcome !== outcome) return "FROZEN";
 
+  const plannedMinutes = Math.round(plannedHoursOf(application.shift) * 60);
   const outcomeChanged = application.outcome !== outcome;
+  // Синхронизируем исход со сверкой/чекином/финансами:
+  // SHOWED фиксирует плановые (или фактические) часы, supervisorConfirmedAt и переводит JUMP_DIRECT в READY;
+  // NO_SHOW обнуляет часы и подтверждает закрытие.
   await prisma.application.update({
     where: { id: applicationId },
-    data: { outcome, outcomeAt: now },
+    data:
+      outcome === "SHOWED"
+        ? {
+            outcome,
+            outcomeAt: now,
+            actualMinutes:
+              application.actualMinutes && application.actualMinutes > 0
+                ? application.actualMinutes
+                : plannedMinutes,
+            supervisorConfirmedAt: application.supervisorConfirmedAt ?? now,
+            ...(application.payoutChannel === "JUMP_DIRECT" &&
+            application.payoutStatus === "PENDING"
+              ? { payoutStatus: "READY" }
+              : {}),
+          }
+        : {
+            outcome,
+            outcomeAt: now,
+            actualMinutes: 0,
+            supervisorConfirmedAt: now,
+            ...(application.payoutStatus === "READY" ? { payoutStatus: "PENDING" } : {}),
+          },
   });
 
   // Зовём оценить только при первичном выставлении SHOWED

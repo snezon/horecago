@@ -47,10 +47,13 @@ export function checkRateLimit(params: {
 }
 
 export function clientIpOf(req: Request): string {
-  // Предпочитаем x-real-ip (выставляется реверс-прокси напрямую), либо правый хоп X-Forwarded-For,
-  // чтобы клиент не мог подменить IP-лимит через произвольный заголовок X-Forwarded-For.
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+  // По умолчанию опираемся на правый хоп X-Forwarded-For (выставляется Caddy 2 / nginx),
+  // так как Caddy 2 без явного header_up не очищает клиентский X-Real-IP.
+  // X-Real-IP используем только при явном TRUST_X_REAL_IP=1 или если XFF отсутствует.
+  if (process.env.TRUST_X_REAL_IP === "1") {
+    const realIp = req.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp;
+  }
   const xff = req.headers.get("x-forwarded-for");
   if (xff) {
     const parts = xff
@@ -59,5 +62,7 @@ export function clientIpOf(req: Request): string {
       .filter(Boolean);
     if (parts.length > 0) return parts[parts.length - 1];
   }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
   return "local";
 }

@@ -5,8 +5,9 @@ import { randomBytes } from "crypto";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { isAllowedShiftFile } from "@/lib/domain/shift-files";
-import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { appUrl } from "@/lib/app-url";
+import { verifySameOriginRequest } from "@/lib/csrf";
 import { matchesFileMagic } from "@/lib/file-magic";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { safeParseFormData } from "@/lib/validation/primitives";
@@ -25,6 +26,9 @@ function failShiftFile(req: NextRequest, shiftId: string, error: string, status:
 }
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginRequest(req);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user || user.role !== "HR") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -55,9 +59,13 @@ export async function POST(req: NextRequest) {
       id: shiftId,
       orgId: ctx.org.id,
     },
+    include: { department: { select: { name: true } } },
   });
   if (!shift) {
     return NextResponse.json({ error: "Смена не найдена" }, { status: 404 });
+  }
+  if (!canAccessDepartment(ctx, shift.department?.name ?? null)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const file = form.get("file");

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { verifySameOriginRequest } from "@/lib/csrf";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import {
@@ -10,6 +11,9 @@ import {
 import { safeParseFormData } from "@/lib/validation/primitives";
 
 export async function POST(req: Request) {
+  const csrfDenied = verifySameOriginRequest(req);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   if (user.role !== "HR") return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });

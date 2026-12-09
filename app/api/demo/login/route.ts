@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSession } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import { safeParseJson } from "@/lib/validation/primitives";
 
@@ -11,6 +12,8 @@ export async function POST(req: NextRequest) {
   if (process.env.NODE_ENV === "production" && process.env.ENABLE_DEMO !== "1") {
     return new Response("Not found", { status: 404 });
   }
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
 
   const parsedBody = await safeParseJson<{ email?: unknown }>(req);
   if (!parsedBody.ok) return parsedBody.response;

@@ -202,7 +202,7 @@ export function scoreCandidateForShift(
 export async function recommendWorkersForShift(params: {
   shiftId: string;
   agencyId?: string;
-  orgId?: string;
+  orgId?: string | null;
   limitPerGroup?: number;
 }): Promise<ShiftWorkerRecommendations> {
   const limit = params.limitPerGroup ?? 15;
@@ -212,14 +212,18 @@ export async function recommendWorkersForShift(params: {
     include: {
       position: true,
       org: true,
-      applications: { select: { workerId: true } },
+      applications: {
+        where: { status: { in: ["PENDING", "HIRED"] } },
+        select: { workerId: true },
+      },
     },
   });
   if (!shift) {
     return { agencyCandidates: [], selfRegisteredCandidates: [] };
   }
 
-  const targetOrgId = params.orgId ?? shift.orgId;
+  // Явно переданный null отключает загрузку статусов СБ/TOP/ЧС чужого отеля
+  const targetOrgId = params.orgId === undefined ? shift.orgId : params.orgId;
   const shiftLat = shift.lat ?? shift.org?.lat ?? null;
   const shiftLng = shift.lng ?? shift.org?.lng ?? null;
   const shiftCity = shift.city ?? shift.org?.city ?? null;

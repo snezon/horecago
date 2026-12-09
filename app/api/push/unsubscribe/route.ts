@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import { safeParseJson } from "@/lib/validation/primitives";
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

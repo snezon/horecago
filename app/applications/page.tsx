@@ -24,7 +24,11 @@ const APPS_LIMIT = 100;
 
 export const dynamic = "force-dynamic";
 
-export default async function ApplicationsPage() {
+export default async function ApplicationsPage({
+  searchParams,
+}: {
+  searchParams?: { error?: string };
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=WORKER");
   if (user.role !== "WORKER") redirect("/");
@@ -54,6 +58,18 @@ export default async function ApplicationsPage() {
         <h1 className="text-3xl font-bold mb-1">Заявки и приглашения</h1>
         <p className="text-ink-500 text-sm">{apps.length} {plural(apps.length, "запись", "записи", "записей")}</p>
       </div>
+
+      {searchParams?.error && (
+        <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+          {searchParams.error === "conflict"
+            ? "У вас уже есть подтверждённая смена на пересекающееся время."
+            : searchParams.error === "no_seats"
+              ? "Все места на эту смену уже заняты."
+              : searchParams.error === "expired"
+                ? "Смена уже началась — принять приглашение больше нельзя."
+                : "Не удалось принять приглашение на эту смену."}
+        </div>
+      )}
 
       {/* Invitations from HR */}
       <section>

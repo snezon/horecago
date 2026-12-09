@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createMagicLink, createSession, switchActiveWorkspace } from "@/lib/auth";
+import { verifySameOriginJson } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import { attemptPasswordLogin } from "@/lib/domain/password-auth";
-import { requestJoinByCode } from "@/lib/domain/workspace";
+import { normalizeJoinCode, requestJoinByCode } from "@/lib/domain/workspace";
 import { checkRateLimit, clientIpOf } from "@/lib/rate-limit";
 import { safeRelativePath } from "@/lib/safe-redirect";
 import { safeParseJson } from "@/lib/validation/primitives";
 
 export async function POST(req: NextRequest) {
+  const csrfDenied = verifySameOriginJson(req);
+  if (csrfDenied) return csrfDenied;
+
   const rl = checkRateLimit({
     key: `login:${clientIpOf(req)}`,
     windowMs: 10 * 60_000,
@@ -41,13 +45,19 @@ export async function POST(req: NextRequest) {
         { status: 401 },
       );
     }
-    await createSession(result.userId);
-
+    // Проверяем код организации ДО создания сессии (включая слишком короткие коды),
+    // чтобы при опечатке пользователь не получал живую сессионную cookie на фоне ошибки 400/404.
+    const rawJoinCode = typeof joinCode === "string" ? joinCode.trim() : "";
     let joinMessage: string | undefined;
-    if (typeof joinCode === "string" && joinCode.trim().length >= 4) {
+    let switchOrgId: string | null = null;
+    if (rawJoinCode.length > 0) {
+      const normalized = normalizeJoinCode(rawJoinCode);
+      if (normalized.length < 4) {
+        return NextResponse.json({ error: "Введите корректный код организации" }, { status: 400 });
+      }
       const joinRes = await requestJoinByCode({
         userId: result.userId,
-        code: joinCode,
+        code: rawJoinCode,
         note: typeof joinNote === "string" ? joinNote : null,
       });
       if (!joinRes.ok) {
@@ -55,14 +65,19 @@ export async function POST(req: NextRequest) {
       }
       joinMessage = joinRes.message;
       if (joinRes.status === "ALREADY_MEMBER" && joinRes.orgId) {
-        const sw = await switchActiveWorkspace(joinRes.orgId);
-        return NextResponse.json({
-          ok: true,
-          role: "SWITCHED",
-          redirectTo: sw.redirectTo,
-          joinMessage,
-        });
+        switchOrgId = joinRes.orgId;
       }
+    }
+
+    await createSession(result.userId);
+    if (switchOrgId) {
+      const sw = await switchActiveWorkspace(switchOrgId);
+      return NextResponse.json({
+        ok: true,
+        role: "SWITCHED",
+        redirectTo: sw.redirectTo,
+        joinMessage,
+      });
     }
 
     const user = await prisma.user.findUnique({ where: { id: result.userId } });

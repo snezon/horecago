@@ -231,7 +231,7 @@ describe("autoHireOnApplication", () => {
     const shift = await makeShift({ headcount: 2, doneAt: new Date(2026, 9, 1, 12, 0) });
     const app = await apply(shift.id, "late@example.com", {}, new Date(2026, 9, 1, 13, 0));
 
-    expect(await autoHireOnApplication(app.id)).toBe(true);
+    expect(await autoHireOnApplication(app.id, new Date(2026, 9, 1, 13, 5))).toBe(true);
     const fresh = await prisma.application.findUnique({ where: { id: app.id } });
     expect(fresh?.status).toBe("HIRED");
   });

@@ -75,7 +75,7 @@ export default async function JoinOrgInvitePage({
             {searchParams.error && (
               <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-xs text-[#9F1239] flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{decodeURIComponent(searchParams.error)}</span>
+                <span>{searchParams.error}</span>
               </div>
             )}
 

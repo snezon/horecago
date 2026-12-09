@@ -130,7 +130,8 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
       const seats = Math.max(0, shift.headcount - shift.hiredCount);
       const busy = await busyWorkerIds(shift.shiftStart, shift.shiftEnd, shift.id);
       let hiredHere = 0;
-      for (const candidate of rankCandidates(candidatesOf(shift, busy)).slice(0, seats)) {
+      for (const candidate of rankCandidates(candidatesOf(shift, busy))) {
+        if (hiredHere >= seats) break;
         const result = await hireApplication(candidate.applicationId, undefined, undefined, {
           now,
           disallowInitiator: "HR",
@@ -176,6 +177,7 @@ export async function runAutoHire(now: Date = new Date()): Promise<{
  */
 export async function autoHireOnApplication(
   applicationId: string,
+  now: Date = new Date(),
 ): Promise<boolean> {
   const application = await prisma.application.findUnique({
     where: { id: applicationId },
@@ -190,6 +192,7 @@ export async function autoHireOnApplication(
   const shift = application.shift;
   if (!shift.autoHire || !shift.autoHireDoneAt) return false;
   if (shift.status !== "OPEN" || shift.hiredCount >= shift.headcount) return false;
+  if (shift.shiftStart.getTime() <= now.getTime()) return false;
   if (
     application.initiator === "AGENCY" &&
     shift.hourlyRate &&
@@ -216,6 +219,7 @@ export async function autoHireOnApplication(
 
   const hired =
     (await hireApplication(applicationId, undefined, undefined, {
+      now,
       disallowInitiator: "HR",
     })) === "HIRED";
   if (hired) await notifyHired(applicationId);

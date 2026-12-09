@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -131,16 +132,15 @@ export async function submitAgencyCandidate(formData: FormData) {
       resolvedPhone = existingWorker.phone || quickPhone;
     } else {
       isNewQuickWorker = true;
-      const syntheticEmail = `w.${quickPhone.replace(/\D/g, "")}@agency.horecago.local`;
-      const created = await prisma.user.upsert({
-        where: { email: syntheticEmail },
-        update: { name: quickName, phone: quickPhone },
-        create: {
+      // Случайный синтетический email + строго create() — невозможно перехватить чужого сотрудника
+      const syntheticEmail = `w.${randomBytes(8).toString("hex")}@agency.horecago.local`;
+      const created = await prisma.user.create({
+        data: {
           email: syntheticEmail,
           name: quickName,
           phone: quickPhone,
           role: "WORKER",
-          emailVerifiedAt: new Date(),
+          emailVerifiedAt: null,
           workerProfile: {
             create: {
               isLookingForWork: true,

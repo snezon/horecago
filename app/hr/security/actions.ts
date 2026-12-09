@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { parseLocalDateInput } from "@/lib/datetime";
 import { normalizeDigits, runCandidateVerification } from "@/lib/domain/verification";
 import { notifySecurityRejectedToAgency } from "@/lib/domain/operational-alerts";
@@ -42,16 +43,24 @@ async function revokeUpcomingOrgShifts(orgId: string, workerId: string, actorUse
 
 async function workerRelatedToOrg(workerId: string, orgId: string): Promise<boolean> {
   // 152-ФЗ: одностороннее приглашение HR (initiator="HR", status="PENDING") без согласия
-  // работника НЕ даёт отелю права читать/редактировать ПДн и создавать WorkerOrgClearance.
-  const application = await prisma.application.findFirst({
-    where: {
-      workerId,
-      shift: { orgId },
-      OR: [{ status: "HIRED" }, { initiator: { not: "HR" } }],
-    },
-    select: { id: true },
-  });
-  return Boolean(application);
+  // работника НЕ даёт отелю права читать/редактировать ПДн.
+  // Но если WorkerOrgClearance уже существует в этом отеле (например, смену удалили после проверки),
+  // сотрудник СБ должен мочь обновлять статус/снимать ЧС.
+  const [application, existingClearance] = await Promise.all([
+    prisma.application.findFirst({
+      where: {
+        workerId,
+        shift: { orgId },
+        OR: [{ status: "HIRED" }, { initiator: { not: "HR" } }],
+      },
+      select: { id: true },
+    }),
+    prisma.workerOrgClearance.findUnique({
+      where: { orgId_workerId: { orgId, workerId } },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(application || existingClearance);
 }
 
 export async function saveAndVerifyCandidate(formData: FormData) {
@@ -59,6 +68,7 @@ export async function saveAndVerifyCandidate(formData: FormData) {
   if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
+  if (!(await canAccessSensitiveWorkerPii(user.id, ctx.org.id))) redirect("/hr/security");
 
   const workerId = String(formData.get("workerId") ?? "");
   if (!workerId) return;
@@ -111,6 +121,7 @@ export async function setSecurityStatus(formData: FormData) {
   if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("SECURITY")) redirect("/hr");
+  if (!(await canAccessSensitiveWorkerPii(user.id, ctx.org.id))) redirect("/hr/security");
 
   const workerId = String(formData.get("workerId") ?? "");
   const status = String(formData.get("sbStatus") ?? "PENDING");
@@ -195,5 +206,8 @@ export async function setWorkerListStatus(formData: FormData) {
   revalidatePath("/hr/checkin");
   revalidatePath("/hr/analytics");
   revalidatePath("/agency/workers");
-  redirect(`/hr/security?tab=${encodeURIComponent(returnTab)}&saved=1`);
+  if (ctx.can("SECURITY")) {
+    redirect(`/hr/security?tab=${encodeURIComponent(returnTab)}&saved=1`);
+  }
+  redirect(ctx.can("CHECKIN") ? "/hr/checkin" : "/hr/analytics");
 }

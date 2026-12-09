@@ -110,6 +110,13 @@ function statusPill(s: ShiftBoardItem): {
       barColor: "bg-[#A3D133]",
     };
   }
+  if (s.status === "CANCELLED") {
+    return {
+      label: "Отменена",
+      className: "bg-black/[0.06] text-black/50",
+      barColor: "bg-black/25",
+    };
+  }
   if (s.pendingCount > 0) {
     return {
       label: `Отклики: ${s.pendingCount}`,

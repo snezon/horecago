@@ -5,7 +5,6 @@ import { Bell, BellOff } from "lucide-react";
 
 /**
  * base64url из VAPID → ArrayBuffer, какого ждёт браузерная подписка.
- * Возвращаем именно буфер, а не Uint8Array: типы DOM принимают BufferSource.
  */
 function urlBase64ToBuffer(base64: string): ArrayBuffer {
   const padded = (base64 + "=".repeat((4 - (base64.length % 4)) % 4))
@@ -18,17 +17,18 @@ function urlBase64ToBuffer(base64: string): ArrayBuffer {
   return buffer;
 }
 
-/**
- * Подписку предлагаем кнопкой, а не всплывающим запросом при входе: браузер
- * запоминает отказ навсегда, и спросив не вовремя, второго шанса не получишь.
- */
 export function PushToggle({ publicKey }: { publicKey: string }) {
   const [state, setState] = useState<"unknown" | "on" | "off" | "denied" | "unsupported">("unknown");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    if (
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window) ||
+      !("Notification" in window)
+    ) {
       setState("unsupported");
       return;
     }
@@ -38,24 +38,38 @@ export function PushToggle({ publicKey }: { publicKey: string }) {
     }
     navigator.serviceWorker
       .register("/sw.js")
+      .then(() => navigator.serviceWorker.ready)
       .then((reg) => reg.pushManager.getSubscription())
       .then((sub) => setState(sub ? "on" : "off"))
       .catch(() => setState("off"));
   }, []);
 
   async function enable() {
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+      setState("unsupported");
+      return;
+    }
     setBusy(true);
+    setError(null);
     try {
       const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
+      if (permission === "denied") {
         setState("denied");
         return;
       }
-      const reg = await navigator.serviceWorker.register("/sw.js");
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToBuffer(publicKey),
-      });
+      if (permission !== "granted") {
+        setState("off");
+        return;
+      }
+      await navigator.serviceWorker.register("/sw.js");
+      const readyReg = await navigator.serviceWorker.ready;
+      const existing = await readyReg.pushManager.getSubscription();
+      const sub =
+        existing ??
+        (await readyReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToBuffer(publicKey),
+        }));
       const res = await fetch("/api/push/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -63,11 +77,13 @@ export function PushToggle({ publicKey }: { publicKey: string }) {
       });
       if (!res.ok) {
         await sub.unsubscribe().catch(() => {});
+        setError("Не удалось подключить уведомления — попробуйте ещё раз.");
         setState("off");
         return;
       }
       setState("on");
     } catch {
+      setError("Браузер не смог активировать уведомления. Письма продолжают приходить.");
       setState("off");
     } finally {
       setBusy(false);
@@ -76,18 +92,25 @@ export function PushToggle({ publicKey }: { publicKey: string }) {
 
   async function disable() {
     setBusy(true);
+    setError(null);
     try {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
       if (sub) {
-        await fetch("/api/push/unsubscribe", {
+        const res = await fetch("/api/push/unsubscribe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ endpoint: sub.endpoint }),
         });
-        await sub.unsubscribe();
+        if (!res.ok) {
+          setError("Не удалось отключить подписку на сервере — попробуйте ещё раз.");
+          return;
+        }
+        await sub.unsubscribe().catch(() => {});
       }
       setState("off");
+    } catch {
+      setError("Ошибка сети при отключении уведомлений.");
     } finally {
       setBusy(false);
     }
@@ -112,14 +135,15 @@ export function PushToggle({ publicKey }: { publicKey: string }) {
   return (
     <div className="space-y-2">
       {state === "on" ? (
-        <button onClick={disable} disabled={busy} className="btn-secondary">
+        <button type="button" onClick={disable} disabled={busy} className="btn-secondary">
           <BellOff className="w-4 h-4" /> Выключить уведомления
         </button>
       ) : (
-        <button onClick={enable} disabled={busy} className="btn-primary">
+        <button type="button" onClick={enable} disabled={busy} className="btn-primary">
           <Bell className="w-4 h-4" /> Включить уведомления
         </button>
       )}
+      {error && <p className="text-xs text-[#9F1239]">{error}</p>}
       <p className="text-xs text-ink-500">
         На iPhone уведомления приходят только если добавить сайт на главный
         экран: «Поделиться» → «На экран Домой». Письма приходят в любом случае.

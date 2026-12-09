@@ -42,7 +42,8 @@ export async function checkInWorker(formData: FormData) {
     app.checkedInAt !== null ||
     app.supervisorConfirmedAt !== null ||
     app.outcome !== null ||
-    app.payoutStatus === "PAID"
+    app.payoutStatus === "PAID" ||
+    app.payoutStatus === "PROCESSING"
   ) {
     return;
   }
@@ -76,13 +77,14 @@ export async function markWorkerNoShow(formData: FormData) {
 
   const { app } = loaded;
   const now = new Date();
-  // Нельзя отметить невыход до начала смены, после прихода/подтверждения или на оплаченной смене
+  // Нельзя отметить невыход до начала смены, после прихода/подтверждения/исхода или на оплаченной смене
   if (
     now.getTime() < app.shift.shiftStart.getTime() ||
     app.checkedInAt !== null ||
     app.supervisorConfirmedAt !== null ||
-    app.outcome === "NO_SHOW" ||
-    app.payoutStatus === "PAID"
+    app.outcome !== null ||
+    app.payoutStatus === "PAID" ||
+    app.payoutStatus === "PROCESSING"
   ) {
     return;
   }
@@ -116,25 +118,38 @@ export async function markWorkerNoShow(formData: FormData) {
   revalidatePath("/hr/timesheet");
 }
 
-export async function confirmCheckoutAndRate(formData: FormData) {
+export async function confirmCheckoutAndRate(
+  formData: FormData,
+): Promise<{ ok: boolean; error?: string }> {
   const appId = String(formData.get("appId") ?? "");
   const loaded = await loadAuthorizedApp(appId);
-  if (!loaded) return;
+  if (!loaded) return { ok: false, error: "Нет доступа к этой смене" };
 
   const { user, ctx, app } = loaded;
-  // Запрещаем мутировать уже оплаченные смены и закрывать ещё не начавшиеся смены
-  if (app.payoutStatus === "PAID") return;
+  // Запрещаем мутировать уже оплаченные или находящиеся в выплате смены
+  if (app.payoutStatus === "PAID" || app.payoutStatus === "PROCESSING") {
+    return { ok: false, error: "Смена уже передана в оплату — изменить часы нельзя" };
+  }
 
   const now = new Date();
-  if (now.getTime() < app.shift.shiftStart.getTime() - 4 * 3_600_000) return;
+  if (now.getTime() < app.shift.shiftStart.getTime() - 4 * 3_600_000) {
+    return { ok: false, error: "Смена ещё не началась — подтверждение часов станет доступно в день смены" };
+  }
 
   const planned = plannedHoursOf(app.shift);
   const rawHoursStr = String(formData.get("actualHours") ?? "").trim().replace(",", ".");
   // Пустая строка не должна молча превращаться в 0 (NO_SHOW), а отрицательные/запредельные значения — в planned
-  if (rawHoursStr === "") return;
+  if (rawHoursStr === "") {
+    return { ok: false, error: "Укажите фактически отработанные часы (или 0 для невыхода)" };
+  }
   const rawHours = Number(rawHoursStr);
   const maxAllowedHours = app.shift.kind === "HOURLY" ? Math.max(24, Math.ceil(planned * 2)) : 240;
-  if (!Number.isFinite(rawHours) || rawHours < 0 || rawHours > maxAllowedHours) return;
+  if (!Number.isFinite(rawHours) || rawHours < 0 || rawHours > maxAllowedHours) {
+    return {
+      ok: false,
+      error: `Допустимое значение часов: от 0 до ${maxAllowedHours}`,
+    };
+  }
 
   const actualMinutes = Math.round(rawHours * 60);
   const rawLate = Number(formData.get("lateMinutes") ?? app.lateMinutes);
@@ -249,4 +264,5 @@ export async function confirmCheckoutAndRate(formData: FormData) {
   revalidatePath("/hr/timesheet");
   revalidatePath("/hr/analytics");
   revalidatePath("/hr/security");
+  return { ok: true };
 }

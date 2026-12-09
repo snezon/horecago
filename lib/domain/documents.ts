@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { parsePermissions } from "@/lib/domain/permissions";
+import { isSyntheticEmail } from "@/lib/format";
 
 /**
  * Кто вправе видеть документы работника — правило общее для всего, что
@@ -28,18 +29,36 @@ export async function canViewWorkerDocuments(
   });
   if (agencyLink) return true;
 
-  // 152-ФЗ: в отеле сканы паспортов и медкнижек доступны только сотрудникам с правом SECURITY (или OWNER)
-  // той организации, на смену которой откликался или подавался данный работник.
-  const memberships = await prisma.membership.findMany({
-    where: { userId: viewerUserId, org: { type: "CLIENT" } },
-    select: { orgId: true, role: true, permissions: true },
+  // 152-ФЗ: в отеле сканы паспортов и медкнижек доступны только сотрудникам с правом SECURITY (или OWNER/ADMIN)
+  // подтверждённого отеля (или с подтверждённой реальной почтой), на смену которого откликался работник.
+  const viewerUser = await prisma.user.findUnique({
+    where: { id: viewerUserId },
+    select: {
+      email: true,
+      emailVerifiedAt: true,
+      memberships: {
+        where: { org: { type: "CLIENT" } },
+        select: {
+          orgId: true,
+          role: true,
+          permissions: true,
+          org: { select: { verified: true } },
+        },
+      },
+    },
   });
-  const securityOrgIds = memberships
+  if (!viewerUser) return false;
+
+  const hasVerifiedRealEmail = Boolean(
+    viewerUser.emailVerifiedAt && !isSyntheticEmail(viewerUser.email),
+  );
+  const securityOrgIds = viewerUser.memberships
     .filter(
       (m) =>
-        m.role === "OWNER" ||
-        m.role === "ADMIN" ||
-        parsePermissions(m.permissions).includes("SECURITY"),
+        (hasVerifiedRealEmail || m.org.verified) &&
+        (m.role === "OWNER" ||
+          m.role === "ADMIN" ||
+          parsePermissions(m.permissions).includes("SECURITY")),
     )
     .map((m) => m.orgId);
 
@@ -65,7 +84,10 @@ export async function canViewDocumentUrl(viewerUserId: string, url: string) {
   }
 
   const [photoOwner, shiftFile] = await Promise.all([
-    prisma.workerProfile.findFirst({ where: { photoUrl: url }, select: { userId: true } }),
+    prisma.workerProfile.findFirst({
+      where: { photoUrl: url },
+      select: { userId: true, isLookingForWork: true },
+    }),
     prisma.shiftFile.findFirst({
       where: { url },
       include: {
@@ -73,7 +95,29 @@ export async function canViewDocumentUrl(viewerUserId: string, url: string) {
       },
     }),
   ]);
-  if (photoOwner) return true;
+  if (photoOwner) {
+    if (photoOwner.userId === viewerUserId) return true;
+    if (photoOwner.isLookingForWork) return true;
+    // Для скрытого профиля — фото доступно только своему агентству или отелю с откликом
+    const [agencyRep, hotelApp] = await Promise.all([
+      prisma.representation.findFirst({
+        where: {
+          workerId: photoOwner.userId,
+          status: "ACTIVE",
+          agency: { memberships: { some: { userId: viewerUserId } } },
+        },
+        select: { id: true },
+      }),
+      prisma.application.findFirst({
+        where: {
+          workerId: photoOwner.userId,
+          shift: { org: { memberships: { some: { userId: viewerUserId } } } },
+        },
+        select: { id: true },
+      }),
+    ]);
+    return Boolean(agencyRep || hotelApp);
+  }
   if (!shiftFile) return false;
 
   const shift = shiftFile.shift;

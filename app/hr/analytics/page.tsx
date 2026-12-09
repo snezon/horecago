@@ -4,6 +4,7 @@ import { Star, Ban, TrendingUp, Award, AlertTriangle } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { effectiveHourlyRate, billableHoursOf } from "@/lib/domain/vms";
 import { formatRub } from "@/lib/datetime";
 
@@ -15,6 +16,7 @@ export default async function AnalyticsPage() {
   if (user.role !== "HR") redirect("/");
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("ANALYTICS")) redirect("/hr");
+  const canSeeContacts = await canAccessSensitiveWorkerPii(user.id, ctx.org.id);
 
   const [apps, clearances] = await Promise.all([
     prisma.application.findMany({
@@ -272,9 +274,9 @@ export default async function AnalyticsPage() {
                 {topWorkers.map((c) => (
                   <li key={c.id} className="py-2 flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-medium text-ink-900">{c.worker.name || c.worker.email}</div>
+                      <div className="font-medium text-ink-900">{c.worker.name || "Исполнитель"}</div>
                       <div className="text-xs text-ink-500">
-                        {c.worker.phone || c.worker.email}
+                        {canSeeContacts ? (c.worker.phone || "Телефон не указан") : "Контакты скрыты до подтверждения почты"}
                         {c.gradeNote ? ` · ${c.gradeNote}` : ""}
                       </div>
                     </div>
@@ -297,9 +299,9 @@ export default async function AnalyticsPage() {
                 {blackWorkers.map((c) => (
                   <li key={c.id} className="py-2 flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-medium text-ink-900">{c.worker.name || c.worker.email}</div>
+                      <div className="font-medium text-ink-900">{c.worker.name || "Исполнитель"}</div>
                       <div className="text-xs text-ink-500">
-                        {c.worker.phone || c.worker.email}
+                        {canSeeContacts ? (c.worker.phone || "Телефон не указан") : "Контакты скрыты до подтверждения почты"}
                         {c.gradeNote ? ` · ${c.gradeNote}` : ""}
                       </div>
                     </div>

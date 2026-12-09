@@ -31,8 +31,9 @@ export async function createSession(
   const isProd = process.env.NODE_ENV === "production";
   cookies().set(SESSION_COOKIE, token, {
     httpOnly: true,
-    // Внутри WebView / iframe (Telegram и MAX Mini Apps) на HTTPS требуется SameSite=None; Secure
-    sameSite: opts?.crossSite && isProd ? "none" : "lax",
+    // В проде всегда SameSite=None; Secure (HTTPS), чтобы вход из WebView / iframe (Telegram/MAX)
+    // работал единообразно и при авто-входе, и при ручном входе. Защиту от CSRF обеспечивает lib/csrf.ts.
+    sameSite: isProd ? "none" : "lax",
     secure: isProd,
     path: "/",
     expires: expiresAt,
@@ -42,7 +43,14 @@ export async function createSession(
 export async function destroySession() {
   const token = cookies().get(SESSION_COOKIE)?.value;
   if (token) await prisma.session.deleteMany({ where: { token } });
-  cookies().delete(SESSION_COOKIE);
+  const isProd = process.env.NODE_ENV === "production";
+  cookies().set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: isProd ? "none" : "lax",
+    secure: isProd,
+    path: "/",
+    maxAge: 0,
+  });
 }
 
 export async function getCurrentSession() {

@@ -1,30 +1,37 @@
 import webpush from "web-push";
 import { prisma } from "@/lib/db";
 
-/** Проверяет, что WebPush endpoint использует HTTPS и не указывает на локальный/приватный хост (IPv4/IPv6 SSRF). */
+const ALLOWED_PUSH_HOSTS_EXACT = new Set([
+  "fcm.googleapis.com",
+  "android.googleapis.com",
+  "updates.push.services.mozilla.com",
+  "web.push.apple.com",
+]);
+
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  ".push.services.mozilla.com",
+  ".notify.windows.com",
+  ".push.apple.com",
+  ".push.opera.com",
+  ".webpush.yandex.net",
+];
+
+/**
+ * Строгий allowlist официальных WebPush-провайдеров (HTTPS, порт 443):
+ * защищает от SSRF как по приватным IPv4/IPv6, так и через DNS-rebinding на произвольных доменах.
+ */
 export function isSafePushEndpoint(raw: string): boolean {
   try {
     const u = new URL(raw);
     if (u.protocol !== "https:") return false;
+    if (u.port && u.port !== "443") return false;
+    if (u.username || u.password) return false;
     const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    const isIpv6Private =
-      host.includes(":") &&
-      (host === "::1" ||
-        host === "::" ||
-        /^(fc|fd)[0-9a-f]{0,2}:/.test(host) ||
-        host.startsWith("fe80:") ||
-        host.startsWith("::ffff:"));
-    if (
-      !host ||
-      host === "localhost" ||
-      host.endsWith(".local") ||
-      host.endsWith(".internal") ||
-      /^127\.|^10\.|^192\.168\.|^169\.254\.|^0\.|^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-      isIpv6Private
-    ) {
-      return false;
-    }
-    return true;
+    if (!host) return false;
+    if (ALLOWED_PUSH_HOSTS_EXACT.has(host)) return true;
+    return ALLOWED_PUSH_HOST_SUFFIXES.some(
+      (suffix) => host.endsWith(suffix) && host.length > suffix.length,
+    );
   } catch {
     return false;
   }
@@ -77,6 +84,10 @@ export async function sendPushToUser(
 
   await Promise.allSettled(
     subscriptions.map(async (sub) => {
+      if (!isSafePushEndpoint(sub.endpoint)) {
+        await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
+        return;
+      }
       try {
         await webpush.sendNotification(
           {

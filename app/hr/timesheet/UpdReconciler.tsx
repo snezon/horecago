@@ -21,7 +21,7 @@ export function UpdReconciler({ from, to }: { from: string; to: string }) {
     setLoading(true);
     try {
       const res = await fetch("/api/hr/reconcile-upd", { method: "POST", body: fd });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || "Ошибка сверки файла");
       } else {
@@ -84,11 +84,23 @@ export function UpdReconciler({ from, to }: { from: string; to: string }) {
               {result.status === "EXACT_MATCH" ? (
                 <div>Совпадает копейка в копейку с табелем ({result.systemHours} ч · {result.systemTotalWithVat.toLocaleString("ru-RU")} ₽ с НДС). Можно подписывать в Диадоке!</div>
               ) : (
-                <div>
-                  Найдены расхождения с табелем: в УПД <b>{result.upd.totalHours} ч</b> ({result.upd.subtotal.toLocaleString("ru-RU")} ₽ без НДС),
-                  в системе подтверждено <b>{result.systemHours} ч</b> ({result.systemSubtotal.toLocaleString("ru-RU")} ₽).
-                  Разница: <b>{result.hoursDiff > 0 ? `+${result.hoursDiff}` : result.hoursDiff} ч</b> /{" "}
-                  <b>{result.subtotalDiff > 0 ? `+${result.subtotalDiff.toLocaleString("ru-RU")}` : result.subtotalDiff.toLocaleString("ru-RU")} ₽</b>.
+                <div className="space-y-1">
+                  {result.buyerInnOk === false && (
+                    <div className="font-medium text-[#9F1239]">
+                      Внимание: ИНН покупателя в УПД ({result.upd.buyerInn || "не указан"}) не совпадает с реквизитами вашего отеля!
+                    </div>
+                  )}
+                  <div>
+                    Найдены расхождения с табелем: в УПД <b>{result.upd.totalHours} ч</b> ({result.upd.subtotal.toLocaleString("ru-RU")} ₽ без НДС / {result.upd.totalWithVat.toLocaleString("ru-RU")} ₽ с НДС),
+                    в системе подтверждено <b>{result.systemHours} ч</b> ({result.systemSubtotal.toLocaleString("ru-RU")} ₽ / {result.systemTotalWithVat.toLocaleString("ru-RU")} ₽ с НДС).
+                    Разница: <b>{result.hoursDiff > 0 ? `+${result.hoursDiff}` : result.hoursDiff} ч</b> /{" "}
+                    <b>{result.subtotalDiff > 0 ? `+${result.subtotalDiff.toLocaleString("ru-RU")}` : result.subtotalDiff.toLocaleString("ru-RU")} ₽</b>
+                    {result.totalWithVatDiff !== 0 && (
+                      <>
+                        {" "}(с НДС: <b>{result.totalWithVatDiff > 0 ? `+${result.totalWithVatDiff.toLocaleString("ru-RU")}` : result.totalWithVatDiff.toLocaleString("ru-RU")} ₽</b>)
+                      </>
+                    )}.
+                  </div>
                 </div>
               )}
             </div>

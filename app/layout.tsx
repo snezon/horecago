@@ -104,9 +104,9 @@ export default async function RootLayout({
 
                   {!user && (
                     <>
-                      <PillLink href="#modules">Возможности</PillLink>
-                      <PillLink href="#operations">Аналитика и УПД</PillLink>
-                      <PillLink href="#consultation">Внедрение</PillLink>
+                      <PillLink href="/#modules">Возможности</PillLink>
+                      <PillLink href="/#operations">Аналитика и УПД</PillLink>
+                      <PillLink href="/#consultation">Внедрение</PillLink>
                     </>
                   )}
                 </nav>

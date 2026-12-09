@@ -146,8 +146,24 @@ export function MiniAppBridge({ isAuthenticated }: { isAuthenticated: boolean })
         wasLoggedOut = false;
       }
 
-      // Бесшовная авто-авторизация, если открыли внутреннюю страницу в WebView без cookie
-      if (!isAuthenticated && !wasLoggedOut && pathname !== "/miniapp" && !authAttemptedRef.current) {
+      // Бесшовная авто-авторизация, если открыли внутреннюю страницу в WebView без cookie.
+      // Ограничиваем reload через sessionStorage (макс. 1 раз в 60 сек), чтобы блокировка
+      // 3rd-party cookies (Safari ITP) не вызывала бесконечный цикл перезагрузок.
+      let recentReload = false;
+      try {
+        const lastTs = Number(sessionStorage.getItem("miniapp_auth_reload_ts") || "0");
+        recentReload = Number.isFinite(lastTs) && Date.now() - lastTs < 60_000;
+      } catch {
+        recentReload = false;
+      }
+
+      if (
+        !isAuthenticated &&
+        !wasLoggedOut &&
+        !recentReload &&
+        pathname !== "/miniapp" &&
+        !authAttemptedRef.current
+      ) {
         authAttemptedRef.current = true;
         fetch("/api/auth/miniapp", {
           method: "POST",
@@ -161,10 +177,14 @@ export function MiniAppBridge({ isAuthenticated }: { isAuthenticated: boolean })
           .then((res) => (res.ok ? res.json() : null))
           .then((data) => {
             if (data?.ok) {
-              // На глубоких ссылках (/shift/..., /applications) для существующего пользователя
-              // остаёмся на открытой странице, а нового пользователя ведём на онбординг.
-              if (data.isNew || pathname === "/") {
-                window.location.href = data.redirectTo || "/feed";
+              try {
+                sessionStorage.setItem("miniapp_auth_reload_ts", String(Date.now()));
+              } catch {
+                // ignore
+              }
+              if (data.isNew || pathname === "/" || (typeof data.redirectTo === "string" && data.redirectTo.startsWith("/join/"))) {
+                const dest = data.redirectTo || "/feed";
+                window.location.href = dest;
               } else {
                 window.location.reload();
               }

@@ -9,7 +9,7 @@ import { AccessBadges } from "@/app/_components/AccessBadges";
 import { WorkerCommitments } from "@/app/_components/WorkerCommitments";
 import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 import { commitmentsFor } from "@/lib/domain/commitments";
-import { canSeeWorkerContacts } from "@/lib/domain/contacts-access";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { locationLine } from "@/lib/domain/location";
 import {
@@ -32,7 +32,7 @@ import { shiftLabel, toDateInput, toTimeInput, formatRub } from "@/lib/datetime"
 import { representingAgencies } from "@/lib/domain/representation";
 import { agencyLabel } from "@/lib/agency-label";
 import { isExpiredForShift, expiredDocumentsBannerText } from "@/lib/domain/documents";
-import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { recommendWorkersForShift } from "@/lib/domain/geo-matching";
 import { ShiftRecommendations } from "./ShiftRecommendations";
 import { ShieldCheck, ShieldAlert, Star, Ban, Zap } from "lucide-react";
@@ -143,8 +143,9 @@ export default async function HRShiftPage({
     (ctx!.can("SHIFTS") || ctx!.can("AGENCIES") || ctx!.can("CHECKIN") || ctx!.can("SECURITY"));
   if (!ctx || !canViewSection) redirect("/hr");
 
+  const showContacts = await canAccessSensitiveWorkerPii(user.id, ctx.org.id);
   const canManageAgencies = ctx.can("AGENCIES");
-  const canViewSecurityDocs = ctx.can("SECURITY");
+  const canViewSecurityDocs = ctx.can("SECURITY") && showContacts;
 
   const shift = await prisma.shift.findUnique({
     where: { id: params.id },
@@ -200,7 +201,10 @@ export default async function HRShiftPage({
       },
     },
   });
-  const canView = shift && shift.orgId === ctx.org.id;
+  const canView =
+    shift &&
+    shift.orgId === ctx.org.id &&
+    canAccessDepartment(ctx, shift.department?.name ?? null);
   if (!canView || !shift) notFound();
 
   const canCancelShift =
@@ -252,8 +256,6 @@ export default async function HRShiftPage({
     shift.id,
   );
 
-  const showContacts = await canSeeWorkerContacts(user.id);
-
   // Гео-рекомендации подходящих кандидатов рядом — только для HR с правом AGENCIES
   const recommendations =
     canManageAgencies && shift.status === "OPEN" && shift.hiredCount < shift.headcount
@@ -299,6 +301,21 @@ export default async function HRShiftPage({
           Мест не осталось: кого-то уже наняли на последнее место раньше вас.
         </div>
       )}
+      {searchParams.error === "blocked" && (
+        <div className="card !bg-red-50 !border-red-200 text-sm text-red-800">
+          Нельзя подтвердить кандидата: он не допущен СБ или находится в Чёрном списке отеля.
+        </div>
+      )}
+      {searchParams.error === "conflict" && (
+        <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
+          У этого кандидата уже есть подтверждённая смена на пересекающееся время.
+        </div>
+      )}
+      {searchParams.error === "shift_closed" && (
+        <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
+          Смена уже закрыта, отменена или отклик был обработан ранее.
+        </div>
+      )}
       {searchParams.error === "invalid_time" && (
         <div className="card !bg-red-50 !border-red-200 text-sm text-red-800">
           Время окончания смены должно быть позже времени начала.
@@ -333,6 +350,7 @@ export default async function HRShiftPage({
                 </span>
               )}
               {shift.status === "CLOSED" && <span className="badge-muted">Закрыта</span>}
+              {shift.status === "CANCELLED" && <span className="badge-muted">Отменена</span>}
               {shift.autoHire && (
                 <span className="badge-warning">
                   {shift.autoHireDoneAt
@@ -392,7 +410,7 @@ export default async function HRShiftPage({
               Повторить
             </Link>
           )}
-          {canCancelShift && shift.status !== "CLOSED" && (
+          {canCancelShift && shift.status !== "CLOSED" && shift.status !== "CANCELLED" && (
             <form action={cancelShift}>
               <input type="hidden" name="id" value={shift.id} />
               <button className="rounded-full border border-[#FBCFE8] bg-[#FFF1F2] text-[#9F1239] px-4 py-2 text-xs font-medium hover:bg-[#FFE4E6] transition-colors">
@@ -428,7 +446,8 @@ export default async function HRShiftPage({
           )}
         </div>
 
-        {(canManageAgencies || (ctx.can("SHIFTS") && shift.status === "REQUESTED" && shift.hrId === user.id)) && (
+        {shift.status !== "CANCELLED" &&
+          (canManageAgencies || (ctx.can("SHIFTS") && shift.status === "REQUESTED" && shift.hrId === user.id)) && (
           <details
             key={`edit-${shift.title}-${shift.payment}-${shift.hourlyRate ?? ""}-${shift.shiftStart.getTime()}-${shift.shiftEnd.getTime()}-${shift.headcount}-${searchParams.saved ?? ""}`}
             className="text-sm"

@@ -114,6 +114,14 @@ export default async function WorkerPage({
           <p className="text-sm text-amber-800">{representedNotice(agencies)}</p>
         </div>
       )}
+      {searchParams.error === "blocked" && (
+        <div className="card !p-4 border-red-200 bg-red-50/60 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+          <p className="text-sm text-red-800">
+            Нельзя пригласить этого соискателя: он не допущен СБ или находится в Чёрном списке вашего отеля.
+          </p>
+        </div>
+      )}
 
       <article className="card">
         <div className="flex items-center gap-4 mb-4">
@@ -194,8 +202,12 @@ export default async function WorkerPage({
                 <Mail className="w-4 h-4 text-ink-400" /> {worker.email}
               </a>
             </div>
-          ) : (
+          ) : !canSeeContactsBase ? (
             <ContactsLocked />
+          ) : (
+            <p className="text-sm text-ink-500">
+              152-ФЗ: прямые контакты откроются после отклика исполнителя или принятия вашего приглашения на смену.
+            </p>
           )}
         </div>
 

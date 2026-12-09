@@ -21,8 +21,11 @@ async function makeWorkerWithDoc(email = "w@example.com") {
   return user;
 }
 
-async function makeHr(email: string) {
-  const hr = await prisma.user.create({ data: { email, role: "HR" } });
+async function makeHr(email: string, opts?: { verified?: boolean }) {
+  const verified = opts?.verified ?? true;
+  const hr = await prisma.user.create({
+    data: { email, role: "HR", emailVerifiedAt: verified ? new Date() : null },
+  });
   const org = await createOrg({ type: "CLIENT", name: `Отель ${email}`, ownerUserId: hr.id });
   return { ...hr, orgId: org.id };
 }

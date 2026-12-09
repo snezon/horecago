@@ -1,5 +1,5 @@
 import { MessageCircle, CheckCircle2, ExternalLink } from "lucide-react";
-import { signMessengerLinkToken } from "@/lib/messenger-notify";
+import { issueMessengerLinkToken } from "@/lib/domain/messenger-link";
 
 interface Props {
   userId: string;
@@ -11,22 +11,24 @@ interface Props {
 
 /**
  * Карточка подключения уведомлений в Telegram и MAX.
- * Пользователь переходит по подписанной deep-link ссылке в бота — бот мгновенно
- * привязывает аккаунт и начинает присылать события и ежемесячные отчёты.
+ * Для каждой платформы выдаётся отдельный одноразовый 15-минутный токен из БД.
  */
-export function MessengerConnectCard({
+export async function MessengerConnectCard({
   userId,
   telegramId,
   telegramUsername,
   maxUserId,
   maxUsername,
 }: Props) {
-  const token = signMessengerLinkToken(userId);
+  const [tgToken, maxToken] = await Promise.all([
+    telegramId ? Promise.resolve("") : issueMessengerLinkToken(userId, "telegram"),
+    maxUserId ? Promise.resolve("") : issueMessengerLinkToken(userId, "max"),
+  ]);
   const tgBot = process.env.TELEGRAM_MINIAPP_BOT_USERNAME?.trim() || "horecagobot";
   const maxBot = process.env.MAX_BOT_USERNAME?.trim() || "id310259579703_1_bot";
 
-  const tgUrl = `https://t.me/${tgBot}?start=link_${encodeURIComponent(token)}`;
-  const maxUrl = `https://max.ru/${maxBot}?start=link_${encodeURIComponent(token)}`;
+  const tgUrl = `https://t.me/${tgBot}?start=link_${encodeURIComponent(tgToken)}`;
+  const maxUrl = `https://max.ru/${maxBot}?start=link_${encodeURIComponent(maxToken)}`;
 
   return (
     <section className="rounded-[24px] bg-white border border-black/[0.08] p-5 sm:p-6 shadow-[0_8px_28px_rgba(0,0,0,0.04)] space-y-4">

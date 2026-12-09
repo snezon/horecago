@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { prisma } from "@/lib/db";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
@@ -25,6 +26,9 @@ export async function GET(req: Request) {
     const ctx = await getHotelContext(user.id);
     if (!ctx || !ctx.can("TIMESHEET")) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+    }
+    if (!(await canAccessSensitiveWorkerPii(user.id, ctx.org.id))) {
+      return NextResponse.json({ error: "EMAIL_OR_ORG_VERIFICATION_REQUIRED" }, { status: 403 });
     }
     targetOrgId = ctx.org.id;
   } else if (user.role === "AGENCY") {

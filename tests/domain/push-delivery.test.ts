@@ -34,9 +34,9 @@ describe("sendPushToUser", () => {
   });
 
   it("шлёт на каждую подписку пользователя", async () => {
-    const user = await userWithSubscription("https://push.example/aaaaaa");
+    const user = await userWithSubscription("https://fcm.googleapis.com/fcm/send/aaaaaa");
     await prisma.pushSubscription.create({
-      data: { userId: user.id, endpoint: "https://push.example/bbbbbb", p256dh: "к", auth: "с" },
+      data: { userId: user.id, endpoint: "https://fcm.googleapis.com/fcm/send/bbbbbb", p256dh: "к", auth: "с" },
     });
 
     const sent = await sendPushToUser(user.id, PAYLOAD);
@@ -45,7 +45,7 @@ describe("sendPushToUser", () => {
   });
 
   it("мёртвую подписку удаляет, а не копит вечно", async () => {
-    const user = await userWithSubscription("https://push.example/cccccc");
+    const user = await userWithSubscription("https://fcm.googleapis.com/fcm/send/cccccc");
     sendNotification.mockRejectedValue({ statusCode: 410 });
 
     const sent = await sendPushToUser(user.id, PAYLOAD);
@@ -56,7 +56,7 @@ describe("sendPushToUser", () => {
 
   it("временный сбой подписку не трогает", async () => {
     // 500 — это беда службы доставки, а не отписка пользователя.
-    const user = await userWithSubscription("https://push.example/dddddd");
+    const user = await userWithSubscription("https://fcm.googleapis.com/fcm/send/dddddd");
     sendNotification.mockRejectedValue({ statusCode: 500 });
 
     await sendPushToUser(user.id, PAYLOAD);
@@ -65,7 +65,7 @@ describe("sendPushToUser", () => {
   });
 
   it("без ключей VAPID пуши выключены целиком", async () => {
-    const user = await userWithSubscription("https://push.example/eeeeee");
+    const user = await userWithSubscription("https://fcm.googleapis.com/fcm/send/eeeeee");
     delete process.env.VAPID_PUBLIC_KEY;
 
     const sent = await sendPushToUser(user.id, PAYLOAD);

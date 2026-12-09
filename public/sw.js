@@ -2,13 +2,18 @@
 // уведомление закрытому сайту.
 self.addEventListener("push", (event) => {
   if (!event.data) return;
-  const payload = event.data.json();
+  let payload;
+  try {
+    payload = event.data.json();
+  } catch {
+    payload = { title: "Horeca.tech", body: event.data.text() || "", url: "/" };
+  }
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
+    self.registration.showNotification(payload.title || "Horeca.tech", {
+      body: payload.body || "",
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      data: { url: payload.url },
+      data: { url: payload.url || "/" },
     }),
   );
 });

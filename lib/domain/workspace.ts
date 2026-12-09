@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import crypto from "crypto";
 import { prisma } from "@/lib/db";
 import { parsePermissions, serializePermissions, type Permission } from "@/lib/domain/permissions";
@@ -329,90 +330,88 @@ export async function createOrgInvite(params: {
   });
 }
 
-/**
- * Принимает инвайт-ссылку и мгновенно выдаёт пользователю доступ к организации.
- */
-export async function redeemOrgInvite(params: {
-  userId: string;
-  token: string;
-}): Promise<{
+export type RedeemOrgInviteResult = {
   ok: boolean;
   orgId?: string;
   orgName?: string;
   orgType?: string;
   error?: string;
-}> {
-  return prisma.$transaction(async (tx) => {
-    const invite = await tx.orgInvite.findUnique({
-      where: { token: params.token },
-      include: { org: { select: { id: true, name: true, type: true } } },
-    });
-    if (!invite) {
-      return { ok: false, error: "Ссылка-приглашение не найдена." };
-    }
-    if (invite.expiresAt < new Date()) {
-      return {
-        ok: false,
-        error: "Срок действия приглашения истёк — попросите новую ссылку у руководителя.",
-      };
-    }
-    if (invite.usedCount >= invite.maxUses) {
-      return { ok: false, error: "Эта ссылка-приглашение уже использована." };
-    }
+};
 
-    const existingMembership = await tx.membership.findUnique({
-      where: { userId_orgId: { userId: params.userId, orgId: invite.orgId } },
-    });
+export async function redeemOrgInviteInTx(
+  tx: Prisma.TransactionClient,
+  params: { userId: string; token: string },
+): Promise<RedeemOrgInviteResult> {
+  const invite = await tx.orgInvite.findUnique({
+    where: { token: params.token },
+    include: { org: { select: { id: true, name: true, type: true } } },
+  });
+  if (!invite) {
+    return { ok: false, error: "Ссылка-приглашение не найдена." };
+  }
+  if (invite.expiresAt < new Date()) {
+    return {
+      ok: false,
+      error: "Срок действия приглашения истёк — попросите новую ссылку у руководителя.",
+    };
+  }
 
-    // Не сжигаем слот инвайта и не понижаем уже действующего OWNER или ADMIN организации
-    if (
-      existingMembership &&
-      (existingMembership.role === "OWNER" ||
-        (existingMembership.role === "ADMIN" && invite.role !== "OWNER"))
-    ) {
-      return {
-        ok: true,
-        orgId: invite.org.id,
-        orgName: invite.org.name,
-        orgType: invite.org.type,
-      };
-    }
+  const existingMembership = await tx.membership.findUnique({
+    where: { userId_orgId: { userId: params.userId, orgId: invite.orgId } },
+  });
 
-    // Атомарно резервируем слот инвайта (защита от гонки и превышения maxUses)
-    const claimed = await tx.orgInvite.updateMany({
-      where: { id: invite.id, usedCount: { lt: invite.maxUses } },
-      data: { usedCount: { increment: 1 } },
-    });
-    if (claimed.count === 0) {
-      return { ok: false, error: "Эта ссылка-приглашение уже использована." };
-    }
-
-    await tx.membership.upsert({
-      where: { userId_orgId: { userId: params.userId, orgId: invite.orgId } },
-      update: {
-        role: invite.role,
-        permissions: invite.permissions,
-        ...(invite.department ? { department: invite.department } : {}),
-      },
-      create: {
-        userId: params.userId,
-        orgId: invite.orgId,
-        role: invite.role,
-        permissions: invite.permissions,
-        department: invite.department,
-      },
-    });
-
-    await tx.orgJoinRequest.updateMany({
-      where: { orgId: invite.orgId, userId: params.userId, status: "PENDING" },
-      data: { status: "APPROVED", reviewedAt: new Date() },
-    });
-
+  // Уже действующий участник команды не сжигает слот инвайта и не перезаписывает свою роль
+  if (existingMembership) {
     return {
       ok: true,
       orgId: invite.org.id,
       orgName: invite.org.name,
       orgType: invite.org.type,
     };
+  }
+
+  if (invite.usedCount >= invite.maxUses) {
+    return { ok: false, error: "Эта ссылка-приглашение уже использована." };
+  }
+
+  // Атомарно резервируем слот инвайта (защита от гонки и превышения maxUses)
+  const claimed = await tx.orgInvite.updateMany({
+    where: { id: invite.id, usedCount: { lt: invite.maxUses } },
+    data: { usedCount: { increment: 1 } },
   });
+  if (claimed.count === 0) {
+    return { ok: false, error: "Эта ссылка-приглашение уже использована." };
+  }
+
+  await tx.membership.create({
+    data: {
+      userId: params.userId,
+      orgId: invite.orgId,
+      role: invite.role,
+      permissions: invite.permissions,
+      department: invite.department,
+    },
+  });
+
+  await tx.orgJoinRequest.updateMany({
+    where: { orgId: invite.orgId, userId: params.userId, status: "PENDING" },
+    data: { status: "APPROVED", reviewedAt: new Date() },
+  });
+
+  return {
+    ok: true,
+    orgId: invite.org.id,
+    orgName: invite.org.name,
+    orgType: invite.org.type,
+  };
+}
+
+/**
+ * Принимает инвайт-ссылку и мгновенно выдаёт пользователю доступ к организации.
+ */
+export async function redeemOrgInvite(params: {
+  userId: string;
+  token: string;
+}): Promise<RedeemOrgInviteResult> {
+  return prisma.$transaction((tx) => redeemOrgInviteInTx(tx, params));
 }

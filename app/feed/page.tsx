@@ -35,10 +35,13 @@ export default async function FeedPage({
     prisma.position.findMany({ orderBy: { id: "asc" } }),
   ]);
 
-  const positionId = searchParams.position ? Number(searchParams.position) : null;
+  const rawPos = searchParams.position ? Number(searchParams.position) : NaN;
+  const positionId = Number.isInteger(rawPos) && rawPos > 0 ? rawPos : null;
   const city = (searchParams.city ?? "").trim();
-  const payFrom = searchParams.from ? Number(searchParams.from) : null;
-  const payTo = searchParams.to ? Number(searchParams.to) : null;
+  const rawFrom = searchParams.from ? Number(searchParams.from) : NaN;
+  const rawTo = searchParams.to ? Number(searchParams.to) : NaN;
+  const payFrom = Number.isFinite(rawFrom) && rawFrom >= 0 ? Math.round(rawFrom) : null;
+  const payTo = Number.isFinite(rawTo) && rawTo >= 0 ? Math.round(rawTo) : null;
   const dates = parseSelectedDates(searchParams.dates);
   const workerHomeLat = user?.workerProfile?.homeLat ?? null;
   const workerHomeLng = user?.workerProfile?.homeLng ?? null;

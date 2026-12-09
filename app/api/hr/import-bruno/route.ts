@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { verifySameOriginRequest } from "@/lib/csrf";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { parseBrunoXlsx } from "@/lib/domain/bruno";
@@ -20,14 +21,19 @@ function samePerson(a: string, b: string): boolean {
   return pa.every((token) => pb.includes(token)) || pb.every((token) => pa.includes(token));
 }
 
-function ymdOf(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+function ymdMsk(d: Date): string {
+  // Используем Europe/Moscow (UTC+3), чтобы ночные смены 00:00–02:59 МСК не уезжали на предыдущий день в UTC
+  const msk = new Date(d.getTime() + 3 * 3_600_000);
+  const y = msk.getUTCFullYear();
+  const m = String(msk.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(msk.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
 export async function POST(req: Request) {
+  const csrfDenied = verifySameOriginRequest(req);
+  if (csrfDenied) return csrfDenied;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   if (user.role !== "HR") return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
@@ -69,9 +75,9 @@ export async function POST(req: Request) {
 
   // Подтягиваем подтверждённые смены отеля за диапазон дат из файла Bruno
   const isoDates = parsed.shifts.map((s) => s.dateIso).filter((d): d is string => Boolean(d)).sort();
-  const parsedMin = isoDates[0] ? new Date(`${isoDates[0]}T00:00:00`) : new Date(0);
+  const parsedMin = isoDates[0] ? new Date(`${isoDates[0]}T00:00:00+03:00`) : new Date(0);
   const parsedMax = isoDates[isoDates.length - 1]
-    ? new Date(`${isoDates[isoDates.length - 1]}T23:59:59`)
+    ? new Date(`${isoDates[isoDates.length - 1]}T23:59:59+03:00`)
     : new Date();
   const minDate = Number.isNaN(parsedMin.getTime()) ? new Date(0) : parsedMin;
   const maxDate = Number.isNaN(parsedMax.getTime()) ? new Date() : parsedMax;
@@ -81,6 +87,7 @@ export async function POST(req: Request) {
       status: "HIRED",
       shift: {
         orgId: ctx.org.id,
+        status: { not: "CANCELLED" },
         shiftStart: { gte: minDate, lte: maxDate },
       },
     },
@@ -96,7 +103,7 @@ export async function POST(req: Request) {
       (a) =>
         !usedAppIds.has(a.id) &&
         row.dateIso &&
-        ymdOf(a.shift.shiftStart) === row.dateIso &&
+        ymdMsk(a.shift.shiftStart) === row.dateIso &&
         a.worker.name &&
         samePerson(a.worker.name, row.employeeName),
     );
@@ -106,8 +113,13 @@ export async function POST(req: Request) {
     const hasHardAnomaly = row.anomalies.some((an) => an.severity === "error");
 
     let applied = false;
-    // Защита оплаченных записей: не мутируем смены со статусом payoutStatus === "PAID"
-    if (applyClean && match && !hasHardAnomaly && match.payoutStatus !== "PAID") {
+    // Не перезаписываем уже подтверждённые супервайзером, находящиеся в выплате или оплаченные смены
+    const isLocked =
+      !match ||
+      match.supervisorConfirmedAt !== null ||
+      match.payoutStatus === "PAID" ||
+      match.payoutStatus === "PROCESSING";
+    if (applyClean && !isLocked && !hasHardAnomaly) {
       await prisma.application.update({
         where: { id: match.id },
         data: {

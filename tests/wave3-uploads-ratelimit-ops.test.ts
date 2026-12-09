@@ -30,7 +30,7 @@ describe("Волна 3 — magic bytes загрузок, IPv6 SSRF, rate-limit I
     expect(isSafePushEndpoint("https://fcm.googleapis.com/fcm/send/abc")).toBe(true);
   });
 
-  it("clientIpOf предпочитает x-real-ip и правый хоп X-Forwarded-For", () => {
+  it("clientIpOf предпочитает правый хоп X-Forwarded-For (и x-real-ip только при TRUST_X_REAL_IP=1)", () => {
     const reqSpoofed = new Request("http://localhost:3100/api/auth/login", {
       headers: { "x-forwarded-for": "1.2.3.4, 5.6.7.8" },
     });
@@ -39,7 +39,7 @@ describe("Волна 3 — magic bytes загрузок, IPv6 SSRF, rate-limit I
     const reqReal = new Request("http://localhost:3100/api/auth/login", {
       headers: { "x-forwarded-for": "1.2.3.4", "x-real-ip": "9.9.9.9" },
     });
-    expect(clientIpOf(reqReal)).toBe("9.9.9.9");
+    expect(clientIpOf(reqReal)).toBe("1.2.3.4");
   });
 
   it("previousCalendarMonth считает по МСК (UTC+3), а не по UTC-часам сервера", () => {

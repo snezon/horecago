@@ -136,7 +136,7 @@ export default async function AgencyShiftsPage({
     );
 
     let bucket: "active" | "in_progress" | "completed";
-    if (endMs <= nowMs || s.status === "CLOSED") {
+    if (endMs <= nowMs || s.status === "CANCELLED") {
       bucket = "completed";
     } else if (startMs <= nowMs || anyCheckedIn) {
       bucket = "in_progress";
@@ -179,7 +179,8 @@ export default async function AgencyShiftsPage({
       bucket,
       myApplications: s.applications.map((a) => ({
         id: a.id,
-        workerName: a.worker.name || a.worker.email,
+        workerId: a.workerId,
+        workerName: a.worker.name || "Исполнитель",
         workerPhone: a.worker.phone,
         status: a.status,
         quotedHourlyRate: a.quotedHourlyRate,
@@ -266,6 +267,7 @@ export default async function AgencyShiftsPage({
   const errorMap: Record<string, string> = {
     already_hired: "Этот сотрудник уже утверждён на данную смену.",
     already_applied: "У этого сотрудника уже есть активная заявка на эту смену (напрямую или от другого агентства).",
+    blocked: "Служба безопасности отеля не допустила этого кандидата на объект.",
     shift_closed: "Смена уже закрыта, укомплектована или завершилась.",
     not_accredited: "Отель временно приостановил работу с вашим агентством.",
     missing_worker: "Выберите сотрудника из базы или заполните ФИО и телефон.",
@@ -273,7 +275,7 @@ export default async function AgencyShiftsPage({
   };
   const bannerError = searchParams.error
     ? searchParams.msg
-      ? decodeURIComponent(searchParams.msg)
+      ? searchParams.msg
       : errorMap[searchParams.error] || "Не удалось выполнить действие — проверьте поля и статус смены."
     : undefined;
 
