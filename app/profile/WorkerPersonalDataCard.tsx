@@ -1,0 +1,162 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { CheckCircle2, AlertCircle, Pencil, ChevronUp, Wallet } from "lucide-react";
+
+interface Props {
+  defaultCollapsed: boolean;
+  summary: {
+    fullName: string;
+    phone: string | null;
+    city: string | null;
+    homeAddress: string | null;
+    inn: string | null;
+    birthDate: string | null;
+    passportMasked: string | null;
+    taxStatus: string | null;
+    npdStatus: string | null;
+    jumpContractorId: string | null;
+    skillsSummary: string[];
+  };
+  jumpNotice?: {
+    status: "ok" | "fail" | null;
+    message?: string | null;
+  };
+  children: ReactNode;
+}
+
+export function WorkerPersonalDataCard({
+  defaultCollapsed,
+  summary,
+  jumpNotice,
+  children,
+}: Props) {
+  const [editing, setEditing] = useState(!defaultCollapsed);
+
+  const hasJump = Boolean(summary.jumpContractorId);
+  const taxBadge =
+    summary.taxStatus === "IP"
+      ? { label: "ИП", cls: "bg-[#EEF2FF] text-[#4338CA]" }
+      : summary.npdStatus === "ACTIVE"
+        ? { label: "НПД активен (ФНС)", cls: "bg-[#ECFCCB] text-[#3F6212]" }
+        : summary.npdStatus === "INACTIVE"
+          ? { label: "НПД не оформлен", cls: "bg-[#FEF3C7] text-[#92400E]" }
+          : null;
+
+  return (
+    <section className="card space-y-4">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="section-title">Личные данные</h2>
+            {hasJump ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Jump.Finance пройден (ID #{summary.jumpContractorId})
+              </span>
+            ) : summary.inn ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+                <AlertCircle className="w-3.5 h-3.5" />
+                Jump.Finance не синхронизирован
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-black/60 text-xs font-medium">
+                ИНН не указан
+              </span>
+            )}
+            {taxBadge && (
+              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${taxBadge.cls}`}>
+                {taxBadge.label}
+              </span>
+            )}
+          </div>
+          {jumpNotice?.status === "fail" && jumpNotice.message && (
+            <p className="text-xs text-[#92400E]">
+              Причина Jump.Finance: {jumpNotice.message}
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setEditing((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white px-3.5 py-1.5 text-xs font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors shrink-0"
+        >
+          {editing ? (
+            <>
+              <ChevronUp className="w-3.5 h-3.5" />
+              Свернуть
+            </>
+          ) : (
+            <>
+              <Pencil className="w-3.5 h-3.5" />
+              Редактировать
+            </>
+          )}
+        </button>
+      </div>
+
+      {!editing ? (
+        <div className="space-y-3">
+          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2.5 text-sm">
+            <div>
+              <div className="text-[11px] uppercase text-black/45">ФИО</div>
+              <div className="font-medium text-[#111111]">{summary.fullName || "—"}</div>
+            </div>
+            <div>
+              <div className="text-[11px] uppercase text-black/45">Телефон</div>
+              <div className="font-medium text-[#111111]">{summary.phone || "—"}</div>
+            </div>
+            <div>
+              <div className="text-[11px] uppercase text-black/45">Город и адрес</div>
+              <div className="text-[#111111]">
+                {[summary.city, summary.homeAddress].filter(Boolean).join(" · ") || "—"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] uppercase text-black/45">ИНН (ИП или СЗ)</div>
+              <div className="font-mono text-[#111111]">{summary.inn || "—"}</div>
+            </div>
+            {summary.passportMasked && (
+              <div>
+                <div className="text-[11px] uppercase text-black/45">Паспорт / дата рождения</div>
+                <div className="text-[#111111]">
+                  {summary.passportMasked}
+                  {summary.birthDate ? ` · ${summary.birthDate}` : ""}
+                </div>
+              </div>
+            )}
+            {summary.skillsSummary.length > 0 && (
+              <div className="sm:col-span-2">
+                <div className="text-[11px] uppercase text-black/45 mb-1">Специальности и грейды</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {summary.skillsSummary.map((s) => (
+                    <span key={s} className="badge-neutral text-xs">
+                      {s}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2 border-t border-black/[0.06] flex items-center justify-between gap-3 flex-wrap">
+            <span className="text-xs text-black/55">
+              Реквизиты счёта или СБП для получения выплат настраиваются в «Моих финансах».
+            </span>
+            <Link
+              href="/finance#requisites"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4F46E5] hover:underline shrink-0"
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              Перейти к реквизитам выплат →
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="pt-1">{children}</div>
+      )}
+    </section>
+  );
+}

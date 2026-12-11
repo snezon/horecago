@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, AlertCircle, Smartphone, Building2 } from "lucide-react";
+import { CheckCircle2, AlertCircle, Smartphone, Building2, Pencil, ChevronUp } from "lucide-react";
 import { PhoneInput } from "@/app/_components/PhoneInput";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import {
@@ -29,9 +29,11 @@ interface Props {
   };
   ready: boolean;
   missing: string[];
+  summaryText?: string | null;
 }
 
-export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
+export function PayoutRequisitesForm({ initial, ready, missing, summaryText }: Props) {
+  const [editing, setEditing] = useState(!ready);
   const [taxStatus, setTaxStatus] = useState<WorkerTaxStatus>(initial.taxStatus);
   const [method, setMethod] = useState<WorkerPayoutMethod>(
     initial.taxStatus === "IP" ? "BANK_ACCOUNT" : initial.payoutMethod,
@@ -79,10 +81,33 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
               НПД не оформлен
             </span>
           )}
-          {initial.jumpContractorId && (
+          {initial.jumpContractorId ? (
             <span className="px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-medium">
               Jump ID #{initial.jumpContractorId}
             </span>
+          ) : initial.inn ? (
+            <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+              Jump не синхронизирован
+            </span>
+          ) : null}
+          {ready && (
+            <button
+              type="button"
+              onClick={() => setEditing((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white px-3.5 py-1 text-xs font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+            >
+              {editing ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  Свернуть
+                </>
+              ) : (
+                <>
+                  <Pencil className="w-3.5 h-3.5" />
+                  Изменить
+                </>
+              )}
+            </button>
           )}
         </div>
       </div>
@@ -93,6 +118,29 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
         </div>
       )}
 
+      {!editing && ready ? (
+        <div className="grid sm:grid-cols-3 gap-4 text-sm pt-1">
+          <div>
+            <div className="text-[11px] uppercase text-black/45">Получатель</div>
+            <div className="font-medium text-[#111111]">{initial.fullName}</div>
+            <div className="text-xs text-black/50 mt-0.5">
+              {initial.taxStatus === "IP"
+                ? "ИП (УСН / ПСН)"
+                : initial.taxStatus === "IP_NPD"
+                  ? "ИП на НПД"
+                  : "Самозанятый (НПД)"}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] uppercase text-black/45">ИНН</div>
+            <div className="font-mono text-[#111111]">{initial.inn}</div>
+          </div>
+          <div>
+            <div className="text-[11px] uppercase text-black/45">Способ получения</div>
+            <div className="font-medium text-[#111111]">{summaryText || "Сохранено"}</div>
+          </div>
+        </div>
+      ) : (
       <form action={saveWorkerPayoutRequisitesAction} className="space-y-4">
         <div className="space-y-2">
           <input type="hidden" name="taxStatus" value={taxStatus} />
@@ -297,11 +345,12 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
         </div>
 
         <div className="pt-1">
-          <SubmitButton pendingLabel="Сохраняем и проверяем НПД…" className="btn-primary !py-2.5 !px-6">
+          <SubmitButton pendingLabel="Сохраняем и проверяем в Jump…" className="btn-primary !py-2.5 !px-6">
             Сохранить реквизиты
           </SubmitButton>
         </div>
       </form>
+      )}
     </section>
   );
 }

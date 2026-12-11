@@ -200,6 +200,7 @@ export default async function WorkerFinancePage({
         }}
         ready={reqCheck.ready}
         missing={reqCheck.missing}
+        summaryText={reqCheck.summary}
       />
 
       {/* История начислений */}

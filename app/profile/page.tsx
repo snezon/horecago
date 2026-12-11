@@ -31,6 +31,8 @@ import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
 import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 import { PhoneInput } from "@/app/_components/PhoneInput";
 import { WelcomeChecklist } from "@/app/_components/WelcomeChecklist";
+import { WorkerPersonalDataCard } from "./WorkerPersonalDataCard";
+import { gradeMeta } from "@/lib/domain/grades";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +52,8 @@ export default async function ProfilePage({
     verify?: string;
     agency?: string;
     error?: string;
+    jump?: string;
+    jumpMsg?: string;
   };
 }) {
   const user = await getCurrentUser();
@@ -489,8 +493,26 @@ export default async function ProfilePage({
       </div>
 
       {searchParams.saved === "1" && (
-        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">
-          Профиль сохранён.
+        <div
+          className={`rounded-2xl px-4 py-3 text-sm ${
+            searchParams.jump === "fail"
+              ? "bg-[#FEF3C7] text-[#92400E]"
+              : "bg-[#ECFCCB] text-[#3F6212]"
+          }`}
+        >
+          {searchParams.jump === "ok" && user.workerProfile?.jumpContractorId ? (
+            <>
+              Профиль сохранён и синхронизирован с <b>Jump.Finance (ID #{user.workerProfile.jumpContractorId})</b>
+              {user.workerProfile.npdStatus === "ACTIVE" ? " · статус НПД активен." : "."}
+            </>
+          ) : searchParams.jump === "fail" ? (
+            <>
+              Профиль сохранён, но Jump.Finance не прошёл:{" "}
+              <b>{searchParams.jumpMsg || "проверьте ФИО, ИНН и телефон."}</b>
+            </>
+          ) : (
+            "Профиль сохранён."
+          )}
         </div>
       )}
       <VerifyBanner status={searchParams.verify} />
@@ -593,8 +615,44 @@ export default async function ProfilePage({
         </p>
       </section>
 
-      <section className="card">
-        <h2 className="section-title mb-5">Личные данные</h2>
+      <WorkerPersonalDataCard
+        defaultCollapsed={
+          searchParams.error !== "consent" &&
+          Boolean(
+            searchParams.saved === "1" ||
+              (user.name?.trim() && user.phone?.trim() && user.workerProfile?.inn),
+          )
+        }
+        jumpNotice={{
+          status:
+            searchParams.jump === "ok"
+              ? "ok"
+              : searchParams.jump === "fail"
+                ? "fail"
+                : null,
+          message: searchParams.jumpMsg ?? null,
+        }}
+        summary={{
+          fullName: user.name ?? "",
+          phone: user.phone ?? null,
+          city: user.workerProfile?.city ?? null,
+          homeAddress: user.workerProfile?.homeAddress ?? null,
+          inn: user.workerProfile?.inn ?? null,
+          birthDate: user.workerProfile?.birthDate ?? null,
+          passportMasked:
+            user.workerProfile?.passportSeries && user.workerProfile?.passportNumber
+              ? `${user.workerProfile.passportSeries} •••${user.workerProfile.passportNumber.slice(-3)}`
+              : null,
+          taxStatus: user.workerProfile?.taxStatus ?? null,
+          npdStatus: user.workerProfile?.npdStatus ?? null,
+          jumpContractorId: user.workerProfile?.jumpContractorId ?? null,
+          skillsSummary: skills.map((s) => {
+            const posName = positions.find((p) => p.id === s.positionId)?.name ?? "";
+            const gLabel = gradeMeta(s.grade)?.label;
+            return gLabel ? `${posName} (${gLabel})` : posName;
+          }).filter(Boolean),
+        }}
+      >
         <form action={saveWorkerOnboarding} className="space-y-4">
           <input type="hidden" name="fromProfile" value="1" />
           <div className="grid sm:grid-cols-2 gap-4">
@@ -704,7 +762,7 @@ export default async function ProfilePage({
           )}
           <button className="btn-primary !py-2.5">Сохранить</button>
         </form>
-      </section>
+      </WorkerPersonalDataCard>
 
       {agencies.length > 0 && (
         <section className="card">

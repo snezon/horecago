@@ -51,27 +51,39 @@ export async function saveWorkerOnboarding(formData: FormData) {
   let npdStatus: string | undefined;
   let jumpContractorId: string | undefined;
   let freshJumpSync = false;
-  if (
-    inn &&
-    validateRussianInn(inn) &&
-    (Boolean(user.emailVerifiedAt) || user.email.toLowerCase().endsWith("@miniapp.horecago.local"))
-  ) {
-    const jumpRes = await syncContractorToJump({
-      fullName: name || user.email,
-      phone,
-      inn,
-      birthDate,
-      passportSeries,
-      passportNumber,
-      homeAddress,
-    });
-    if (jumpRes.npdStatus !== "UNKNOWN") {
-      npdStatus = jumpRes.npdStatus;
-      freshJumpSync = true;
-    }
-    if (jumpRes.contractorId) {
-      jumpContractorId = jumpRes.contractorId;
-      freshJumpSync = true;
+  let jumpSyncOutcome: "ok" | "fail" | null = null;
+  let jumpSyncMessage: string | null = null;
+  if (inn && validateRussianInn(inn)) {
+    const canLiveJump =
+      Boolean(user.emailVerifiedAt) ||
+      user.email.toLowerCase().endsWith("@miniapp.horecago.local");
+    if (canLiveJump) {
+      const taxStatusRaw = user.workerProfile?.taxStatus;
+      const taxStatus =
+        taxStatusRaw === "IP" || taxStatusRaw === "IP_NPD" ? taxStatusRaw : "NPD";
+      const jumpRes = await syncContractorToJump({
+        fullName: name || user.email,
+        phone,
+        inn,
+        taxStatus,
+        birthDate,
+        passportSeries,
+        passportNumber,
+        homeAddress,
+      });
+      if (jumpRes.npdStatus !== "UNKNOWN") {
+        npdStatus = jumpRes.npdStatus;
+        freshJumpSync = true;
+      }
+      if (jumpRes.contractorId) {
+        jumpContractorId = jumpRes.contractorId;
+        freshJumpSync = true;
+      }
+      jumpSyncOutcome = jumpRes.ok && jumpRes.contractorId ? "ok" : "fail";
+      jumpSyncMessage = jumpRes.message;
+    } else {
+      jumpSyncOutcome = "fail";
+      jumpSyncMessage = "Подтвердите почту в профиле, чтобы синхронизировать данные с Jump.Finance";
     }
   }
   const metro = formatMetroSelection(
@@ -189,12 +201,18 @@ export async function saveWorkerOnboarding(formData: FormData) {
   }
 
   revalidatePath("/profile");
+  revalidatePath("/finance");
   revalidatePath("/feed");
 
-  // Из профиля остаёмся на /profile с подтверждением.
+  // Из профиля остаёмся на /profile с подтверждением и статусом Jump.Finance.
   // При онбординге (в т.ч. из Mini App) без фото ведём в профиль загрузить фото и задать пароль.
   if (fromProfile) {
-    redirect("/profile?saved=1");
+    const qs = new URLSearchParams({ saved: "1" });
+    if (jumpSyncOutcome) qs.set("jump", jumpSyncOutcome);
+    if (jumpSyncMessage && jumpSyncOutcome === "fail") {
+      qs.set("jumpMsg", jumpSyncMessage.slice(0, 180));
+    }
+    redirect(`/profile?${qs.toString()}`);
   }
   redirect(firstTime || needsPhoto ? "/profile?welcome=1" : "/feed");
 }
