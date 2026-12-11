@@ -9,6 +9,7 @@ import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { ensurePendingClearance } from "@/lib/domain/clearances";
 import { checkWorkerEligibility } from "@/lib/domain/vms";
+import { isShiftExpired } from "@/lib/domain/feed-days";
 import { logNonCriticalError } from "@/lib/guards";
 
 export async function applyToShift(formData: FormData) {
@@ -18,8 +19,8 @@ export async function applyToShift(formData: FormData) {
   const shiftId = String(formData.get("shiftId"));
   const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
   if (!shift || shift.status !== "OPEN") return;
-  // Смена, у которой время начала прошло, сгорела: откликаться некуда.
-  if (shift.shiftStart.getTime() <= Date.now()) return;
+  // Почасовая сгорает после старта; многодневная DAILY открыта, пока не завершилась.
+  if (isShiftExpired(shift)) return;
 
   // H-17: на смены AGENCIES_ONLY нельзя откликаться напрямую с JUMP_DIRECT в обход биллинга агентства
   if (shift.visibility === "AGENCIES_ONLY") {

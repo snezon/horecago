@@ -1,9 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buildHourlyRange } from "@/lib/domain/shift-time";
 
 const MONTHS = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+
+function formatLocalYmd(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function parseLocalDateTime(dateStr: string, timeStr: string): Date | null {
+  if (!dateStr || !timeStr) return null;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const [h, min] = timeStr.split(":").map(Number);
+  if (
+    !Number.isFinite(y) ||
+    !Number.isFinite(m) ||
+    !Number.isFinite(d) ||
+    !Number.isFinite(h) ||
+    !Number.isFinite(min)
+  ) {
+    return null;
+  }
+  return new Date(y, m - 1, d, h, min, 0, 0);
+}
 
 interface Values {
   kind?: string;
@@ -64,9 +85,59 @@ export function ShiftWhenFields({
   const [endTime, setEndTime] = useState(values.endTime ?? "17:00");
   const [startDate, setStartDate] = useState(values.startDate ?? "");
   const [endDate, setEndDate] = useState(values.endDate ?? "");
+  const [checkInTime, setCheckInTime] = useState(values.checkInTime ?? "14:00");
   const [workHoursPerDay, setWorkHoursPerDay] = useState(
     values.workHoursPerDay ? String(values.workHoursPerDay) : "",
   );
+  const [todayStr, setTodayStr] = useState("");
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const startTimeRef = useRef<HTMLInputElement>(null);
+  const checkInTimeRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      setTodayStr(formatLocalYmd(now));
+      setNowMs(now.getTime());
+    };
+    updateClock();
+    const timer = setInterval(updateClock, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const isEditingUnchangedStart =
+    (kind === "HOURLY" &&
+      Boolean(values.date) &&
+      date === values.date &&
+      startTime === (values.startTime ?? "09:00")) ||
+    (kind === "DAILY" &&
+      Boolean(values.startDate) &&
+      startDate === values.startDate &&
+      checkInTime === (values.checkInTime ?? "14:00"));
+
+  const selectedStart =
+    kind === "DAILY"
+      ? parseLocalDateTime(startDate, checkInTime)
+      : parseLocalDateTime(date, startTime);
+
+  const isPastStart =
+    !isEditingUnchangedStart &&
+    nowMs !== null &&
+    selectedStart !== null &&
+    selectedStart.getTime() <= nowMs;
+
+  useEffect(() => {
+    const msg = isPastStart
+      ? "Время начала смены уже прошло — укажите дату и время в будущем"
+      : "";
+    if (kind === "HOURLY") {
+      startTimeRef.current?.setCustomValidity(msg);
+      checkInTimeRef.current?.setCustomValidity("");
+    } else {
+      checkInTimeRef.current?.setCustomValidity(msg);
+      startTimeRef.current?.setCustomValidity("");
+    }
+  }, [isPastStart, kind, date, startTime, startDate, checkInTime]);
 
   const computedHours =
     kind === "DAILY"
@@ -126,6 +197,7 @@ export function ShiftWhenFields({
             <input
               name="date"
               type="date"
+              min={!values.date && todayStr ? todayStr : undefined}
               className="input"
               required
               value={date}
@@ -136,6 +208,7 @@ export function ShiftWhenFields({
             <div>
               <label className="label">Начало</label>
               <input
+                ref={startTimeRef}
                 name="startTime"
                 type="time"
                 className="input"
@@ -176,6 +249,7 @@ export function ShiftWhenFields({
               <input
                 name="startDate"
                 type="date"
+                min={!values.startDate && todayStr ? todayStr : undefined}
                 className="input"
                 required
                 value={startDate}
@@ -187,6 +261,7 @@ export function ShiftWhenFields({
               <input
                 name="endDate"
                 type="date"
+                min={startDate || (!values.endDate && todayStr ? todayStr : undefined)}
                 className="input"
                 required
                 value={endDate}
@@ -198,11 +273,13 @@ export function ShiftWhenFields({
             <div>
               <label className="label">Время заезда</label>
               <input
+                ref={checkInTimeRef}
                 name="checkInTime"
                 type="time"
                 className="input"
                 required
-                defaultValue={values.checkInTime ?? "14:00"}
+                value={checkInTime}
+                onChange={(e) => setCheckInTime(e.target.value)}
               />
             </div>
             <div>
@@ -224,6 +301,11 @@ export function ShiftWhenFields({
             соискатель и увидит — по нему он считает свою ставку в час.
           </p>
         </>
+      )}
+      {isPastStart && (
+        <p className="text-xs font-medium text-[#BE123C]">
+          Время начала уже прошло — укажите дату и время позже текущего момента.
+        </p>
       )}
     </div>
   );

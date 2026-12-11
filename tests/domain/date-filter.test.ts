@@ -69,13 +69,30 @@ describe("availableDays", () => {
     const days = availableDays([shift(2026, 9, 21, 18), shift(2026, 9, 22)], NOW);
     expect(days.map((d) => d.label)).toEqual(["Сегодня", "Завтра"]);
   });
+  it("идущие многодневные смены группирует в «Сегодня», а не во «Вчера»", () => {
+    const days = availableDays(
+      [{ shiftStart: new Date(2026, 8, 20, 9), shiftEnd: new Date(2026, 8, 23, 9), kind: "DAILY" }],
+      NOW,
+    );
+    expect(days.map((d) => [d.key, d.label, d.count])).toEqual([
+      ["2026-09-21", "Сегодня", 1],
+    ]);
+  });
 });
 
 describe("shiftWhere", () => {
-  it("пустой фильтр ищет только будущие открытые смены", () => {
+  it("пустой фильтр ищет будущие смены и незавершённые многодневные DAILY", () => {
     const w = shiftWhere({}, NOW) as Record<string, unknown>;
     expect(w.status).toBe("OPEN");
-    expect(w.shiftStart).toEqual({ gt: NOW });
+    expect(w.visibility).toBe("PUBLIC");
+    expect(w.AND).toEqual([
+      {
+        OR: [
+          { shiftStart: { gt: NOW } },
+          { kind: "DAILY", shiftEnd: { gt: NOW } },
+        ],
+      },
+    ]);
   });
 
   it("ставка «от» и «до» задаёт границы оплаты", () => {

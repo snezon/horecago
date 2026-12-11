@@ -45,19 +45,24 @@ export interface DayGroup<T> {
  * Режет ленту по календарным дням начала смены. Плоский список не различает
  * смену через час и смену через две недели, хотя для соискателя это разные
  * вещи. Пустые дни не создаём — они только растягивают экран.
+ *
+ * Идущие многодневные смены (`shiftStart < now`, но ещё не закончились)
+ * группируем в «Сегодня», чтобы они не уезжали в колонку «Вчера».
  */
 export function groupShiftsByDay<T extends { shiftStart: Date }>(
   shifts: T[],
   now: Date = new Date(),
 ): DayGroup<T>[] {
-  const byDay = new Map<string, T[]>();
+  const byDay = new Map<string, { displayDate: Date; shifts: T[] }>();
 
   for (const shift of shifts) {
-    if (daysAhead(shift.shiftStart, now) >= FEED_HORIZON_DAYS) continue;
-    const key = dayKey(shift.shiftStart);
+    const effectiveDate =
+      shift.shiftStart.getTime() < now.getTime() ? now : shift.shiftStart;
+    if (daysAhead(effectiveDate, now) >= FEED_HORIZON_DAYS) continue;
+    const key = dayKey(effectiveDate);
     const bucket = byDay.get(key);
-    if (bucket) bucket.push(shift);
-    else byDay.set(key, [shift]);
+    if (bucket) bucket.shifts.push(shift);
+    else byDay.set(key, { displayDate: effectiveDate, shifts: [shift] });
   }
 
   const byTime = (a: { shiftStart: Date }, b: { shiftStart: Date }) =>
@@ -65,30 +70,56 @@ export function groupShiftsByDay<T extends { shiftStart: Date }>(
 
   return [...byDay.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, list]) => ({
+    .map(([key, { displayDate, shifts: list }]) => ({
       key,
-      label: dayLabel(list[0]!.shiftStart, now),
+      label: dayLabel(displayDate, now),
       shifts: [...list].sort(byTime),
     }));
 }
 
-/** Смена, до которой осталось меньше трёх часов. Дальше — обычная. */
+/** Смена, до которой осталось меньше трёх часов (или уже идёт для многодневных). */
 export function urgency(
-  shift: { shiftStart: Date },
+  shift: { shiftStart: Date; shiftEnd?: Date; kind?: string | null },
   now: Date = new Date(),
-): "SOON" | null {
+): "SOON" | "ONGOING" | null {
   const left = shift.shiftStart.getTime() - now.getTime();
+  if (left <= 0) {
+    if (shift.kind === "DAILY" && shift.shiftEnd && shift.shiftEnd.getTime() > now.getTime()) {
+      return "ONGOING";
+    }
+    return "SOON";
+  }
   return left <= SOON_MS ? "SOON" : null;
 }
 
 /**
- * Сгоревшая смена — открытая, у которой время начала уже прошло. Нанимать
- * некого и некуда, поэтому из ленты она уходит и живёт только в архиве
- * заказчика. Набранная смена не сгорает, она закрыта.
+ * Истекла ли смена по времени (нельзя показывать в ленте и откликаться):
+ * - Почасовая (`HOURLY`): как только `shiftStart <= now`.
+ * - Многодневная (`DAILY`): пока идёт период (`shiftEnd > now`), набор открыт;
+ *   истекает только после окончания (`shiftEnd <= now`).
  */
-export function isBurned(
-  shift: { status: string; shiftStart: Date },
+export function isShiftExpired(
+  shift: { kind?: string | null; shiftStart: Date; shiftEnd: Date },
   now: Date = new Date(),
 ): boolean {
-  return shift.status === "OPEN" && shift.shiftStart.getTime() <= now.getTime();
+  if (shift.kind === "DAILY") {
+    return shift.shiftEnd.getTime() <= now.getTime();
+  }
+  return shift.shiftStart.getTime() <= now.getTime();
+}
+
+/**
+ * Сгоревшая смена — открытая, у которой срок набора уже прошёл (для почасовой —
+ * время начала, для многодневной DAILY — время окончания). Набранная смена
+ * не сгорает, она закрыта.
+ */
+export function isBurned(
+  shift: { status: string; kind?: string | null; shiftStart: Date; shiftEnd?: Date },
+  now: Date = new Date(),
+): boolean {
+  if (shift.status !== "OPEN") return false;
+  if (shift.kind === "DAILY" && shift.shiftEnd) {
+    return shift.shiftEnd.getTime() <= now.getTime();
+  }
+  return shift.shiftStart.getTime() <= now.getTime();
 }

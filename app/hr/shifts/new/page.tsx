@@ -77,6 +77,11 @@ export default async function NewShiftPage({
           Проверьте дату и время смены: время окончания должно быть позже времени начала.
         </div>
       )}
+      {searchParams.error === "past_time" && (
+        <div className="mb-4 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239]">
+          Нельзя опубликовать смену в прошедшем времени — укажите дату и время начала позже текущего момента.
+        </div>
+      )}
       <form action={createShift} className="card space-y-5">
         <ShiftBasicsFields
           positions={positions}

@@ -363,6 +363,11 @@ export default async function HRShiftPage({
           Время окончания смены должно быть позже времени начала.
         </div>
       )}
+      {searchParams.error === "past_time" && (
+        <div className="card !bg-red-50 !border-red-200 text-sm text-red-800">
+          Нельзя перенести начало смены в прошедшее время — выберите дату и время позже текущего момента.
+        </div>
+      )}
       {searchParams.error === "shift_started" && (
         <div className="card !bg-amber-50 !border-amber-200 text-sm text-amber-800">
           Нельзя опубликовать заявку: время начала смены уже прошло. Перенесите дату/время и повторите публикацию.

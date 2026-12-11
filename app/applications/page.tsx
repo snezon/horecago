@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { plural } from "@/lib/domain/seats";
 import { shiftLabel, formatRub } from "@/lib/datetime";
+import { isShiftExpired } from "@/lib/domain/feed-days";
 import { acceptInvitation, declineInvitation } from "./actions";
 
 const STATUS_CLASS: Record<string, string> = {
@@ -120,7 +121,11 @@ export default async function ApplicationsPage({
 function InvitationCard({ a }: { a: any }) {
   const isCancelled = a.shift.status === "CANCELLED";
   const isClosed = a.shift.status === "CLOSED" || isCancelled;
-  const isPast = new Date(a.shift.shiftStart).getTime() <= Date.now();
+  const isPast = isShiftExpired({
+    kind: a.shift.kind,
+    shiftStart: new Date(a.shift.shiftStart),
+    shiftEnd: new Date(a.shift.shiftEnd),
+  });
   const showLabel =
     a.status === "PENDING" && isCancelled
       ? "Смена отменена"

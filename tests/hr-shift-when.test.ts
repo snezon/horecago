@@ -57,6 +57,13 @@ async function run(action: () => Promise<void>) {
   });
 }
 
+function futureYmd(daysAhead: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 describe("createShift: блок «Когда»", () => {
   beforeEach(async () => {
     await resetDb();
@@ -65,9 +72,11 @@ describe("createShift: блок «Когда»", () => {
 
   it("почасовая смена собирается из даты и двух времён", async () => {
     const { position } = await signInAsHr();
+    const dayStr = futureYmd(2);
+    const expectedDate = Number(dayStr.slice(-2));
     const fd = baseForm(position.id);
     fd.set("kind", "HOURLY");
-    fd.set("date", "2026-09-23");
+    fd.set("date", dayStr);
     fd.set("startTime", "09:00");
     fd.set("endTime", "21:00");
 
@@ -76,31 +85,35 @@ describe("createShift: блок «Когда»", () => {
     const shift = await prisma.shift.findFirst();
     expect(shift!.kind).toBe("HOURLY");
     expect(shift!.shiftStart.getHours()).toBe(9);
-    expect(shift!.shiftEnd.getDate()).toBe(23);
+    expect(shift!.shiftEnd.getDate()).toBe(expectedDate);
     expect(shift!.shiftEnd.getHours()).toBe(21);
     expect(shift!.workHoursPerDay).toBeNull();
   });
 
   it("ночная почасовая смена кончается на следующий день", async () => {
     const { position } = await signInAsHr();
+    const dayStr = futureYmd(2);
+    const nextDayStr = futureYmd(3);
     const fd = baseForm(position.id);
     fd.set("kind", "HOURLY");
-    fd.set("date", "2026-09-23");
+    fd.set("date", dayStr);
     fd.set("startTime", "22:00");
     fd.set("endTime", "08:00");
 
     await run(() => createShift(fd));
 
     const shift = await prisma.shift.findFirst();
-    expect(shift!.shiftEnd.getDate()).toBe(24);
+    expect(shift!.shiftEnd.getDate()).toBe(Number(nextDayStr.slice(-2)));
   });
 
   it("суточная смена хранит заезд, выезд и рабочие часы", async () => {
     const { position } = await signInAsHr();
+    const startStr = futureYmd(2);
+    const endStr = futureYmd(4);
     const fd = baseForm(position.id);
     fd.set("kind", "DAILY");
-    fd.set("startDate", "2026-09-23");
-    fd.set("endDate", "2026-09-25");
+    fd.set("startDate", startStr);
+    fd.set("endDate", endStr);
     fd.set("checkInTime", "14:00");
     fd.set("workHoursPerDay", "12");
 
@@ -108,8 +121,8 @@ describe("createShift: блок «Когда»", () => {
 
     const shift = await prisma.shift.findFirst();
     expect(shift!.kind).toBe("DAILY");
-    expect(shift!.shiftStart.getDate()).toBe(23);
-    expect(shift!.shiftEnd.getDate()).toBe(25);
+    expect(shift!.shiftStart.getDate()).toBe(Number(startStr.slice(-2)));
+    expect(shift!.shiftEnd.getDate()).toBe(Number(endStr.slice(-2)));
     expect(shift!.workHoursPerDay).toBe(12);
   });
 
@@ -117,8 +130,8 @@ describe("createShift: блок «Когда»", () => {
     const { position } = await signInAsHr();
     const fd = baseForm(position.id);
     fd.set("kind", "DAILY");
-    fd.set("startDate", "2026-09-23");
-    fd.set("endDate", "2026-09-25");
+    fd.set("startDate", futureYmd(2));
+    fd.set("endDate", futureYmd(4));
     fd.set("checkInTime", "14:00");
     fd.set("workHoursPerDay", "30");
 
@@ -126,5 +139,17 @@ describe("createShift: блок «Когда»", () => {
 
     const shift = await prisma.shift.findFirst();
     expect(shift!.workHoursPerDay).toBeNull();
+  });
+
+  it("не даёт опубликовать смену в прошедшем времени", async () => {
+    const { position } = await signInAsHr();
+    const fd = baseForm(position.id);
+    fd.set("kind", "HOURLY");
+    fd.set("date", futureYmd(-1));
+    fd.set("startTime", "09:00");
+    fd.set("endTime", "18:00");
+
+    await expect(createShift(fd)).rejects.toThrow("REDIRECT:/hr/shifts/new?error=past_time");
+    expect(await prisma.shift.count()).toBe(0);
   });
 });

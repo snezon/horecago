@@ -19,6 +19,7 @@ import { checkWorkerEligibility, isUrgentShift, plannedHoursOf } from "@/lib/dom
 import { geocodeAddress } from "@/lib/domain/geo";
 import { notify } from "@/lib/domain/notify";
 import { shiftLabel } from "@/lib/datetime";
+import { isShiftExpired } from "@/lib/domain/feed-days";
 import { isAgencyPlaceholderEmail } from "@/lib/format";
 import { getUploadsDir } from "@/lib/uploads";
 
@@ -148,6 +149,9 @@ export async function createShift(formData: FormData) {
     redirect("/hr/shifts/new?error=invalid_time");
   }
   const publishedAt = new Date();
+  if (shiftStart.getTime() <= publishedAt.getTime()) {
+    redirect("/hr/shifts/new?error=past_time");
+  }
   const isUrgent = isUrgentShift(shiftStart, publishedAt);
 
   const rawHourlyRate = Number(formData.get("hourlyRate") ?? 0);
@@ -478,6 +482,12 @@ export async function updateShift(formData: FormData) {
   ) {
     redirect(`/hr/shifts/${id}?error=invalid_time`);
   }
+  if (
+    shiftStart.getTime() !== v.shiftStart.getTime() &&
+    shiftStart.getTime() <= Date.now()
+  ) {
+    redirect(`/hr/shifts/${id}?error=past_time`);
+  }
   const shiftEnd =
     Number.isNaN(when.shiftEnd.getTime()) || when.shiftEnd.getTime() <= shiftStart.getTime()
       ? v.shiftEnd
@@ -807,8 +817,8 @@ export async function inviteRecommendedWorker(
     }),
   ]);
   if (!shift || !targetWorker) return { ok: false };
-  // M-5: запрещаем приглашать на уже начавшуюся или полностью укомплектованную смену
-  if (shift.shiftStart.getTime() <= Date.now() || shift.hiredCount >= shift.headcount) {
+  // M-5: запрещаем приглашать на истёкшую или полностью укомплектованную смену
+  if (isShiftExpired(shift) || shift.hiredCount >= shift.headcount) {
     return { ok: false };
   }
   // Запрещаем самоприглашение участника команды отеля

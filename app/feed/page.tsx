@@ -55,7 +55,7 @@ export default async function FeedPage({
   const forDays = await prisma.shift.findMany({
     where: shiftWhere({ city, positionId, payFrom, payTo }, now),
     orderBy: { shiftStart: "asc" },
-    select: { shiftStart: true },
+    select: { shiftStart: true, shiftEnd: true, kind: true },
     take: SHIFTS_LIMIT,
   });
   const days = availableDays(forDays, now);
@@ -103,7 +103,15 @@ export default async function FeedPage({
       : dates.length > 0
         ? dates
             .map((key) => {
-              const list = shifts.filter((s) => dayKey(s.shiftStart) === key);
+              const list = shifts.filter((s) => {
+                if (dayKey(s.shiftStart) === key) return true;
+                if (s.kind === "DAILY") {
+                  const startKey = dayKey(s.shiftStart);
+                  const endKey = dayKey(new Date(Math.max(s.shiftStart.getTime(), s.shiftEnd.getTime() - 1)));
+                  return startKey <= key && key <= endKey;
+                }
+                return false;
+              });
               const date = parseLocalDateInput(key);
               return { key, label: date ? relativeDate(date) : key, shifts: list };
             })

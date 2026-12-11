@@ -27,14 +27,20 @@ export interface ShiftCardData {
  * скопирована дважды и расходилась при каждой правке.
  */
 export function ShiftCard({ shift, now }: { shift: ShiftCardData; now: Date }) {
+  const urg = urgency(shift, now);
   return (
     <Link href={`/shift/${shift.id}`} className="card-interactive block h-full cursor-pointer">
       <div className="flex items-start justify-between gap-3 mb-3 flex-wrap">
         <span className="badge-neutral">{shift.position.name}</span>
         <div className="flex items-center gap-1.5">
-          {urgency(shift, now) === "SOON" && (
+          {urg === "SOON" && (
             <span className="badge-warning">
               <Flame className="w-3 h-3" /> Скоро
+            </span>
+          )}
+          {urg === "ONGOING" && (
+            <span className="badge-warning">
+              <Flame className="w-3 h-3" /> Идёт сейчас
             </span>
           )}
           <span className="badge-warning">

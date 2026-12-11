@@ -34,15 +34,18 @@ export interface AvailableDay {
  * весь экран.
  */
 export function availableDays(
-  shifts: { shiftStart: Date }[],
+  shifts: { shiftStart: Date; shiftEnd?: Date; kind?: string | null }[],
   now: Date = new Date(),
 ): AvailableDay[] {
   const counts = new Map<string, { count: number; date: Date }>();
   for (const shift of shifts) {
-    const key = dayKey(shift.shiftStart);
+    // Идущие многодневные смены показываем в «Сегодня», а не во вчерашнем дне.
+    const effectiveDate =
+      shift.shiftStart.getTime() < now.getTime() ? now : shift.shiftStart;
+    const key = dayKey(effectiveDate);
     const found = counts.get(key);
     if (found) found.count += 1;
-    else counts.set(key, { count: 1, date: shift.shiftStart });
+    else counts.set(key, { count: 1, date: effectiveDate });
   }
 
   return [...counts.entries()]
@@ -73,11 +76,19 @@ export function shiftWhere(
   filter: ShiftFilter,
   now: Date = new Date(),
 ): Prisma.ShiftWhereInput {
+  const andClauses: Prisma.ShiftWhereInput[] = [
+    {
+      // Почасовые — только до начала; многодневные (DAILY) — пока не закончились.
+      OR: [
+        { shiftStart: { gt: now } },
+        { kind: "DAILY", shiftEnd: { gt: now } },
+      ],
+    },
+  ];
+
   const where: Prisma.ShiftWhereInput = {
     status: "OPEN",
     visibility: "PUBLIC",
-    // Только будущее: смена с прошедшим началом сгорела.
-    shiftStart: { gt: now },
   };
 
   if (filter.positionId) where.positionId = filter.positionId;
@@ -96,19 +107,21 @@ export function shiftWhere(
 
   const dates = filter.dates ?? [];
   if (dates.length > 0) {
-    where.AND = dates.map((day) => day).length
-      ? [
-          {
-            OR: dates.map((day) => {
-              const [y, m, d] = day.split("-").map(Number);
-              const start = new Date(y!, m! - 1, d!, 0, 0, 0, 0);
-              const end = new Date(y!, m! - 1, d! + 1, 0, 0, 0, 0);
-              return { shiftStart: { gte: start, lt: end } };
-            }),
-          },
-        ]
-      : [];
+    andClauses.push({
+      OR: dates.map((day) => {
+        const [y, m, d] = day.split("-").map(Number);
+        const start = new Date(y!, m! - 1, d!, 0, 0, 0, 0);
+        const end = new Date(y!, m! - 1, d! + 1, 0, 0, 0, 0);
+        return {
+          OR: [
+            { shiftStart: { gte: start, lt: end } },
+            { kind: "DAILY", shiftStart: { lt: end }, shiftEnd: { gt: start } },
+          ],
+        };
+      }),
+    });
   }
 
+  where.AND = andClauses;
   return where;
 }

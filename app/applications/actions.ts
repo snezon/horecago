@@ -10,6 +10,7 @@ import { notify } from "@/lib/domain/notify";
 import { ensurePendingClearance } from "@/lib/domain/clearances";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { shiftLabel } from "@/lib/datetime";
+import { isShiftExpired } from "@/lib/domain/feed-days";
 
 export async function acceptInvitation(formData: FormData) {
   const user = await requireUser();
@@ -24,7 +25,7 @@ export async function acceptInvitation(formData: FormData) {
   if (app.initiator !== "HR" || app.status !== "PENDING") return;
 
   const now = new Date();
-  if (app.shift.shiftStart.getTime() <= now.getTime()) {
+  if (isShiftExpired(app.shift, now)) {
     redirect("/applications?error=expired");
   }
 

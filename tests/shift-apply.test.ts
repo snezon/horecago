@@ -22,7 +22,11 @@ vi.mock("@/lib/email", () => ({
 
 const { applyToShift } = await import("@/app/shift/[id]/actions");
 
-async function scene(startsIn = 86_400_000, photoUrl: string | null = "/uploads/photo.jpg") {
+async function scene(
+  startsIn = 86_400_000,
+  photoUrl: string | null = "/uploads/photo.jpg",
+  opts?: { kind?: "HOURLY" | "DAILY"; durationHours?: number },
+) {
   const hr = await prisma.user.create({ data: { email: "hr@example.com", role: "HR" } });
   const worker = await prisma.user.create({ data: { email: "w@example.com", role: "WORKER" } });
   await prisma.workerProfile.create({
@@ -34,11 +38,13 @@ async function scene(startsIn = 86_400_000, photoUrl: string | null = "/uploads/
   });
   const position = await prisma.position.create({ data: { name: "Бармен" } });
   const start = new Date(Date.now() + startsIn);
+  const durationHours = opts?.durationHours ?? 8;
   const shift = await prisma.shift.create({
     data: {
       hrId: hr.id, positionId: position.id, title: "Бар на вечер",
       description: "Бар", payment: 4000, address: "Клин",
-      shiftStart: start, shiftEnd: new Date(start.getTime() + 8 * 3600_000),
+      kind: opts?.kind ?? "HOURLY",
+      shiftStart: start, shiftEnd: new Date(start.getTime() + durationHours * 3600_000),
     },
   });
   return { worker, position, shift };
@@ -88,8 +94,30 @@ describe("applyToShift", () => {
     expect(await prisma.application.count()).toBe(0);
   });
 
-  it("на сгоревшую смену откликнуться нельзя", async () => {
+  it("на сгоревшую почасовую смену откликнуться нельзя", async () => {
     const { shift } = await scene(-3600_000);
+
+    await applyToShift(form(shift.id));
+
+    expect(await prisma.application.count()).toBe(0);
+  });
+
+  it("на идущую многодневную (DAILY) смену можно откликнуться до её окончания", async () => {
+    const { shift } = await scene(-3600_000, "/uploads/photo.jpg", {
+      kind: "DAILY",
+      durationHours: 48,
+    });
+
+    await applyToShift(form(shift.id));
+
+    expect(await prisma.application.count()).toBe(1);
+  });
+
+  it("на завершившуюся многодневную (DAILY) смену откликнуться нельзя", async () => {
+    const { shift } = await scene(-72 * 3600_000, "/uploads/photo.jpg", {
+      kind: "DAILY",
+      durationHours: 48,
+    });
 
     await applyToShift(form(shift.id));
 

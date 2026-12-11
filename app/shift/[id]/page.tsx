@@ -11,6 +11,7 @@ import { acceptInvitation, declineInvitation } from "@/app/applications/actions"
 import { seatsLabelForWorker } from "@/lib/domain/seats";
 import { REVIEW_WINDOW_DAYS } from "@/lib/domain/reviews";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
+import { isShiftExpired } from "@/lib/domain/feed-days";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { ReviewForm } from "@/app/_components/ReviewForm";
@@ -99,7 +100,7 @@ export default async function ShiftPage({
     withinReviewWindow &&
     !myReview;
   const isClosed = shift.status === "CLOSED" || shift.status === "CANCELLED";
-  const isPast = shift.shiftStart.getTime() <= nowMs;
+  const isPast = isShiftExpired(shift, new Date(nowMs));
   const isAgencyOnlyBlocked = shift.visibility === "AGENCIES_ONLY";
   const employerName = shift.org?.name || shift.hr.hrProfile?.hotelName || "Работодатель";
   const reqs = requirementsLine(shift);
@@ -214,7 +215,9 @@ export default async function ShiftPage({
       ) : isClosed ? (
         <div className="card text-sm text-ink-500 text-center">Смена закрыта</div>
       ) : isPast ? (
-        <div className="card text-sm text-ink-500 text-center">Смена уже началась — отклик закрыт</div>
+        <div className="card text-sm text-ink-500 text-center">
+          {shift.kind === "DAILY" ? "Смена уже завершилась — отклик закрыт" : "Смена уже началась — отклик закрыт"}
+        </div>
       ) : isAgencyOnlyBlocked ? (
         <div className="card text-sm text-ink-500 text-center">
           Эта смена закрывается только через аккредитованные HR-агентства

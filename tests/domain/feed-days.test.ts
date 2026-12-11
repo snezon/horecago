@@ -4,6 +4,7 @@ import {
   dayLabel,
   urgency,
   isBurned,
+  isShiftExpired,
 } from "@/lib/domain/feed-days";
 
 const NOW = new Date(2026, 8, 21, 10, 0); // пн, 21 сентября, 10:00
@@ -66,5 +67,49 @@ describe("groupShiftsByDay", () => {
   it("последний день недели ещё попадает в колонки", () => {
     const groups = groupShiftsByDay([shift(2026, 9, 27, 9)], NOW); // 21 сен + 6
     expect(groups[0]!.label).toContain("27 сен");
+  });
+
+  it("идущая многодневная смена попадает в колонку «Сегодня»", () => {
+    const ongoing = {
+      shiftStart: new Date(2026, 8, 20, 9),
+      shiftEnd: new Date(2026, 8, 23, 9),
+      kind: "DAILY",
+    };
+    const groups = groupShiftsByDay([ongoing], NOW);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.label).toBe("Сегодня");
+  });
+});
+
+describe("isShiftExpired / isBurned", () => {
+  it("почасовая сгорает после начала, многодневная DAILY — только после окончания", () => {
+    const hourlyStarted = {
+      status: "OPEN",
+      kind: "HOURLY",
+      shiftStart: new Date(2026, 8, 21, 9, 0),
+      shiftEnd: new Date(2026, 8, 21, 18, 0),
+    };
+    const dailyOngoing = {
+      status: "OPEN",
+      kind: "DAILY",
+      shiftStart: new Date(2026, 8, 20, 9, 0),
+      shiftEnd: new Date(2026, 8, 23, 9, 0),
+    };
+    const dailyEnded = {
+      status: "OPEN",
+      kind: "DAILY",
+      shiftStart: new Date(2026, 8, 18, 9, 0),
+      shiftEnd: new Date(2026, 8, 21, 9, 0),
+    };
+
+    expect(isShiftExpired(hourlyStarted, NOW)).toBe(true);
+    expect(isBurned(hourlyStarted, NOW)).toBe(true);
+
+    expect(isShiftExpired(dailyOngoing, NOW)).toBe(false);
+    expect(isBurned(dailyOngoing, NOW)).toBe(false);
+    expect(urgency(dailyOngoing, NOW)).toBe("ONGOING");
+
+    expect(isShiftExpired(dailyEnded, NOW)).toBe(true);
+    expect(isBurned(dailyEnded, NOW)).toBe(true);
   });
 });
