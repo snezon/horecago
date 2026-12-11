@@ -1,10 +1,9 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileCode2, FileSpreadsheet, Building2, Check, RotateCcw } from "lucide-react";
+import { FileCode2, FileSpreadsheet, Building2 } from "lucide-react";
 import { formatRub } from "@/lib/datetime";
-import { markHotelPayoutPaid, toggleApplicationPaid } from "./actions";
 
 export interface AccrualRow {
   id: string;
@@ -88,95 +87,6 @@ function hotelStatusPill(state: HotelPayoutSummary["paymentStatus"]) {
   return { label: "Нет начислений", cls: "bg-black/[0.06] text-black/50" };
 }
 
-function ToggleRowPaidButton({
-  applicationId,
-  isPaid,
-}: {
-  applicationId: string;
-  isPaid: boolean;
-}) {
-  const [pending, startTransition] = useTransition();
-  return (
-    <button
-      type="button"
-      disabled={pending}
-      onClick={() => {
-        const fd = new FormData();
-        fd.set("applicationId", applicationId);
-        fd.set("paid", isPaid ? "0" : "1");
-        startTransition(async () => {
-          await toggleApplicationPaid(fd);
-        });
-      }}
-      className={
-        isPaid
-          ? "inline-flex items-center gap-1 text-[11px] font-normal text-black/45 hover:text-[#111111] transition-colors disabled:opacity-40"
-          : "inline-flex items-center gap-1 rounded-full bg-[#111111] text-white px-3 py-1.5 text-[11px] font-medium hover:bg-[#2C2C2E] transition-colors disabled:opacity-40 whitespace-nowrap"
-      }
-      title={isPaid ? "Вернуть статус «К оплате»" : "Отметить смену как оплаченную"}
-    >
-      {isPaid ? (
-        <>
-          <RotateCcw className="w-3 h-3" />
-          {pending ? "…" : "Снять"}
-        </>
-      ) : (
-        <>
-          <Check className="w-3 h-3" />
-          {pending ? "…" : "Оплачено"}
-        </>
-      )}
-    </button>
-  );
-}
-
-function MarkHotelPaidButton({
-  hotelId,
-  allPaid,
-  from,
-  to,
-}: {
-  hotelId: string;
-  allPaid: boolean;
-  from: string;
-  to: string;
-}) {
-  const [pending, startTransition] = useTransition();
-  return (
-    <button
-      type="button"
-      disabled={pending}
-      onClick={() => {
-        const fd = new FormData();
-        fd.set("hotelId", hotelId);
-        fd.set("paid", allPaid ? "0" : "1");
-        fd.set("from", from);
-        fd.set("to", to);
-        startTransition(async () => {
-          await markHotelPayoutPaid(fd);
-        });
-      }}
-      className={
-        allPaid
-          ? "inline-flex items-center gap-1 rounded-full border border-black/15 bg-white text-black/60 hover:text-[#111111] px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 whitespace-nowrap"
-          : "inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2C2C2E] transition-colors disabled:opacity-40 whitespace-nowrap"
-      }
-    >
-      {allPaid ? (
-        <>
-          <RotateCcw className="w-3 h-3" />
-          {pending ? "…" : "Снять оплату"}
-        </>
-      ) : (
-        <>
-          <Check className="w-3.5 h-3.5" />
-          {pending ? "Сохраняем…" : "Отметить оплачено"}
-        </>
-      )}
-    </button>
-  );
-}
-
 export function AgencyFinanceBoard({
   agencyName,
   accruals,
@@ -248,7 +158,7 @@ export function AgencyFinanceBoard({
             Финансы и документы
           </h1>
           <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-            Что начислено, что уже оплачено отелями и готовые УПД 5.03 для Диадока.
+            Что начислено, что подтверждено банком / Jump.Finance и готовые УПД 5.03 для Диадока. Статусы оплат синхронизируются автоматически.
           </p>
         </div>
 
@@ -374,7 +284,7 @@ export function AgencyFinanceBoard({
         )}
       </div>
 
-      {/* ВКЛАДКА 1: ВЫПЛАТЫ ПО ОТЕЛЯМ (Начислено · Оплачено · К выплате · Статус · Действие) */}
+      {/* ВКЛАДКА 1: ВЫПЛАТЫ ПО ОТЕЛЯМ (Начислено · Оплачено · К выплате · Статус) */}
       {tab === "payouts" &&
         (hotels.length === 0 ? (
           <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center text-sm font-light text-black/55">
@@ -382,13 +292,12 @@ export function AgencyFinanceBoard({
           </div>
         ) : (
           <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-            <div className="hidden lg:grid grid-cols-[1.6fr_0.95fr_0.9fr_0.95fr_0.95fr_1.15fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+            <div className="hidden lg:grid grid-cols-[1.8fr_1fr_0.95fr_0.95fr_1fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
               <span>Отель и условия</span>
               <span>Начислено</span>
               <span>Оплачено</span>
               <span>К выплате</span>
-              <span>Статус</span>
-              <span className="text-right">Действие</span>
+              <span className="text-right">Статус синхронизации</span>
             </div>
             <div className="divide-y divide-black/[0.05]">
               {hotels.map((h) => {
@@ -396,7 +305,7 @@ export function AgencyFinanceBoard({
                 return (
                   <div
                     key={h.hotelId}
-                    className="px-5 py-4 grid lg:grid-cols-[1.6fr_0.95fr_0.9fr_0.95fr_0.95fr_1.15fr] gap-3 items-center hover:bg-[#FAFAFB]"
+                    className="px-5 py-4 grid lg:grid-cols-[1.8fr_1fr_0.95fr_0.95fr_1fr] gap-3 items-center hover:bg-[#FAFAFB]"
                   >
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-[#111111] truncate">{h.hotelName}</div>
@@ -432,25 +341,13 @@ export function AgencyFinanceBoard({
                       {formatRub(h.unpaidNet)} ₽
                     </div>
 
-                    <div>
+                    <div className="flex lg:justify-end">
                       <span
+                        title="Обновляется автоматически после подтверждения поступления по API банка / Jump.Finance"
                         className={`inline-flex px-3 py-1 rounded-full text-[11px] font-medium whitespace-nowrap ${st.cls}`}
                       >
                         {st.label}
                       </span>
-                    </div>
-
-                    <div className="flex lg:justify-end">
-                      {h.paymentStatus === "EMPTY" ? (
-                        <span className="text-xs font-light text-black/35">—</span>
-                      ) : (
-                        <MarkHotelPaidButton
-                          hotelId={h.hotelId}
-                          allPaid={h.paymentStatus === "PAID"}
-                          from={monthFrom}
-                          to={monthTo}
-                        />
-                      )}
                     </div>
                   </div>
                 );
@@ -471,24 +368,21 @@ export function AgencyFinanceBoard({
         ) : (
           <>
             <div className="hidden md:block rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-              <div className="grid grid-cols-[1.7fr_1.15fr_0.85fr_0.75fr_0.85fr_0.9fr_0.95fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+              <div className="grid grid-cols-[1.8fr_1.2fr_0.9fr_0.8fr_0.9fr_1fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
                 <span>Сотрудник и смена</span>
                 <span>Отель и ЦФО</span>
                 <span>Дата и часы</span>
                 <span>Ставка</span>
                 <span>Сумма</span>
-                <span>Статус</span>
-                <span className="text-right">Оплата</span>
+                <span className="text-right">Статус (авто)</span>
               </div>
               <div className="divide-y divide-black/[0.05]">
                 {filteredAccruals.map((row) => {
                   const st = accrualStatusPill(row.payoutState);
-                  const canTogglePaid =
-                    row.payoutState === "TO_PAY" || row.payoutState === "PAID";
                   return (
                     <div
                       key={row.id}
-                      className="grid grid-cols-[1.7fr_1.15fr_0.85fr_0.75fr_0.85fr_0.9fr_0.95fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
+                      className="grid grid-cols-[1.8fr_1.2fr_0.9fr_0.8fr_0.9fr_1fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
                     >
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-[#111111] truncate">
@@ -525,27 +419,12 @@ export function AgencyFinanceBoard({
                         {formatRub(row.grossAmount)} ₽
                       </div>
 
-                      <div>
+                      <div className="flex justify-end">
                         <span
                           className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap ${st.cls}`}
                         >
                           {st.label}
                         </span>
-                      </div>
-
-                      <div className="flex justify-end">
-                        {canTogglePaid ? (
-                          <ToggleRowPaidButton
-                            applicationId={row.id}
-                            isPaid={row.payoutState === "PAID"}
-                          />
-                        ) : row.payoutState === "PROCESSING" ? (
-                          <span className="text-[11px] font-light text-[#4338CA]">В процессе выплаты</span>
-                        ) : row.payoutState === "NO_SHOW" ? (
-                          <span className="text-[11px] font-light text-black/35">Не оплачивается</span>
-                        ) : (
-                          <span className="text-[11px] font-light text-black/35">Ждём чекин</span>
-                        )}
                       </div>
                     </div>
                   );
@@ -557,8 +436,6 @@ export function AgencyFinanceBoard({
             <div className="md:hidden space-y-3">
               {filteredAccruals.map((row) => {
                 const st = accrualStatusPill(row.payoutState);
-                const canTogglePaid =
-                  row.payoutState === "TO_PAY" || row.payoutState === "PAID";
                 return (
                   <div
                     key={row.id}
@@ -587,14 +464,6 @@ export function AgencyFinanceBoard({
                         {formatRub(row.grossAmount)} ₽
                       </span>
                     </div>
-                    {canTogglePaid && (
-                      <div className="pt-1 flex justify-end">
-                        <ToggleRowPaidButton
-                          applicationId={row.id}
-                          isPaid={row.payoutState === "PAID"}
-                        />
-                      </div>
-                    )}
                   </div>
                 );
               })}

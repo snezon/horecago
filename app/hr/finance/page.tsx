@@ -10,6 +10,8 @@ import {
   FileCode2,
   ArrowRight,
   CreditCard,
+  Clock,
+  RefreshCw,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
@@ -22,15 +24,12 @@ import {
   parseMskDateEnd,
   parseMskDateStart,
 } from "@/lib/datetime";
-import { SubmitButton } from "@/app/_components/SubmitButton";
-import { payAllDirectForWorkerAction, payDirectShiftAction } from "./actions";
-
 export const dynamic = "force-dynamic";
 
 export default async function HotelFinancePage({
   searchParams,
 }: {
-  searchParams?: { from?: string; to?: string; paid?: string; error?: string };
+  searchParams?: { from?: string; to?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -82,20 +81,6 @@ export default async function HotelFinancePage({
           </Link>
         </div>
       </div>
-
-      {searchParams?.paid && (
-        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>
-            Выплата проведена ({searchParams.paid} смен). У исполнителя сумма перешла в «Выплачено», чек НПД привязывается к ИНН вашей организации.
-          </span>
-        </div>
-      )}
-      {searchParams?.error === "not_closed" && (
-        <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
-          Нельзя оплатить смену до того, как супервайзер закроет и подтвердит фактические часы в «Чекине».
-        </div>
-      )}
 
       {/* Фильтр периода */}
       <form method="get" className="card !p-4 flex flex-wrap items-center gap-3">
@@ -161,15 +146,15 @@ export default async function HotelFinancePage({
         </div>
       </div>
 
-      {/* Информационная плашка про безналичную оплату для юрлиц */}
+      {/* Информационная плашка про безналичную оплату и автоматическую синхронизацию */}
       <div className="rounded-[20px] bg-[#F4F4F5] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="text-sm font-medium text-[#111111] flex items-center gap-2">
             <CreditCard className="w-4 h-4 text-[#5250F7]" />
-            Оплата с расчётного счёта юрлица (Jump.Finance · номинальный счёт)
+            Автоматическая синхронизация выплат (Банк API + Jump.Finance)
           </div>
           <p className="text-xs font-light text-black/65 max-w-2xl leading-relaxed">
-            Бухгалтерия отеля оплачивает один безналичный счёт с р/с (транзит на выплаты самозанятым + {DIRECT_PLATFORM_COMMISSION_PCT}% комиссия платформы). Исполнитель получает 100% ставки, ФНС формирует чек НПД на ИНН отеля, а Horeca.tech направляет УПД / Акт на {DIRECT_PLATFORM_COMMISSION_PCT}% в Диадок.
+            Бухгалтерия отеля оплачивает счёт с расчётного счёта юрлица (транзит на выплаты самозанятым + {DIRECT_PLATFORM_COMMISSION_PCT}% комиссия платформы). Статус «Выплачено» и чек НПД проставляются строго автоматически после подтверждения поступления от банка и проведения выплаты в Jump.Finance — ручной отметки нет.
           </p>
         </div>
         <a
@@ -232,36 +217,21 @@ export default async function HotelFinancePage({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <div className="text-right">
-                        <div className="text-xs text-ink-500">
-                          Исполнителю {formatRub(Math.round(w.totalAmount))} ₽ + {DIRECT_PLATFORM_COMMISSION_PCT}% ({formatRub(Math.round(w.platformCommission))} ₽)
-                        </div>
-                        <div className="text-lg font-bold text-ink-900 tabular-nums">
-                          Итого с р/с: {formatRub(Math.round(w.hotelTotal))} ₽
-                        </div>
+                    <div className="text-right">
+                      <div className="text-xs text-ink-500">
+                        Исполнителю {formatRub(Math.round(w.totalAmount))} ₽ + {DIRECT_PLATFORM_COMMISSION_PCT}% ({formatRub(Math.round(w.platformCommission))} ₽)
                       </div>
-
-                      {unpaidShifts.length > 0 && (
-                        <form action={payAllDirectForWorkerAction}>
-                          <input type="hidden" name="workerId" value={w.workerId} />
-                          <input type="hidden" name="from" value={fromStr} />
-                          <input type="hidden" name="to" value={toStr} />
-                          {unpaidShifts.map((sh) => (
-                            <input
-                              key={sh.applicationId}
-                              type="hidden"
-                              name="applicationIds"
-                              value={sh.applicationId}
-                            />
-                          ))}
-                          <SubmitButton
-                            pendingLabel="Проводим…"
-                            className="btn-primary !py-2 !px-4 text-xs"
-                          >
-                            Оплатить все ({formatRub(Math.round(unpaidHotelSum))} ₽)
-                          </SubmitButton>
-                        </form>
+                      <div className="text-lg font-bold text-ink-900 tabular-nums">
+                        Итого с р/с: {formatRub(Math.round(w.hotelTotal))} ₽
+                      </div>
+                      {unpaidShifts.length > 0 ? (
+                        <div className="text-xs text-[#4338CA] mt-0.5 tabular-nums">
+                          Ожидает оплаты по счёту: {formatRub(Math.round(unpaidHotelSum))} ₽
+                        </div>
+                      ) : (
+                        <div className="text-xs text-[#3F6212] mt-0.5">
+                          Все смены подтверждены Jump.Finance
+                        </div>
                       )}
                     </div>
                   </div>
@@ -276,12 +246,13 @@ export default async function HotelFinancePage({
                           <th className="py-2 pr-3 text-right">Исполнителю (чек НПД)</th>
                           <th className="py-2 pr-3 text-right">Комиссия {DIRECT_PLATFORM_COMMISSION_PCT}% (УПД)</th>
                           <th className="py-2 pr-3 text-right">Итого с р/с</th>
-                          <th className="py-2 text-right">Оплата</th>
+                          <th className="py-2 text-right">Статус (Jump / Банк)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-ink-100">
                         {w.shifts.map((sh) => {
                           const isPaid = sh.payoutStatus === "PAID";
+                          const isProcessing = sh.payoutStatus === "PROCESSING";
                           return (
                             <tr key={sh.applicationId}>
                               <td className="py-2.5 pr-3 whitespace-nowrap text-ink-700">
@@ -309,20 +280,21 @@ export default async function HotelFinancePage({
                                 {isPaid ? (
                                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
                                     <CheckCircle2 className="w-3.5 h-3.5" />
-                                    Оплачено · чек НПД
+                                    Выплачено · чек НПД
+                                  </span>
+                                ) : isProcessing ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-medium">
+                                    <RefreshCw className="w-3.5 h-3.5" />
+                                    В обработке Jump.Finance
                                   </span>
                                 ) : (
-                                  <form action={payDirectShiftAction} className="inline-block">
-                                    <input type="hidden" name="applicationId" value={sh.applicationId} />
-                                    <input type="hidden" name="from" value={fromStr} />
-                                    <input type="hidden" name="to" value={toStr} />
-                                    <SubmitButton
-                                      pendingLabel="…"
-                                      className="inline-flex items-center gap-1 rounded-full bg-[#111111] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
-                                    >
-                                      Оплатить
-                                    </SubmitButton>
-                                  </form>
+                                  <span
+                                    title="Статус обновится автоматически после оплаты счёта с р/с и подтверждения выплаты в Jump.Finance"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium"
+                                  >
+                                    <Clock className="w-3.5 h-3.5" />
+                                    Ожидает оплаты · Jump
+                                  </span>
                                 )}
                               </td>
                             </tr>

@@ -9,6 +9,8 @@ import {
   Building2,
   Receipt,
   UserCheck,
+  Clock,
+  RefreshCw,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
@@ -24,7 +26,7 @@ import {
 } from "@/lib/datetime";
 import { UpdReconciler } from "./UpdReconciler";
 import { BrunoImporter } from "./BrunoImporter";
-import { markDirectReceiptStatusAction, sendMonthlyReportNowAction } from "./actions";
+import { sendMonthlyReportNowAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -413,6 +415,7 @@ export default async function TimesheetPage({
                       <tbody className="divide-y divide-ink-100">
                         {w.shifts.map((sh) => {
                           const isPaid = sh.payoutStatus === "PAID";
+                          const isProcessing = sh.payoutStatus === "PROCESSING";
                           return (
                             <tr key={sh.applicationId}>
                               <td className="py-2 pr-3 whitespace-nowrap text-ink-700">
@@ -432,27 +435,25 @@ export default async function TimesheetPage({
                                 {formatRub(Math.round(sh.amount))} ₽
                               </td>
                               <td className="py-2 text-right">
-                                <form action={markDirectReceiptStatusAction} className="inline-flex items-center gap-2">
-                                  <input type="hidden" name="applicationId" value={sh.applicationId} />
-                                  <input type="hidden" name="status" value={isPaid ? "READY" : "PAID"} />
-                                  {isPaid ? (
-                                    <button
-                                      type="submit"
-                                      title="Нажмите, чтобы вернуть в ожидание чека"
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium hover:bg-[#D9F99D] transition-colors"
-                                    >
-                                      <CheckCircle2 className="w-3.5 h-3.5" />
-                                      Оплачено · чек получен
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="submit"
-                                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#111111] text-white text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
-                                    >
-                                      Отметить: оплачено и чек получен
-                                    </button>
-                                  )}
-                                </form>
+                                {isPaid ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Выплачено · чек НПД
+                                  </span>
+                                ) : isProcessing ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-medium">
+                                    <RefreshCw className="w-3.5 h-3.5" />
+                                    В обработке Jump
+                                  </span>
+                                ) : (
+                                  <span
+                                    title="Статус обновляется автоматически после подтверждения выплаты и чека НПД через Jump.Finance / Банк API"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium"
+                                  >
+                                    <Clock className="w-3.5 h-3.5" />
+                                    Ожидает оплаты · Jump
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           );
