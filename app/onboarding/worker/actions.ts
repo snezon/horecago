@@ -251,7 +251,7 @@ export async function saveWorkerOnboarding(formData: FormData) {
   // Из профиля остаёмся на /profile с подтверждением и статусом Jump.Finance.
   // При онбординге (в т.ч. из Mini App) без фото ведём в профиль загрузить фото и задать пароль.
   if (fromProfile) {
-    const qs = new URLSearchParams({ saved: "1" });
+    const qs = new URLSearchParams({ saved: "1", savedAt: String(Date.now()) });
     if (jumpSyncOutcome) qs.set("jump", jumpSyncOutcome);
     if (jumpSyncMessage && jumpSyncOutcome === "fail") {
       qs.set("jumpMsg", jumpSyncMessage.slice(0, 180));

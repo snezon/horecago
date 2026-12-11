@@ -61,6 +61,7 @@ export default async function ProfilePage({
     jump?: string;
     jumpMsg?: string;
     edit?: string;
+    savedAt?: string;
   };
 }) {
   const user = await getCurrentUser();
@@ -649,6 +650,9 @@ export default async function ProfilePage({
             searchParams.saved === "1" ||
               (user.name?.trim() && user.phone?.trim() && user.workerProfile?.inn),
           )
+        }
+        savedSignal={
+          searchParams.saved === "1" ? searchParams.savedAt || "1" : null
         }
         jumpNotice={{
           status:

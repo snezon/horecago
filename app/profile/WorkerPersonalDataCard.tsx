@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CheckCircle2, AlertCircle, Pencil, ChevronUp, Wallet } from "lucide-react";
 
 interface Props {
   defaultCollapsed: boolean;
+  savedSignal?: string | null;
   summary: {
     fullName: string;
     phone: string | null;
@@ -31,11 +32,22 @@ interface Props {
 
 export function WorkerPersonalDataCard({
   defaultCollapsed,
+  savedSignal,
   summary,
   jumpNotice,
   children,
 }: Props) {
   const [editing, setEditing] = useState(!defaultCollapsed);
+  const [justSaved, setJustSaved] = useState(Boolean(savedSignal));
+  const cardRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (savedSignal) {
+      setEditing(false);
+      setJustSaved(true);
+      cardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [savedSignal]);
 
   const hasJump = Boolean(summary.jumpContractorId);
   const taxBadge =
@@ -48,7 +60,16 @@ export function WorkerPersonalDataCard({
           : null;
 
   return (
-    <section className="card space-y-4">
+    <section ref={cardRef} className="card space-y-4 scroll-mt-24">
+      {justSaved && !editing && (
+        <div className="rounded-xl bg-[#ECFCCB] border border-[#84CC16]/30 px-3.5 py-2.5 text-xs font-medium text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>
+            Данные профиля и реквизиты сохранены.
+            {hasJump ? " Jump.Finance пройден — автовыплаты готовы." : ""}
+          </span>
+        </div>
+      )}
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2 flex-wrap">
