@@ -10,7 +10,7 @@ export function HorecaShowcase() {
       {/* Лёгкий, воздушный верхний заголовок для всей отрасли HoReCa */}
       <section className="pt-10 sm:pt-14 text-center max-w-3xl mx-auto space-y-6">
         <h1 className="text-4xl sm:text-[52px] font-medium tracking-[-0.03em] text-[#111111] leading-[1.08]">
-          Посменный персонал для отелей и ресторанов
+          Управление сменами для отелей и ресторанов
         </h1>
         <p className="text-lg sm:text-xl font-light text-[#555555] max-w-2xl mx-auto leading-relaxed">
           Прозрачный учёт смен, чистота сотрудников по документам, автоотчёты и интеграция с
