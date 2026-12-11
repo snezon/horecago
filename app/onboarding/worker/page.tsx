@@ -5,6 +5,7 @@ import { toDateInput } from "@/lib/datetime";
 import { LocationFields } from "@/app/_components/LocationFields";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerPassportFields } from "@/app/_components/WorkerPassportFields";
+import { WorkerSkillsField } from "@/app/_components/WorkerSkillsField";
 import { PhoneInput } from "@/app/_components/PhoneInput";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { saveWorkerOnboarding } from "./actions";
@@ -24,7 +25,6 @@ export default async function WorkerOnboardingPage({
   const existingSkills = user.workerProfile
     ? await prisma.workerSkill.findMany({ where: { workerId: user.id } })
     : [];
-  const skillIds = new Set(existingSkills.map((s) => s.positionId));
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10">
@@ -87,26 +87,10 @@ export default async function WorkerOnboardingPage({
             людей. Откликаться на смены с меньшей оплатой он вам не мешает.
           </p>
         </div>
-        <div>
-          <label className="label">На каких позициях работаете (необязательно)</label>
-          <p className="text-xs text-ink-500 mb-2">
-            Можно не заполнять: позиция добавится сама, когда вы откликнетесь на смену.
-          </p>
-          <div className="grid sm:grid-cols-2 gap-2">
-            {positions.map((p) => (
-              <label key={p.id} className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-ink-200 hover:border-ink-300 cursor-pointer text-sm">
-                <input
-                  type="checkbox"
-                  name="skills"
-                  value={p.id}
-                  defaultChecked={skillIds.has(p.id)}
-                  className="accent-ink-900"
-                />
-                {p.name}
-              </label>
-            ))}
-          </div>
-        </div>
+        <WorkerSkillsField
+          positions={positions}
+          initialSkills={existingSkills.map((s) => ({ positionId: s.positionId, grade: s.grade }))}
+        />
         <div className="rounded-xl border border-ink-200 p-4 space-y-3">
           <div className="text-sm font-semibold text-ink-900">Допуск к работе</div>
           <label className="flex items-start gap-2.5 text-sm text-ink-700">

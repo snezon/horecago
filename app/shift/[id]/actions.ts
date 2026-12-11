@@ -10,6 +10,7 @@ import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { ensurePendingClearance } from "@/lib/domain/clearances";
 import { checkWorkerEligibility } from "@/lib/domain/vms";
 import { isShiftExpired } from "@/lib/domain/feed-days";
+import { checkGradeEligibility } from "@/lib/domain/grades";
 import { logNonCriticalError } from "@/lib/guards";
 
 export async function applyToShift(formData: FormData) {
@@ -31,6 +32,18 @@ export async function applyToShift(formData: FormData) {
   // Фото обязательно: заказчик нанимает человека, а не строку, и по безликим
   // откликам он просто не выбирает.
   if (!user.workerProfile.photoUrl) redirect("/profile?need=photo");
+
+  // Проверка грейда исполнителя по специальности смены (минимальный порог опыта)
+  if (shift.requiredGrade) {
+    const workerSkill = await prisma.workerSkill.findUnique({
+      where: { workerId_positionId: { workerId: user.id, positionId: shift.positionId } },
+      select: { grade: true },
+    });
+    const gradeCheck = checkGradeEligibility(shift.requiredGrade, workerSkill?.grade);
+    if (!gradeCheck.allowed) {
+      redirect(`/shift/${shiftId}?notice=grade_mismatch`);
+    }
+  }
 
   // Финальный блок СБ (REJECTED) или Чёрный список отеля запрещают отклик
   // (нейтральное уведомление без раскрытия решения СБ и без тихой перезагрузки)

@@ -14,6 +14,7 @@ import { normalizeDigits, validateRussianInn } from "@/lib/domain/verification";
 import { syncContractorToJump } from "@/lib/domain/jump-finance";
 import { normalizePhone, parseCoord } from "@/lib/format";
 import { resubmitRevisionClearances } from "@/lib/domain/clearances";
+import { parseWorkerGrade } from "@/lib/domain/grades";
 
 export async function saveWorkerOnboarding(formData: FormData) {
   const user = await requireUser();
@@ -171,7 +172,11 @@ export async function saveWorkerOnboarding(formData: FormData) {
     await tx.workerSkill.deleteMany({ where: { workerId: user.id } });
     if (validSkills.length) {
       await tx.workerSkill.createMany({
-        data: validSkills.map((positionId) => ({ workerId: user.id, positionId })),
+        data: validSkills.map((positionId) => ({
+          workerId: user.id,
+          positionId,
+          grade: parseWorkerGrade(formData.get(`skillGrade_${positionId}`)) ?? "NOVICE",
+        })),
       });
     }
   });

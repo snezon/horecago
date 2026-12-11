@@ -12,6 +12,7 @@ import { seatsLabelForWorker } from "@/lib/domain/seats";
 import { REVIEW_WINDOW_DAYS } from "@/lib/domain/reviews";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { isShiftExpired } from "@/lib/domain/feed-days";
+import { checkGradeEligibility, gradeMeta } from "@/lib/domain/grades";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { ReviewForm } from "@/app/_components/ReviewForm";
@@ -23,8 +24,11 @@ function requirementsLine(shift: {
   metro: string | null;
   requireMedBook: boolean;
   requireWorkPermit: boolean;
+  requiredGrade?: string | null;
 }): string {
   const parts: string[] = [];
+  const reqGrade = gradeMeta(shift.requiredGrade);
+  if (reqGrade) parts.push(`грейд не ниже «${reqGrade.fullLabel}»`);
   if (shift.city?.trim()) parts.push(shift.city.trim());
   if (shift.metro?.trim()) parts.push(`метро ${shift.metro.trim()}`);
   if (shift.requireMedBook) parts.push("действующая медкнижка");
@@ -53,7 +57,7 @@ export default async function ShiftPage({
   if (!shift) notFound();
 
   const user = await getCurrentUser();
-  const [myApp, myReview, activeAgencyRep, myHotelMembership] = user
+  const [myApp, myReview, activeAgencyRep, myHotelMembership, mySkill] = user
     ? await Promise.all([
         prisma.application.findUnique({
           where: { shiftId_workerId: { shiftId: shift.id, workerId: user.id } },
@@ -73,8 +77,14 @@ export default async function ShiftPage({
               select: { role: true },
             })
           : Promise.resolve(null),
+        user.role === "WORKER"
+          ? prisma.workerSkill.findUnique({
+              where: { workerId_positionId: { workerId: user.id, positionId: shift.positionId } },
+              select: { grade: true },
+            })
+          : Promise.resolve(null),
       ])
-    : [null, null, null, null];
+    : [null, null, null, null, null];
 
   // Не показываем внутренние неподтверждённые заявки супервайзера (REQUESTED) посторонним
   if (shift.status === "REQUESTED" && !myHotelMembership) {
@@ -102,6 +112,11 @@ export default async function ShiftPage({
   const isClosed = shift.status === "CLOSED" || shift.status === "CANCELLED";
   const isPast = isShiftExpired(shift, new Date(nowMs));
   const isAgencyOnlyBlocked = shift.visibility === "AGENCIES_ONLY";
+  const reqGrade = gradeMeta(shift.requiredGrade);
+  const gradeCheck =
+    user?.role === "WORKER"
+      ? checkGradeEligibility(shift.requiredGrade, mySkill?.grade)
+      : { allowed: true as const, reason: "OK" as const, required: reqGrade, current: null };
   const employerName = shift.org?.name || shift.hr.hrProfile?.hotelName || "Работодатель";
   const reqs = requirementsLine(shift);
 
@@ -126,11 +141,21 @@ export default async function ShiftPage({
           Вы отозвали отклик на эту смену.
         </div>
       )}
+      {searchParams?.notice === "grade_mismatch" && reqGrade && (
+        <div className="rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239]">
+          Отклик недоступен: для этой смены требуется уровень не ниже «{reqGrade.fullLabel}» по специальности «{shift.position.name}».
+        </div>
+      )}
 
       <article className="card">
         <div className="flex items-start justify-between gap-4 mb-4 flex-wrap">
           <div className="flex flex-wrap gap-2">
             <span className="badge-neutral">{shift.position.name}</span>
+            {reqGrade && (
+              <span className="inline-flex items-center rounded-full bg-[#EEF2FF] text-[#4338CA] px-3 py-1 text-xs font-medium">
+                {reqGrade.shortLabel}
+              </span>
+            )}
             {isClosed ? (
               <span className="badge-muted">Смена закрыта</span>
             ) : (
@@ -221,6 +246,25 @@ export default async function ShiftPage({
       ) : isAgencyOnlyBlocked ? (
         <div className="card text-sm text-ink-500 text-center">
           Эта смена закрывается только через аккредитованные HR-агентства
+        </div>
+      ) : !gradeCheck.allowed && gradeCheck.required ? (
+        <div className="card border-[#FECDD3] bg-[#FFF1F2]/60 text-center space-y-3">
+          <div className="text-sm font-medium text-[#9F1239]">
+            {gradeCheck.reason === "MISSING_SKILL"
+              ? `Чтобы откликнуться, укажите специальность «${shift.position.name}» и ваш грейд в профиле`
+              : `Ваш грейд по специальности «${shift.position.name}» — «${gradeCheck.current?.fullLabel}», а для смены нужен «${gradeCheck.required.fullLabel}»`}
+          </div>
+          <p className="text-xs text-black/60">
+            Смена видна для ознакомления, но отклик доступен исполнителям с уровнем «{gradeCheck.required.label}» ({gradeCheck.required.experience}) или выше.
+          </p>
+          <div>
+            <Link
+              href="/profile#skills-section"
+              className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-5 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+            >
+              {gradeCheck.reason === "MISSING_SKILL" ? "Указать грейд в профиле" : "Открыть профиль"}
+            </Link>
+          </div>
         </div>
       ) : (
         <form action={applyToShift}>

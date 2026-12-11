@@ -1,5 +1,6 @@
 export interface RepeatSource {
   positionId: number;
+  requiredGrade?: string | null;
   title: string;
   description: string;
   payment: number;
@@ -29,6 +30,7 @@ export interface RepeatSource {
 export function repeatDefaults(shift: RepeatSource): RepeatSource {
   return {
     positionId: shift.positionId,
+    requiredGrade: shift.requiredGrade ?? null,
     title: shift.title,
     description: shift.description,
     payment: shift.payment,

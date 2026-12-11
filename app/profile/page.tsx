@@ -3,6 +3,7 @@ import { toDateInput } from "@/lib/datetime";
 import { LocationFields } from "@/app/_components/LocationFields";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerPassportFields } from "@/app/_components/WorkerPassportFields";
+import { WorkerSkillsField } from "@/app/_components/WorkerSkillsField";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { FileText, Trash2, Upload, ExternalLink, Lock } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
@@ -462,7 +463,6 @@ export default async function ProfilePage({
 
   const positions = await prisma.position.findMany({ orderBy: { id: "asc" } });
   const skills = await prisma.workerSkill.findMany({ where: { workerId: user.id } });
-  const skillIds = new Set(skills.map((s) => s.positionId));
   const documents = await prisma.document.findMany({
     where: { workerId: user.id },
     orderBy: { createdAt: "desc" },
@@ -677,17 +677,10 @@ export default async function ProfilePage({
             </label>
             <p className="text-xs text-ink-500">Заказчик видит это как ваши слова. Скан можно приложить в профиле, в разделе «Документы».</p>
           </div>
-          <div>
-            <label className="label">На каких позициях работаете (необязательно)</label>
-            <div className="grid sm:grid-cols-2 gap-2">
-              {positions.map((p) => (
-                <label key={p.id} className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-ink-200 hover:border-ink-300 cursor-pointer text-sm">
-                  <input type="checkbox" name="skills" value={p.id} defaultChecked={skillIds.has(p.id)} className="accent-ink-900" />
-                  {p.name}
-                </label>
-              ))}
-            </div>
-          </div>
+          <WorkerSkillsField
+            positions={positions}
+            initialSkills={skills.map((s) => ({ positionId: s.positionId, grade: s.grade }))}
+          />
           {!consented && (
             <label className="flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-sm text-amber-900 cursor-pointer">
               <input type="checkbox" name="consent" value="1" required className="accent-ink-900 mt-0.5" />

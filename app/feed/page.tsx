@@ -13,6 +13,7 @@ import { formatDistanceKm, haversineDistanceKm } from "@/lib/domain/geo";
 import { ShiftCard } from "@/app/_components/ShiftCard";
 import { ShiftFilters } from "@/app/_components/ShiftFilters";
 import { relativeDate, parseLocalDateInput } from "@/lib/datetime";
+import { checkGradeEligibility } from "@/lib/domain/grades";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,15 @@ export default async function FeedPage({
     getCurrentUser(),
     prisma.position.findMany({ orderBy: { id: "asc" } }),
   ]);
+
+  const workerSkills =
+    user?.role === "WORKER"
+      ? await prisma.workerSkill.findMany({
+          where: { workerId: user.id },
+          select: { positionId: true, grade: true },
+        })
+      : [];
+  const workerGradeByPosition = new Map(workerSkills.map((s) => [s.positionId, s.grade]));
 
   const rawPos = searchParams.position ? Number(searchParams.position) : NaN;
   const positionId = Number.isInteger(rawPos) && rawPos > 0 ? rawPos : null;
@@ -80,7 +90,17 @@ export default async function FeedPage({
       distanceKm = haversineDistanceKm(workerHomeLat!, workerHomeLng!, sLat, sLng);
       distanceLabel = formatDistanceKm(distanceKm);
     }
-    return { ...s, distanceKm, distanceLabel };
+    let gradeLockedLabel: string | null = null;
+    if (user?.role === "WORKER" && s.requiredGrade) {
+      const check = checkGradeEligibility(s.requiredGrade, workerGradeByPosition.get(s.positionId));
+      if (!check.allowed && check.required) {
+        gradeLockedLabel =
+          check.reason === "MISSING_SKILL"
+            ? `Отклик закрыт: укажите грейд «${check.required.label}» в профиле`
+            : `Отклик закрыт: нужен грейд «${check.required.label}» (${check.required.experience})`;
+      }
+    }
+    return { ...s, distanceKm, distanceLabel, gradeLockedLabel };
   });
 
   const nearestShifts =

@@ -20,6 +20,7 @@ import { geocodeAddress } from "@/lib/domain/geo";
 import { notify } from "@/lib/domain/notify";
 import { shiftLabel } from "@/lib/datetime";
 import { isShiftExpired } from "@/lib/domain/feed-days";
+import { parseWorkerGrade } from "@/lib/domain/grades";
 import { isAgencyPlaceholderEmail } from "@/lib/format";
 import { getUploadsDir } from "@/lib/uploads";
 
@@ -134,6 +135,7 @@ export async function createShift(formData: FormData) {
     gradeId = ownedGrade?.id ?? null;
   }
   const gradeName = String(formData.get("gradeName") ?? "").trim().slice(0, 80);
+  const requiredGrade = parseWorkerGrade(formData.get("requiredGrade"));
   const visibility =
     String(formData.get("visibility") ?? "PUBLIC") === "AGENCIES_ONLY"
       ? "AGENCIES_ONLY"
@@ -224,6 +226,7 @@ export async function createShift(formData: FormData) {
       orgId: ctx.org.id,
       departmentId,
       gradeId,
+      requiredGrade,
       positionId,
       title,
       description,
@@ -585,6 +588,10 @@ export async function updateShift(formData: FormData) {
     }
   }
 
+  const requiredGradeRaw = formData.get("requiredGrade");
+  const requiredGrade =
+    requiredGradeRaw !== null ? parseWorkerGrade(requiredGradeRaw) : v.requiredGrade;
+
   let lat = v.lat;
   let lng = v.lng;
   if (address && address !== v.address) {
@@ -625,6 +632,7 @@ export async function updateShift(formData: FormData) {
     const finalWorkHoursPerDay = isLocked ? freshShift.workHoursPerDay : when.workHoursPerDay;
     const finalDepartmentId = isLocked ? freshShift.departmentId : departmentId;
     const finalGradeId = isLocked ? freshShift.gradeId : gradeId;
+    const finalRequiredGrade = isLocked ? freshShift.requiredGrade : requiredGrade;
     const safeHeadcount = Math.max(freshShift.hiredCount, headcount);
     const autoHireDecideAt = requirements.autoHire
       ? computeDecideAt(freshShift.createdAt, requirements.autoHireWindowMin, finalShiftStart)
@@ -650,6 +658,7 @@ export async function updateShift(formData: FormData) {
         hourlyRate: finalHourlyRate,
         departmentId: finalDepartmentId,
         gradeId: finalGradeId,
+        requiredGrade: finalRequiredGrade,
         visibility,
         paymentNote,
         address,

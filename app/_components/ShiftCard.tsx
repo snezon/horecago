@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { MapPin, Wallet, Building2, Calendar, Users, Flame } from "lucide-react";
+import { MapPin, Wallet, Building2, Calendar, Users, Flame, Lock } from "lucide-react";
 import { seatsLabelForWorker } from "@/lib/domain/seats";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { urgency } from "@/lib/domain/feed-days";
+import { gradeMeta } from "@/lib/domain/grades";
 
 export interface ShiftCardData {
   id: string;
@@ -13,6 +14,7 @@ export interface ShiftCardData {
   headcount: number;
   hiredCount: number;
   kind: string;
+  requiredGrade?: string | null;
   shiftStart: Date;
   shiftEnd: Date;
   workHoursPerDay: number | null;
@@ -20,6 +22,7 @@ export interface ShiftCardData {
   org?: { name: string } | null;
   hr: { hrProfile: { hotelName: string } | null };
   distanceLabel?: string | null;
+  gradeLockedLabel?: string | null;
 }
 
 /**
@@ -28,10 +31,18 @@ export interface ShiftCardData {
  */
 export function ShiftCard({ shift, now }: { shift: ShiftCardData; now: Date }) {
   const urg = urgency(shift, now);
+  const reqGrade = gradeMeta(shift.requiredGrade);
   return (
     <Link href={`/shift/${shift.id}`} className="card-interactive block h-full cursor-pointer">
-      <div className="flex items-start justify-between gap-3 mb-3 flex-wrap">
-        <span className="badge-neutral">{shift.position.name}</span>
+      <div className="flex items-start justify-between gap-2 mb-3 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="badge-neutral">{shift.position.name}</span>
+          {reqGrade && (
+            <span className="inline-flex items-center rounded-full bg-[#EEF2FF] text-[#4338CA] px-2.5 py-0.5 text-[11px] font-medium">
+              {reqGrade.shortLabel}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-1.5">
           {urg === "SOON" && (
             <span className="badge-warning">
@@ -75,6 +86,12 @@ export function ShiftCard({ shift, now }: { shift: ShiftCardData; now: Date }) {
             </span>
           )}
         </div>
+        {shift.gradeLockedLabel && (
+          <div className="mt-2 pt-2 border-t border-black/[0.06] flex items-center gap-1.5 text-xs text-[#9D174D]">
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span>{shift.gradeLockedLabel}</span>
+          </div>
+        )}
       </div>
     </Link>
   );

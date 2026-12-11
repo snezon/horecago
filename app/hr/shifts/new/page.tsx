@@ -10,6 +10,7 @@ import { ShiftBasicsFields } from "@/app/_components/ShiftBasicsFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 import { repeatDefaults } from "@/lib/domain/repeat-shift";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { WORKER_GRADES } from "@/lib/domain/grades";
 
 export const dynamic = "force-dynamic";
 
@@ -123,16 +124,21 @@ export default async function NewShiftPage({
             </p>
           </div>
           <div>
-            <label className="label">Грейд / уровень (необязательно)</label>
-            <input
-              name="gradeName"
-              list="shift-grades-list"
-              defaultValue={defaultGradeName}
-              placeholder="Выберите или введите (напр. Старший / Грейд 2)"
+            <label className="label">Требуемый грейд исполнителя *</label>
+            <select
+              name="requiredGrade"
+              defaultValue={defaults?.requiredGrade ?? "NOVICE"}
+              required
               className="input"
-            />
+            >
+              {WORKER_GRADES.map((g) => (
+                <option key={g.value} value={g.value}>
+                  {g.fullLabel}
+                </option>
+              ))}
+            </select>
             <p className="text-[11px] text-ink-400 mt-1">
-              Если ввести новый грейд и ставку ₽/ч, он добавится в справочник отеля.
+              Откликнуться смогут исполнители с выбранным уровнем опыта по этой специальности или выше.
             </p>
           </div>
         </div>

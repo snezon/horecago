@@ -33,6 +33,7 @@ import { MatchBadge } from "@/app/_components/MatchBadge";
 import { shiftLabel, toDateInput, toTimeInput, formatRub } from "@/lib/datetime";
 import { representingAgencies } from "@/lib/domain/representation";
 import { agencyLabel } from "@/lib/agency-label";
+import { WORKER_GRADES } from "@/lib/domain/grades";
 import { isExpiredForShift, expiredDocumentsBannerText } from "@/lib/domain/documents";
 import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { recommendWorkersForShift } from "@/lib/domain/geo-matching";
@@ -575,14 +576,19 @@ export default async function HRShiftPage({
                 />
               </div>
               <div>
-                <label className="label">Грейд</label>
-                <input
-                  name="gradeName"
-                  list="edit-shift-grades"
-                  defaultValue={shift.grade?.name ?? ""}
-                  placeholder="Выберите или введите грейд"
+                <label className="label">Требуемый грейд</label>
+                <select
+                  name="requiredGrade"
+                  defaultValue={shift.requiredGrade ?? ""}
                   className="input"
-                />
+                >
+                  {!shift.requiredGrade && <option value="">Без ограничения по грейду</option>}
+                  {WORKER_GRADES.map((g) => (
+                    <option key={g.value} value={g.value}>
+                      {g.fullLabel}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
             <ShiftScheduleAndPay

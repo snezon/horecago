@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { shiftLabel } from "@/lib/datetime";
 import { plannedHoursOf } from "@/lib/domain/vms";
+import { gradeMeta } from "@/lib/domain/grades";
 import { AgencyShiftsBoard, type AgencyShiftItem } from "./AgencyShiftsBoard";
 
 export const dynamic = "force-dynamic";
@@ -157,7 +158,7 @@ export default async function AgencyShiftsPage({
       address: s.address,
       city: s.city ?? s.org?.city ?? "Москва",
       positionName: s.position.name,
-      gradeName: s.grade?.name ?? null,
+      gradeName: gradeMeta(s.requiredGrade)?.label ?? s.grade?.name ?? null,
       departmentName: s.department?.name ?? null,
       status: s.status,
       isUrgent: s.isUrgent,

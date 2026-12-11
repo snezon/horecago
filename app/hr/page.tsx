@@ -7,6 +7,7 @@ import { shiftLabel } from "@/lib/datetime";
 import { isBurned } from "@/lib/domain/feed-days";
 import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
+import { gradeMeta } from "@/lib/domain/grades";
 import { ShiftsBoard, type ShiftBoardItem } from "./ShiftsBoard";
 
 export const dynamic = "force-dynamic";
@@ -145,7 +146,7 @@ export default async function HRDashboardPage() {
       id: s.id,
       title: s.title,
       positionName: s.position.name,
-      gradeName: s.grade?.name ?? null,
+      gradeName: gradeMeta(s.requiredGrade)?.label ?? s.grade?.name ?? null,
       departmentName: s.department?.name ?? null,
       creatorName: s.hr?.name ?? null,
       kind: s.kind,

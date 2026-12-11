@@ -288,11 +288,13 @@ model Position {
 model WorkerSkill {
   workerId   String
   positionId Int
+  grade      String        @default("NOVICE") // "NOVICE" | "EXPERIENCED" | "PRO"
   worker     WorkerProfile @relation(fields: [workerId], references: [userId], onDelete: Cascade)
   position   Position      @relation(fields: [positionId], references: [id], onDelete: Cascade)
 
   @@id([workerId, positionId])
   @@index([positionId])
+  @@index([positionId, grade])
 }
 
 model Document {
@@ -315,9 +317,10 @@ model Shift {
   id           String   @id @default(cuid())
   hrId         String
   orgId        String?
-  departmentId String?
-  gradeId      String?
-  positionId   Int
+  departmentId  String?
+  gradeId       String?
+  requiredGrade String?  // "NOVICE" | "EXPERIENCED" | "PRO" — минимальный уровень опыта исполнителя
+  positionId    Int
   title        String
   description  String
   payment      Int      // в рублях за смену

@@ -25,7 +25,7 @@ const { applyToShift } = await import("@/app/shift/[id]/actions");
 async function scene(
   startsIn = 86_400_000,
   photoUrl: string | null = "/uploads/photo.jpg",
-  opts?: { kind?: "HOURLY" | "DAILY"; durationHours?: number },
+  opts?: { kind?: "HOURLY" | "DAILY"; durationHours?: number; requiredGrade?: string | null },
 ) {
   const hr = await prisma.user.create({ data: { email: "hr@example.com", role: "HR" } });
   const worker = await prisma.user.create({ data: { email: "w@example.com", role: "WORKER" } });
@@ -44,10 +44,11 @@ async function scene(
       hrId: hr.id, positionId: position.id, title: "Бар на вечер",
       description: "Бар", payment: 4000, address: "Клин",
       kind: opts?.kind ?? "HOURLY",
+      requiredGrade: opts?.requiredGrade ?? null,
       shiftStart: start, shiftEnd: new Date(start.getTime() + durationHours * 3600_000),
     },
   });
-  return { worker, position, shift };
+  return { worker, position, shift, hr };
 }
 
 function form(shiftId: string) {
@@ -122,5 +123,57 @@ describe("applyToShift", () => {
     await applyToShift(form(shift.id));
 
     expect(await prisma.application.count()).toBe(0);
+  });
+
+  it("блокирует отклик, если грейд исполнителя по специальности ниже требуемого или не указан", async () => {
+    const { worker, position, shift, hr } = await scene(86_400_000, "/uploads/photo.jpg", {
+      requiredGrade: "EXPERIENCED",
+    });
+
+    // Без указанной специальности откликнуться нельзя
+    await expect(applyToShift(form(shift.id))).rejects.toThrow(
+      `REDIRECT:/shift/${shift.id}?notice=grade_mismatch`,
+    );
+    expect(await prisma.application.count()).toBe(0);
+
+    // С грейдом Новичок на смену Опытный — нельзя
+    await prisma.workerSkill.create({
+      data: { workerId: worker.id, positionId: position.id, grade: "NOVICE" },
+    });
+    await expect(applyToShift(form(shift.id))).rejects.toThrow(
+      `REDIRECT:/shift/${shift.id}?notice=grade_mismatch`,
+    );
+    expect(await prisma.application.count()).toBe(0);
+
+    // Повышаем до Профи — теперь можно откликнуться на Опытного!
+    await prisma.workerSkill.update({
+      where: { workerId_positionId: { workerId: worker.id, positionId: position.id } },
+      data: { grade: "PRO" },
+    });
+    await applyToShift(form(shift.id));
+    expect(await prisma.application.count()).toBe(1);
+
+    // Но по другой специальности (Клинер = Новичок) на смену Профи — нельзя
+    const cleanerPos = await prisma.position.create({ data: { name: "Клинер" } });
+    await prisma.workerSkill.create({
+      data: { workerId: worker.id, positionId: cleanerPos.id, grade: "NOVICE" },
+    });
+    const cleanerProShift = await prisma.shift.create({
+      data: {
+        hrId: hr.id,
+        positionId: cleanerPos.id,
+        title: "Клинер Профи",
+        description: "Уборка",
+        payment: 5000,
+        address: "Клин",
+        requiredGrade: "PRO",
+        shiftStart: new Date(Date.now() + 86_400_000),
+        shiftEnd: new Date(Date.now() + 94_400_000),
+      },
+    });
+    await expect(applyToShift(form(cleanerProShift.id))).rejects.toThrow(
+      `REDIRECT:/shift/${cleanerProShift.id}?notice=grade_mismatch`,
+    );
+    expect(await prisma.application.count()).toBe(1);
   });
 });
