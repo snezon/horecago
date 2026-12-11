@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  Building2, Calendar, Wallet, Newspaper, CheckCircle2, X, MessageSquare,
+  Building2, Calendar, Wallet, Newspaper, CheckCircle2, X, MessageSquare, ArrowRight,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -9,9 +9,7 @@ import { plural } from "@/lib/domain/seats";
 import { shiftLabel, formatRub } from "@/lib/datetime";
 import { isShiftExpired } from "@/lib/domain/feed-days";
 import { netRateForProvider } from "@/lib/domain/finance";
-import { overlaps } from "@/lib/domain/availability";
 import { acceptInvitation, declineInvitation } from "./actions";
-import { WorkerCalendar, type WorkerCalendarItem } from "./WorkerCalendar";
 
 const STATUS_CLASS: Record<string, string> = {
   PENDING: "badge-warning",
@@ -53,57 +51,33 @@ export default async function ApplicationsPage({
     take: APPS_LIMIT,
   });
 
-  const invitations = apps.filter((a) => a.initiator === "HR");
-  const myApps = apps.filter((a) => a.initiator === "WORKER" || a.initiator === "AGENCY");
-
-  const hiredApps = apps.filter(
+  const hiredCount = apps.filter(
     (a) => a.status === "HIRED" && a.shift.status !== "CANCELLED",
-  );
-  const calendarItems: WorkerCalendarItem[] = apps
-    .filter(
-      (a) =>
-        (a.status === "HIRED" || a.status === "PENDING") &&
-        a.shift.status !== "CANCELLED",
-    )
-    .map((a) => {
-      const conflict =
-        a.status === "PENDING"
-          ? hiredApps.find(
-              (h) =>
-                h.shiftId !== a.shiftId &&
-                overlaps(
-                  a.shift.shiftStart,
-                  a.shift.shiftEnd,
-                  h.shift.shiftStart,
-                  h.shift.shiftEnd,
-                ),
-            )
-          : undefined;
-      return {
-        appId: a.id,
-        shiftId: a.shift.id,
-        title: a.shift.title,
-        positionName: a.shift.position.name,
-        employerName:
-          a.shift.org?.name || a.shift.hr.hrProfile?.hotelName || "Работодатель",
-        address: a.shift.address,
-        payment: a.shift.payment,
-        status: a.status === "HIRED" ? "HIRED" : "PENDING",
-        initiator: a.initiator,
-        shiftStartIso: a.shift.shiftStart.toISOString(),
-        shiftEndIso: a.shift.shiftEnd.toISOString(),
-        whenLabel: shiftLabel(a.shift.shiftStart, a.shift.shiftEnd),
-        hasConflictWithHired: Boolean(conflict),
-        conflictTitle: conflict?.shift.title ?? null,
-      };
-    });
-  const now = new Date();
+  ).length;
+  const nonHiredApps = apps.filter((a) => a.status !== "HIRED");
+  const invitations = nonHiredApps.filter((a) => a.initiator === "HR");
+  const myApps = nonHiredApps.filter((a) => a.initiator === "WORKER" || a.initiator === "AGENCY");
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold mb-1">Заявки и приглашения</h1>
-        <p className="text-ink-500 text-sm">{apps.length} {plural(apps.length, "запись", "записи", "записей")}</p>
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-3xl font-bold mb-1">Отклики и приглашения</h1>
+          <p className="text-ink-500 text-sm">
+            Заявки на рассмотрении и приглашения от отелей · {nonHiredApps.length}{" "}
+            {plural(nonHiredApps.length, "запись", "записи", "записей")}
+          </p>
+        </div>
+        {hiredCount > 0 && (
+          <Link
+            href="/my-shifts"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFCCB] px-4 py-2 text-xs font-medium text-[#3F6212] hover:bg-[#D9F99D] transition-colors"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Подтверждённые смены ({hiredCount}) в «Моих сменах»
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        )}
       </div>
 
       {searchParams?.error && (
@@ -118,8 +92,6 @@ export default async function ApplicationsPage({
         </div>
       )}
 
-      <WorkerCalendar items={calendarItems} todayIso={now.toISOString()} />
-
       {/* Invitations from HR */}
       <section>
         <h2 className="section-title mb-4">
@@ -132,7 +104,7 @@ export default async function ApplicationsPage({
         </h2>
         {invitations.length === 0 ? (
           <div className="card text-center text-sm text-ink-500 py-6">
-            Приглашений пока нет
+            Новых приглашений пока нет
           </div>
         ) : (
           <ul className="space-y-3">
@@ -143,14 +115,21 @@ export default async function ApplicationsPage({
 
       {/* My applications */}
       <section>
-        <h2 className="section-title mb-4">Мои заявки</h2>
+        <h2 className="section-title mb-4">Мои отклики</h2>
         {myApps.length === 0 ? (
           <div className="card text-center py-8">
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-ink-100 text-ink-500 mb-3">
               <Newspaper className="w-6 h-6" />
             </div>
-            <p className="text-ink-600 mb-3 text-sm">Заявок нет</p>
-            <Link href="/feed" className="btn-primary">Открыть ленту</Link>
+            <p className="text-ink-600 mb-3 text-sm">Активных откликов нет</p>
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <Link href="/feed" className="btn-primary">Поиск смен</Link>
+              {hiredCount > 0 && (
+                <Link href="/my-shifts" className="btn-secondary">
+                  Мои смены ({hiredCount})
+                </Link>
+              )}
+            </div>
           </div>
         ) : (
           <ul className="space-y-3">

@@ -154,6 +154,7 @@ export async function withdrawApplication(formData: FormData) {
   });
   revalidatePath(`/shift/${app.shiftId}`);
   revalidatePath("/applications");
+  revalidatePath("/my-shifts");
   if (deleted.count === 0) {
     redirect(`/shift/${app.shiftId}`);
   }

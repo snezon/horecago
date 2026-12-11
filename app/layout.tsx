@@ -74,7 +74,8 @@ export default async function RootLayout({
                 <nav className="hidden md:flex items-center gap-1 text-[13px] font-normal text-black/60 overflow-x-auto">
                   {user?.role === "WORKER" && (
                     <>
-                      <PillLink href="/feed">Смены</PillLink>
+                      <PillLink href="/feed">Поиск смен</PillLink>
+                      <PillLink href="/my-shifts">Мои смены</PillLink>
                       <PillLink href="/applications">Отклики</PillLink>
                       <PillLink href="/finance">Финансы</PillLink>
                       <PillLink href="/profile">Профиль</PillLink>
@@ -168,7 +169,8 @@ export default async function RootLayout({
               <nav className="pointer-events-auto md:hidden mt-1.5 max-w-[1160px] mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5 py-0.5 text-[12px] font-medium text-black/65">
                 {user.role === "WORKER" && (
                   <>
-                    <MobileNavLink href="/feed">Смены</MobileNavLink>
+                    <MobileNavLink href="/feed">Поиск смен</MobileNavLink>
+                    <MobileNavLink href="/my-shifts">Мои смены</MobileNavLink>
                     <MobileNavLink href="/applications">Отклики</MobileNavLink>
                     <MobileNavLink href="/finance">Финансы</MobileNavLink>
                     <MobileNavLink href="/profile">Профиль</MobileNavLink>

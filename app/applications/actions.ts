@@ -52,8 +52,9 @@ export async function acceptInvitation(formData: FormData) {
       buttonText: "Открыть смену",
     }).catch(() => {});
     revalidatePath("/applications");
+    revalidatePath("/my-shifts");
     revalidatePath(`/shift/${app.shiftId}`);
-    return;
+    redirect("/my-shifts");
   }
 
   revalidatePath("/applications");

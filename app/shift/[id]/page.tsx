@@ -154,7 +154,8 @@ export default async function ShiftPage({
       )}
       {searchParams?.notice === "time_conflict" && (
         <div className="rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239]">
-          Отклик недоступен: на эти даты и время у вас уже есть подтверждённая смена. Проверьте свой календарь в разделе «Отклики».
+          Отклик недоступен: на эти даты и время у вас уже есть подтверждённая смена. Проверьте свой календарь в разделе{" "}
+          <Link href="/my-shifts" className="underline font-medium">«Мои смены»</Link>.
         </div>
       )}
 

@@ -58,7 +58,10 @@ export async function openNotification(formData: FormData) {
       await switchActiveWorkspace(agencyMembership.orgId);
     }
   } else if (
-    (safeUrl.startsWith("/shift/") || safeUrl.startsWith("/applications") || safeUrl === "/feed") &&
+    (safeUrl.startsWith("/shift/") ||
+      safeUrl.startsWith("/applications") ||
+      safeUrl.startsWith("/my-shifts") ||
+      safeUrl === "/feed") &&
     user.role !== "WORKER"
   ) {
     // Переключаем HR/AGENCY в режим WORKER только если у пользователя действительно есть профиль исполнителя

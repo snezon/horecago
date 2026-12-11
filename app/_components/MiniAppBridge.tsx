@@ -79,7 +79,7 @@ export function detectMiniApp(): DetectedMiniApp | null {
   return null;
 }
 
-const ROOT_PATHS = new Set(["/", "/feed", "/hr", "/agency/shifts", "/miniapp"]);
+const ROOT_PATHS = new Set(["/", "/feed", "/my-shifts", "/hr", "/agency/shifts", "/miniapp"]);
 
 export function MiniAppBridge({ isAuthenticated }: { isAuthenticated: boolean }) {
   const pathname = usePathname();
