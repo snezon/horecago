@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
+import {
+  commissionUpdNumber,
+  decodeDiadocBuffer,
+  generateCommissionUpdXml503,
+  parseUpdXml,
+} from "@/lib/domain/diadoc-upd";
+
+describe("commission UPD on wallet deposit", () => {
+  it("computes 10% commission and 5% VAT (5/105) without rounding drift", () => {
+    for (const amount of [100, 1000, 12345, 100000, 250000]) {
+      const b = calculateDepositInvoiceBreakdown(amount);
+      expect(b.workerPayoutAmount + b.commissionAmount).toBeCloseTo(amount, 2);
+      expect(b.commissionWithoutVat + b.commissionVatAmount).toBeCloseTo(b.commissionAmount, 2);
+    }
+
+    const b1000 = calculateDepositInvoiceBreakdown(1000);
+    expect(b1000.workerPayoutAmount).toBe(900);
+    expect(b1000.commissionAmount).toBe(100);
+    expect(b1000.commissionVatAmount).toBe(4.76);
+    expect(b1000.commissionWithoutVat).toBe(95.24);
+  });
+
+  it("derives deterministic UPD number from deposit invoice number", () => {
+    expect(commissionUpdNumber("DEP-20261211-3F6C")).toBe("УПД-20261211-3F6C");
+    expect(commissionUpdNumber("1042")).toBe("УПД-1042");
+  });
+
+  it("generates valid FNS 5.03 XML for IP seller with 5% VAT and parses back cleanly", () => {
+    const b = calculateDepositInvoiceBreakdown(1000);
+    const upd = generateCommissionUpdXml503({
+      docNumber: commissionUpdNumber("DEP-20261211-3F6C"),
+      docDate: new Date("2026-12-11T12:00:00Z"),
+      invoiceNumber: "DEP-20261211-3F6C",
+      invoiceDate: new Date("2026-12-11T10:00:00Z"),
+      paymentDocNumber: "60d3496c-e45c-00ca",
+      paymentDocDate: new Date("2026-12-11T12:00:00Z"),
+      seller: {
+        legalName: "ИП Иванова Снежана Игоревна",
+        inn: "310259579703",
+      },
+      buyer: {
+        legalName: 'ООО "Отель Жданов"',
+        inn: "7707083893",
+        kpp: "770701001",
+      },
+      commissionWithoutVat: b.commissionWithoutVat,
+      vatRate: b.commissionVatPct,
+      vatAmount: b.commissionVatAmount,
+      commissionTotalWithVat: b.commissionAmount,
+    });
+
+    expect(upd.filename).toMatch(/^ON_NSCHFDOPPR_2BM-7707083893-770701001_2BM-310259579703_/);
+    const decoded = decodeDiadocBuffer(upd.buffer);
+    expect(decoded).toContain('Функция="СЧФДОП"');
+    expect(decoded).toContain('<СвИП ИННФЛ="310259579703"><ФИО Фамилия="Иванова" Имя="Снежана" Отчество="Игоревна" /></СвИП>');
+    expect(decoded).toContain('НалСт="5%"');
+    expect(decoded).toContain('СтТовБезНДС="95.24"');
+    expect(decoded).toContain('<СумНал><СумНал>4.76</СумНал></СумНал>');
+    expect(decoded).toContain('СтТовУчНал="100.00"');
+    expect(decoded).toContain('НомерПРД="60d3496c-e45c-00ca"');
+
+    const parsed = parseUpdXml(decoded);
+    expect(parsed.docNumber).toBe("УПД-20261211-3F6C");
+    expect(parsed.sellerInn).toBe("310259579703");
+    expect(parsed.buyerInn).toBe("7707083893");
+    expect(parsed.subtotal).toBeCloseTo(95.24, 2);
+    expect(parsed.totalWithVat).toBeCloseTo(100, 2);
+  });
+});

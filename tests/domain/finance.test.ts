@@ -24,11 +24,12 @@ describe("finance domain (Агентская модель −10% + баланс�
     expect(grossRateFromProviderNet(900, 1000)).toBe(1000);
     expect(grossRateFromProviderNet(990, 1000)).toBe(1100);
 
-    // Разбивка счёта пополнения кошелька: 1000 ₽ → 900 ₽ самозанятым (без НДС) + 100 ₽ комиссия (в т.ч. НДС 5% = 4,76 ₽)
+    // Разбивка счёта пополнения кошелька: 1000 ₽ → 900 ₽ самозанятым (без НДС) + 100 ₽ комиссия (без НДС 95,24 ₽ + НДС 5% = 4,76 ₽)
     expect(calculateDepositInvoiceBreakdown(1000)).toEqual({
       totalAmount: 1000,
       workerPayoutAmount: 900,
       commissionAmount: 100,
+      commissionWithoutVat: 95.24,
       commissionVatPct: 5,
       commissionVatAmount: 4.76,
     });

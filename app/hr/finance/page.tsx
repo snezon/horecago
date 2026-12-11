@@ -274,19 +274,25 @@ export default async function HotelFinancePage({
                     <th className="py-2 pr-3">Дата</th>
                     <th className="py-2 pr-3 text-right">Сумма счёта</th>
                     <th className="py-2 pr-3 text-right">На кошелёк (90%)</th>
+                    <th className="py-2 pr-3 text-right">Комиссия (10%)</th>
                     <th className="py-2 pr-3">Статус (Т-Банк API)</th>
-                    <th className="py-2 text-right">Документ</th>
+                    <th className="py-2 text-right">Документы</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-100">
                   {depositInvoices.map((inv) => {
                     const invBreak = calculateDepositInvoiceBreakdown(inv.amountRub);
+                    const fmtExact = (n: number) =>
+                      n.toLocaleString("ru-RU", {
+                        minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+                        maximumFractionDigits: 2,
+                      });
                     return (
                     <tr key={inv.id}>
-                      <td className="py-2 pr-3 font-medium text-ink-900 tabular-nums">
+                      <td className="py-2.5 pr-3 font-medium text-ink-900 tabular-nums whitespace-nowrap">
                         {inv.invoiceNumber}
                       </td>
-                      <td className="py-2 pr-3 text-ink-600 whitespace-nowrap">
+                      <td className="py-2.5 pr-3 text-ink-600 whitespace-nowrap">
                         {inv.createdAt.toLocaleDateString("ru-RU", {
                           day: "2-digit",
                           month: "2-digit",
@@ -294,37 +300,63 @@ export default async function HotelFinancePage({
                           timeZone: "Europe/Moscow",
                         })}
                       </td>
-                      <td className="py-2 pr-3 text-right font-semibold tabular-nums">
+                      <td className="py-2.5 pr-3 text-right font-semibold tabular-nums whitespace-nowrap">
                         {formatRub(inv.amountRub)} ₽
                       </td>
-                      <td className="py-2 pr-3 text-right text-ink-700 tabular-nums">
-                        {formatRub(Math.round(invBreak.workerPayoutAmount))} ₽
+                      <td className="py-2.5 pr-3 text-right text-ink-700 tabular-nums whitespace-nowrap">
+                        {fmtExact(invBreak.workerPayoutAmount)} ₽
                       </td>
-                      <td className="py-2 pr-3">
+                      <td className="py-2.5 pr-3 text-right tabular-nums whitespace-nowrap">
+                        <div className="text-ink-900 font-medium">{fmtExact(invBreak.commissionAmount)} ₽</div>
+                        <div className="text-[11px] text-black/45">
+                          НДС {invBreak.commissionVatPct}%: {fmtExact(invBreak.commissionVatAmount)} ₽
+                        </div>
+                      </td>
+                      <td className="py-2.5 pr-3">
                         {inv.status === "CREDITED" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium whitespace-nowrap">
                             <CheckCircle2 className="w-3 h-3" />
                             Зачислено по выписке банка
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium whitespace-nowrap">
                             <Clock className="w-3 h-3" />
                             Ожидает оплаты · проверяем каждую минуту
                           </span>
                         )}
                       </td>
-                      <td className="py-2 text-right">
-                        <div className="inline-flex items-center justify-end gap-3">
+                      <td className="py-2.5 text-right">
+                        <div className="inline-flex items-center justify-end gap-2.5 flex-wrap">
                           <a
                             href={`/api/hr/deposit-invoice/${inv.id}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-medium text-[#4F46E5] hover:underline"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-black/70 hover:text-[#111111] hover:underline whitespace-nowrap"
                           >
                             <QrCode className="w-3.5 h-3.5" />
-                            Счёт с QR (PDF)
+                            Счёт (QR)
                           </a>
-                          {inv.status !== "CREDITED" && (
+                          {inv.status === "CREDITED" ? (
+                            <>
+                              <a
+                                href={`/api/hr/deposit-invoice/${inv.id}/upd`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-medium text-[#4338CA] hover:bg-[#E0E7FF] transition-colors whitespace-nowrap"
+                              >
+                                <FileText className="w-3 h-3" />
+                                УПД (PDF)
+                              </a>
+                              <a
+                                href={`/api/hr/deposit-invoice/${inv.id}/upd?format=xml`}
+                                className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F5] px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-black/10 transition-colors whitespace-nowrap"
+                                title="Скачать УПД в формате ФНС 5.03 для Диадок / ЭДО / 1С"
+                              >
+                                <FileCode2 className="w-3 h-3" />
+                                XML
+                              </a>
+                            </>
+                          ) : (
                             <form action={deleteDepositInvoiceAction} className="inline-flex">
                               <input type="hidden" name="invoiceId" value={inv.id} />
                               <input type="hidden" name="from" value={fromStr} />

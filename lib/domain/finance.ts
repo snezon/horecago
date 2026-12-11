@@ -22,6 +22,7 @@ export function calculateDepositInvoiceBreakdown(
   totalAmount: number;
   workerPayoutAmount: number;
   commissionAmount: number;
+  commissionWithoutVat: number;
   commissionVatPct: number;
   commissionVatAmount: number;
 } {
@@ -29,10 +30,12 @@ export function calculateDepositInvoiceBreakdown(
   const cleanVat = Number.isFinite(vatPct) && vatPct > 0 ? vatPct : 0;
   const commissionVatAmount =
     cleanVat > 0 ? roundRub((split.platformCommission * cleanVat) / (100 + cleanVat)) : 0;
+  const commissionWithoutVat = roundRub(Math.max(0, split.platformCommission - commissionVatAmount));
   return {
     totalAmount: split.hotelAmount,
     workerPayoutAmount: split.providerAmount,
     commissionAmount: split.platformCommission,
+    commissionWithoutVat,
     commissionVatPct: cleanVat,
     commissionVatAmount,
   };

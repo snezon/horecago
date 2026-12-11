@@ -10,6 +10,7 @@ export interface PlatformBankRequisites {
   signerName: string;
   inn: string;
   ogrnip: string;
+  address: string;
   accountNumber: string;
   bankName: string;
   bik: string;
@@ -26,6 +27,9 @@ export function getPlatformBankRequisites(): PlatformBankRequisites {
     signerName: process.env.PLATFORM_SIGNER_NAME?.trim() || "Иванова С. И.",
     inn: process.env.PLATFORM_INN?.trim() || "310259579703",
     ogrnip: process.env.PLATFORM_OGRNIP?.trim() || "315313000011285",
+    address:
+      process.env.PLATFORM_ADDRESS?.trim() ||
+      "Белгородская обл., Белгородский р-н, пгт Октябрьский",
     accountNumber:
       process.env.TBANK_ACCOUNT_NUMBER?.trim() || "40802810500004754635",
     bankName: process.env.PLATFORM_BANK_NAME?.trim() || "АО «ТБанк»",

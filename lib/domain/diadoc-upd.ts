@@ -351,6 +351,118 @@ export function generateUpdXml503(input: GenerateUpdInput): {
   };
 }
 
+function formatPartyIdXml(name: string, inn: string, kpp: string): string {
+  const digits = inn.replace(/\D/g, "");
+  if (digits.length === 12) {
+    // Формат ФНС 5.03 для ИП (12-значный ИНН): тег <СвИП> с <ФИО>
+    const cleaned = name
+      .replace(/^(?:ИП|ИНДИВИДУАЛЬНЫЙ\s+ПРЕДПРИНИМАТЕЛЬ)\s+/i, "")
+      .trim();
+    const [fam = cleaned || "ИП", im = "-", otch] = cleaned.split(/\s+/);
+    return `<СвИП ИННФЛ="${escapeXml(digits)}"><ФИО Фамилия="${escapeXml(fam)}" Имя="${escapeXml(im)}"${otch ? ` Отчество="${escapeXml(otch)}"` : ""} /></СвИП>`;
+  }
+  return `<СвЮЛУч НаимОрг="${escapeXml(name)}" ИННЮЛ="${escapeXml(inn)}" КПП="${escapeXml(kpp)}" />`;
+}
+
+export function commissionUpdNumber(invoiceNumber: string): string {
+  const trimmed = invoiceNumber.trim();
+  if (/^DEP-/i.test(trimmed)) {
+    return trimmed.replace(/^DEP-/i, "УПД-");
+  }
+  return `УПД-${trimmed}`;
+}
+
+export interface GenerateCommissionUpdInput {
+  docNumber: string;
+  docDate: Date;
+  invoiceNumber: string;
+  invoiceDate: Date;
+  paymentDocNumber?: string | null;
+  paymentDocDate?: Date | null;
+  seller: {
+    legalName: string;
+    inn: string;
+    kpp?: string | null;
+    edoId?: string | null;
+  };
+  buyer: {
+    legalName: string;
+    inn: string;
+    kpp?: string | null;
+    edoId?: string | null;
+  };
+  commissionWithoutVat: number;
+  vatRate: number;
+  vatAmount: number;
+  commissionTotalWithVat: number;
+  now?: Date;
+}
+
+/**
+ * Генерирует XML УПД формата ФНС 5.03 (КНД 1115131, Функция="СЧФДОП", статус 1)
+ * на агентское вознаграждение (комиссию 10%) по пополненному счёту кошелька отеля.
+ */
+export function generateCommissionUpdXml503(input: GenerateCommissionUpdInput): {
+  filename: string;
+  xml: string;
+  buffer: Buffer;
+} {
+  const now = input.now ?? new Date();
+  const sellerInn = input.seller.inn || "0000000000";
+  const sellerKpp = input.seller.kpp || "000000000";
+  const buyerInn = input.buyer.inn || "0000000000";
+  const buyerKpp = input.buyer.kpp || "000000000";
+
+  const sellerIsIp = sellerInn.replace(/\D/g, "").length === 12;
+  const buyerIsIp = buyerInn.replace(/\D/g, "").length === 12;
+  const sellerEdo =
+    input.seller.edoId || (sellerIsIp ? `2BM-${sellerInn}` : `2BM-${sellerInn}-${sellerKpp}`);
+  const buyerEdo =
+    input.buyer.edoId || (buyerIsIp ? `2BM-${buyerInn}` : `2BM-${buyerInn}-${buyerKpp}`);
+  const sellerComposerLabel = sellerIsIp
+    ? `${input.seller.legalName}, ИНН ${sellerInn}`
+    : `${input.seller.legalName}, ИНН/КПП ${sellerInn}/${sellerKpp}`;
+
+  const guid = crypto.randomUUID();
+  const idFile = `ON_NSCHFDOPPR_${buyerEdo}_${sellerEdo}_${fmtDateCompact(now)}_${guid}_0_0_0_0_0_00`;
+
+  const invoiceDateRu = fmtDateRu(input.invoiceDate);
+  const docDateRu = fmtDateRu(input.docDate);
+  const vatLabel = input.vatRate > 0 ? `${input.vatRate}%` : "без НДС";
+
+  const serviceName = `Агентское вознаграждение (10%) по агентской оферте Horeca.tech по счёту № ${input.invoiceNumber} от ${invoiceDateRu} г.`;
+  const sumNalBlock =
+    input.vatRate > 0
+      ? `<СумНал><СумНал>${fmtDec(input.vatAmount)}</СумНал></СумНал>`
+      : `<СумНал><БезНДС>без НДС</БезНДС></СумНал>`;
+  const totalVatBlock =
+    input.vatRate > 0
+      ? `<СумНалВсего><СумНал>${fmtDec(input.vatAmount)}</СумНал></СумНалВсего>`
+      : `<СумНалВсего><БезНДС>без НДС</БезНДС></СумНалВсего>`;
+
+  const prdXml =
+    input.paymentDocNumber && input.paymentDocDate
+      ? `\r\n      <СвПРД НомерПРД="${escapeXml(input.paymentDocNumber.slice(0, 30))}" ДатаПРД="${fmtDateRu(input.paymentDocDate)}" />`
+      : "";
+
+  const sellerPartyXml = formatPartyIdXml(input.seller.legalName, sellerInn, sellerKpp);
+  const buyerPartyXml = formatPartyIdXml(input.buyer.legalName, buyerInn, buyerKpp);
+
+  const rowXml = `      <СведТов НомСтр="1" НаимТов="${escapeXml(serviceName)}" ОКЕИ_Тов="876" НаимЕдИзм="усл. ед." КолТов="1.00" ЦенаТов="${fmtDec(input.commissionWithoutVat)}" СтТовБезНДС="${fmtDec(input.commissionWithoutVat)}" НалСт="${vatLabel}" СтТовУчНал="${fmtDec(input.commissionTotalWithVat)}">
+        <ДопСведТов ПрТовРаб="3" />
+        <Акциз><БезАкциз>без акциза</БезАкциз></Акциз>
+        ${sumNalBlock}
+      </СведТов>`;
+
+  const xml = `<?xml version="1.0" encoding="windows-1251"?>\r\n<Файл ИдФайл="${escapeXml(idFile)}" ВерсФорм="5.03" ВерсПрог="Horeca.tech VMS 1.0">\r\n  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="${fmtDateRu(now)}" ВремИнфПр="${fmtTimeDot(now)}" НаимЭконСубСост="${escapeXml(sellerComposerLabel)}">\r\n    <СвСчФакт НомерДок="${escapeXml(input.docNumber)}" ДатаДок="${docDateRu}">\r\n      <СвПрод>\r\n        <ИдСв>\r\n          ${sellerPartyXml}\r\n        </ИдСв>\r\n      </СвПрод>${prdXml}\r\n      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${escapeXml(input.docNumber)}" РеквДатаДок="${docDateRu}" />\r\n      <СвПокуп>\r\n        <ИдСв>\r\n          ${buyerPartyXml}\r\n        </ИдСв>\r\n      </СвПокуп>\r\n      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль" />\r\n    </СвСчФакт>\r\n    <ТаблСчФакт>\r\n${rowXml}\r\n      <ВсегоОпл СтТовБезНДСВсего="${fmtDec(input.commissionWithoutVat)}" СтТовУчНалВсего="${fmtDec(input.commissionTotalWithVat)}">\r\n        ${totalVatBlock}\r\n      </ВсегоОпл>\r\n    </ТаблСчФакт>\r\n    <СвПродПер>\r\n      <СвПер СодОпер="Услуги оказаны в полном объёме" ДатаПер="${docDateRu}">\r\n        <ОснПер РеквНаимДок="Агентская оферта Horeca.tech; Счёт на оплату" РеквНомерДок="${escapeXml(input.invoiceNumber)}" РеквДатаДок="${invoiceDateRu}" />\r\n      </СвПер>\r\n    </СвПродПер>\r\n  </Документ>\r\n</Файл>\r\n`;
+
+  return {
+    filename: `${idFile}.xml`,
+    xml,
+    buffer: encodeWindows1251(xml),
+  };
+}
+
 export interface ParsedUpdLine {
   lineNumber: number;
   name: string;
