@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import {
+  getPlatformBankRequisites,
+  renderBankRequisitesTableHtml,
+} from "@/lib/domain/platform-requisites";
 
 function escHtml(s: string): string {
   return s
@@ -52,6 +56,8 @@ export async function GET(
     .join(", ");
 
   const purposeText = `Авансовое пополнение депозитного баланса по счёту № ${invoice.invoiceNumber} от ${dateRu} по агентской оферте Horeca.tech (расчёты с внешними исполнителями НПД). Без НДС.`;
+  const bankReq = getPlatformBankRequisites();
+  const bankTableHtml = renderBankRequisitesTableHtml(bankReq);
 
   const html = `<!doctype html>
 <html lang="ru">
@@ -95,10 +101,12 @@ export async function GET(
       <div class="brand">Horeca<span>.tech</span></div>
     </div>
 
+    ${bankTableHtml}
+
     <div class="meta">
       <div class="meta-row">
         <div class="meta-k">Получатель:</div>
-        <div><b>ИП Иванова Снежана Игоревна</b>, ИНН 310259579703, ОГРНИП 315313000011285 (Платёжный агент Horeca.tech · номинальный счёт Т-Банк / Jump.Finance)</div>
+        <div><b>${escHtml(bankReq.shortName)}</b>, ИНН ${escHtml(bankReq.inn)}, ОГРНИП ${escHtml(bankReq.ogrnip)}, р/с ${escHtml(bankReq.accountNumber)} в ${escHtml(bankReq.bankName)} (БИК ${escHtml(bankReq.bik)})</div>
       </div>
       <div class="meta-row">
         <div class="meta-k">Плательщик:</div>

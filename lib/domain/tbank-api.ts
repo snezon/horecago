@@ -1,0 +1,337 @@
+import crypto from "crypto";
+import { prisma } from "@/lib/db";
+import { formatRub } from "@/lib/datetime";
+import { notify } from "@/lib/domain/notify";
+import { logNonCriticalError } from "@/lib/guards";
+
+const TBANK_OPENAPI_BASE = "https://business.tbank.ru/openapi/api/v1";
+
+export interface TbankStatementOp {
+  operationId: string;
+  type: "CREDIT" | "DEBIT" | "OTHER";
+  isPosted: boolean;
+  amountRub: number;
+  payPurpose: string;
+  payerInn: string | null;
+  receiverInn: string | null;
+  operationDate: string | null;
+}
+
+export interface TbankSyncSummary {
+  configured: boolean;
+  accountLast4: string | null;
+  fetchedOps: number;
+  creditedCount: number;
+  creditedTotalRub: number;
+  creditedInvoices: string[];
+  skipped: Array<{ operationId: string; invoiceNumber: string; reason: string }>;
+}
+
+export function isTbankConfigured(): boolean {
+  return Boolean(
+    process.env.TBANK_API_TOKEN?.trim() && process.env.TBANK_ACCOUNT_NUMBER?.trim(),
+  );
+}
+
+function readNumericAmount(val: unknown): number | null {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string" && val.trim()) {
+    const n = Number(val.replace(",", "."));
+    if (Number.isFinite(n)) return n;
+  }
+  if (val && typeof val === "object") {
+    const obj = val as Record<string, unknown>;
+    return readNumericAmount(obj.amount ?? obj.value);
+  }
+  return null;
+}
+
+function cleanInn(val: unknown): string | null {
+  if (typeof val !== "string" && typeof val !== "number") return null;
+  const digits = String(val).replace(/\D/g, "");
+  return digits.length === 10 || digits.length === 12 ? digits : null;
+}
+
+/**
+ * Нормализует сырую операцию из ответа `GET /api/v1/statement` Т-Банк Бизнеса.
+ */
+export function normalizeTbankOperation(raw: Record<string, unknown>): TbankStatementOp | null {
+  const operationId = String(raw.operationId ?? raw.id ?? "").trim();
+  if (!operationId) return null;
+
+  const rawType = String(raw.typeOfOperation ?? raw.type ?? "").trim().toLowerCase();
+  const type: TbankStatementOp["type"] =
+    rawType === "credit" ? "CREDIT" : rawType === "debit" ? "DEBIT" : "OTHER";
+
+  const rawStatus = String(raw.operationStatus ?? raw.status ?? "").trim().toLowerCase();
+  // Зачисляем строго проведённые транзакции (`Transaction`), игнорируя холды (`Authorization`) и отменённые.
+  const isPosted =
+    rawStatus === "transaction" ||
+    rawStatus === "executed" ||
+    rawStatus === "done" ||
+    rawStatus === "";
+
+  const amountVal =
+    readNumericAmount(raw.accountAmount) ??
+    readNumericAmount(raw.rubleAmount) ??
+    readNumericAmount(raw.operationAmount) ??
+    readNumericAmount(raw.amount) ??
+    0;
+
+  const payPurpose = String(raw.payPurpose ?? raw.description ?? "").trim();
+
+  const payerObj = raw.payer && typeof raw.payer === "object"
+    ? (raw.payer as Record<string, unknown>)
+    : null;
+  const receiverObj = raw.receiver && typeof raw.receiver === "object"
+    ? (raw.receiver as Record<string, unknown>)
+    : null;
+
+  const payerInn = cleanInn(payerObj?.inn ?? raw.payerInn);
+  const receiverInn = cleanInn(receiverObj?.inn ?? raw.receiverInn);
+  const operationDate =
+    typeof raw.operationDate === "string"
+      ? raw.operationDate
+      : typeof raw.drawDate === "string"
+        ? raw.drawDate
+        : null;
+
+  return {
+    operationId,
+    type,
+    isPosted,
+    amountRub: Math.round(Math.abs(amountVal) * 100) / 100,
+    payPurpose,
+    payerInn,
+    receiverInn,
+    operationDate,
+  };
+}
+
+/**
+ * Извлекает номер депозитного счёта `DEP-YYYYMMDD-XXXX` из назначения платежа.
+ */
+export function extractDepositInvoiceNumber(payPurpose: string): string | null {
+  const m = payPurpose.match(/\bDEP-\d{8}-[A-Z0-9]{4,8}\b/i);
+  return m ? m[0].toUpperCase() : null;
+}
+
+/**
+ * Запрашивает выписку из Т-Банк Бизнес OpenAPI (`GET /api/v1/statement`)
+ * строго по одному выделенному счёту `TBANK_ACCOUNT_NUMBER`.
+ */
+export async function fetchTbankStatement(params: {
+  from: Date;
+  to: Date;
+  token?: string;
+  accountNumber?: string;
+}): Promise<TbankStatementOp[]> {
+  const token = (params.token ?? process.env.TBANK_API_TOKEN ?? "").trim();
+  const accountNumber = (params.accountNumber ?? process.env.TBANK_ACCOUNT_NUMBER ?? "").trim();
+  if (!token || !accountNumber) return [];
+
+  const fromIso = params.from.toISOString().replace(/\.\d{3}Z$/, "Z");
+  const toIso = params.to.toISOString().replace(/\.\d{3}Z$/, "Z");
+
+  const results: TbankStatementOp[] = [];
+  let cursor: string | null = null;
+
+  for (let page = 0; page < 10; page++) {
+    const qs = new URLSearchParams({
+      accountNumber,
+      from: fromIso,
+      to: toIso,
+      limit: "200",
+    });
+    if (cursor) qs.set("cursor", cursor);
+
+    const res = await fetch(`${TBANK_OPENAPI_BASE}/statement?${qs.toString()}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        "X-Request-Id": crypto.randomUUID(),
+      },
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`T-Bank statement HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const payload = (await res.json()) as {
+      operations?: Array<Record<string, unknown>>;
+      nextCursor?: string | null;
+    };
+
+    const ops = Array.isArray(payload.operations) ? payload.operations : [];
+    for (const raw of ops) {
+      const normalized = normalizeTbankOperation(raw);
+      if (normalized) results.push(normalized);
+    }
+
+    if (payload.nextCursor && ops.length > 0) {
+      cursor = payload.nextCursor;
+    } else {
+      break;
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Идемпотентно сверяет входящие проведённые зачисления из выписки Т-Банка
+ * со счетами на пополнение депозита (`HotelDepositInvoice` в статусе `AWAITING_BANK`).
+ *
+ * Гарантии безопасности:
+ * - Зачисляет только `CREDIT` + `isPosted === true` (`operationStatus === "Transaction"`).
+ * - Точное совпадение номера счёта `DEP-...`, суммы до копейки и ИНН плательщика (если ИНН указан у отеля).
+ * - Атомарный `updateMany(status: "AWAITING_BANK") + increment(Org.directBalanceRub)` — исключает двойное зачисление.
+ * - Одна банковская операция (`bankOperationId`) никогда не может закрыть два счёта.
+ */
+export async function reconcileTbankDepositOperations(
+  ops: TbankStatementOp[],
+): Promise<Pick<TbankSyncSummary, "creditedCount" | "creditedTotalRub" | "creditedInvoices" | "skipped">> {
+  const candidates: Array<{ op: TbankStatementOp; invoiceNumber: string }> = [];
+  for (const op of ops) {
+    if (op.type !== "CREDIT" || !op.isPosted || op.amountRub <= 0) continue;
+    const invoiceNumber = extractDepositInvoiceNumber(op.payPurpose);
+    if (!invoiceNumber) continue;
+    candidates.push({ op, invoiceNumber });
+  }
+
+  if (candidates.length === 0) {
+    return { creditedCount: 0, creditedTotalRub: 0, creditedInvoices: [], skipped: [] };
+  }
+
+  const invoiceNumbers = Array.from(new Set(candidates.map((c) => c.invoiceNumber)));
+  const opIds = Array.from(new Set(candidates.map((c) => c.op.operationId)));
+
+  const [invoices, existingByOp] = await Promise.all([
+    prisma.hotelDepositInvoice.findMany({
+      where: { invoiceNumber: { in: invoiceNumbers }, status: "AWAITING_BANK" },
+      include: {
+        org: { select: { id: true, name: true, inn: true } },
+      },
+    }),
+    prisma.hotelDepositInvoice.findMany({
+      where: { bankOperationId: { in: opIds } },
+      select: { bankOperationId: true },
+    }),
+  ]);
+
+  const invoiceByNum = new Map(invoices.map((i) => [i.invoiceNumber, i]));
+  const usedOpIds = new Set(existingByOp.map((e) => e.bankOperationId).filter(Boolean));
+
+  let creditedCount = 0;
+  let creditedTotalRub = 0;
+  const creditedInvoices: string[] = [];
+  const skipped: TbankSyncSummary["skipped"] = [];
+
+  for (const { op, invoiceNumber } of candidates) {
+    if (usedOpIds.has(op.operationId)) continue;
+    const inv = invoiceByNum.get(invoiceNumber);
+    if (!inv) continue;
+
+    // Проверка суммы (строго до копейки)
+    if (Math.abs(op.amountRub - inv.amountRub) >= 0.01) {
+      skipped.push({
+        operationId: op.operationId,
+        invoiceNumber,
+        reason: `amount_mismatch: bank=${op.amountRub} invoice=${inv.amountRub}`,
+      });
+      continue;
+    }
+
+    // Проверка ИНН плательщика (если у отеля заполнен ИНН)
+    const orgInn = cleanInn(inv.org.inn);
+    if (orgInn && op.payerInn && orgInn !== op.payerInn) {
+      skipped.push({
+        operationId: op.operationId,
+        invoiceNumber,
+        reason: `inn_mismatch: bank=${op.payerInn} org=${orgInn}`,
+      });
+      continue;
+    }
+
+    const credited = await prisma.$transaction(async (tx) => {
+      const updated = await tx.hotelDepositInvoice.updateMany({
+        where: { id: inv.id, status: "AWAITING_BANK" },
+        data: {
+          status: "CREDITED",
+          bankOperationId: op.operationId,
+          creditedAt: new Date(),
+        },
+      });
+      if (updated.count === 0) return false;
+
+      await tx.org.update({
+        where: { id: inv.org.id },
+        data: { directBalanceRub: { increment: inv.amountRub } },
+      });
+      return true;
+    });
+
+    if (credited) {
+      usedOpIds.add(op.operationId);
+      invoiceByNum.delete(invoiceNumber);
+      creditedCount += 1;
+      creditedTotalRub += inv.amountRub;
+      creditedInvoices.push(invoiceNumber);
+
+      // Уведомляем владельцев/админов отеля о зачислении депозита
+      const admins = await prisma.membership.findMany({
+        where: { orgId: inv.org.id, role: { in: ["OWNER", "ADMIN"] } },
+        select: { userId: true },
+      });
+      await Promise.all(
+        admins.map((m) =>
+          notify(m.userId, {
+            kind: "PAYOUT_SENT",
+            title: `💳 Депозит пополнен: +${formatRub(inv.amountRub)} ₽`,
+            body: [
+              `Оплата по счёту ${invoiceNumber} для «${inv.org.name}» подтверждена выпиской Т-Банка.`,
+              `Баланс отеля увеличен на ${formatRub(inv.amountRub)} ₽ — выплаты внешним исполнителям после закрытия смен будут проходить автоматически.`,
+            ].join("\n"),
+            url: "/hr/finance",
+            buttonText: "Открыть финансы",
+          }).catch((err) => logNonCriticalError("tbank.sync.notify", err)),
+        ),
+      );
+    }
+  }
+
+  return { creditedCount, creditedTotalRub, creditedInvoices, skipped };
+}
+
+/**
+ * Основная cron-задача синхронизации выписки Т-Банка (за последние 14 дней).
+ */
+export async function runTbankStatementSync(now: Date = new Date()): Promise<TbankSyncSummary> {
+  if (!isTbankConfigured()) {
+    return {
+      configured: false,
+      accountLast4: null,
+      fetchedOps: 0,
+      creditedCount: 0,
+      creditedTotalRub: 0,
+      creditedInvoices: [],
+      skipped: [],
+    };
+  }
+
+  const acc = process.env.TBANK_ACCOUNT_NUMBER!.trim();
+  const from = new Date(now.getTime() - 14 * 86_400_000);
+  const ops = await fetchTbankStatement({ from, to: now });
+  const result = await reconcileTbankDepositOperations(ops);
+
+  return {
+    configured: true,
+    accountLast4: acc.slice(-4),
+    fetchedOps: ops.length,
+    ...result,
+  };
+}

@@ -4,6 +4,10 @@ import { getHotelContext } from "@/lib/domain/permissions";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import { PLATFORM_COMMISSION_PCT, splitHotelPayment } from "@/lib/domain/finance";
 import {
+  getPlatformBankRequisites,
+  renderBankRequisitesTableHtml,
+} from "@/lib/domain/platform-requisites";
+import {
   formatRub,
   mskMonthBounds,
   mskYmd,
@@ -91,6 +95,9 @@ export async function GET(req: Request) {
     .filter(Boolean)
     .join(", ");
 
+  const bankReq = getPlatformBankRequisites();
+  const bankTableHtml = renderBankRequisitesTableHtml(bankReq);
+
   const html = `<!doctype html>
 <html lang="ru">
 <head>
@@ -133,10 +140,12 @@ export async function GET(req: Request) {
       <div class="brand">Horeca<span>.tech</span></div>
     </div>
 
+    ${bankTableHtml}
+
     <div class="meta">
       <div class="meta-row">
         <div class="meta-k">Получатель:</div>
-        <div><b>ИП Иванова Снежана Игоревна</b>, ИНН 310259579703, ОГРНИП 315313000011285 (Платформа Horeca.tech · номинальный счёт Jump.Finance / Т-Банк)</div>
+        <div><b>${escHtml(bankReq.shortName)}</b>, ИНН ${escHtml(bankReq.inn)}, ОГРНИП ${escHtml(bankReq.ogrnip)}, р/с ${escHtml(bankReq.accountNumber)} в ${escHtml(bankReq.bankName)} (БИК ${escHtml(bankReq.bik)})</div>
       </div>
       <div class="meta-row">
         <div class="meta-k">Плательщик:</div>
