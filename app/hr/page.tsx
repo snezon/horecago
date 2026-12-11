@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, CheckCircle2, Circle, ArrowRight } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shiftLabel } from "@/lib/datetime";
 import { isBurned } from "@/lib/domain/feed-days";
-import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
+import {
+  canAccessDepartment,
+  getHotelContext,
+  isHotelRequisitesComplete,
+} from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
 import { gradeMeta } from "@/lib/domain/grades";
 import { ShiftsBoard, type ShiftBoardItem } from "./ShiftsBoard";
@@ -61,7 +65,7 @@ export default async function HRDashboardPage() {
 
   // Разделяем актуальные смены (от ближайших вверх) и свежий архив (от последних вниз),
   // чтобы после накопления >150 архивных смен активные смены никогда не вытеснялись.
-  const [upcomingShifts, archivedShifts] = await Promise.all([
+  const [upcomingShifts, archivedShifts, membersCount, totalShiftsCount] = await Promise.all([
     prisma.shift.findMany({
       where: { orgId: ctx.org.id, shiftEnd: { gt: now } },
       orderBy: { shiftStart: "asc" },
@@ -74,6 +78,8 @@ export default async function HRDashboardPage() {
       include: shiftInclude,
       take: 60,
     }),
+    prisma.membership.count({ where: { orgId: ctx.org.id } }),
+    prisma.shift.count({ where: { orgId: ctx.org.id } }),
   ]);
   const shifts = [...upcomingShifts, ...archivedShifts].filter((s) =>
     canAccessDepartment(ctx, s.department?.name ?? null),
@@ -207,6 +213,34 @@ export default async function HRDashboardPage() {
     ),
   ).sort((a, b) => a.localeCompare(b, "ru"));
 
+  const requisitesDone = isHotelRequisitesComplete(ctx.org);
+  const teamDone = membersCount > 1;
+  const shiftDone = totalShiftsCount > 0;
+  const showSetupStrip = ctx.can("TEAM") && !(requisitesDone && teamDone && shiftDone);
+  const setupSteps = [
+    {
+      num: 1,
+      title: "Заполните реквизиты",
+      subtitle: requisitesDone ? `ИНН ${ctx.org.inn}` : "Юр. данные, адрес и контакты",
+      done: requisitesDone,
+      href: "/hr/settings?tab=requisites",
+    },
+    {
+      num: 2,
+      title: "Пригласите команду",
+      subtitle: teamDone ? `В команде ${membersCount} чел.` : "HR, супервайзер или СБ",
+      done: teamDone,
+      href: "/hr/settings?tab=team",
+    },
+    {
+      num: 3,
+      title: "Разместите смену",
+      subtitle: shiftDone ? `Смен: ${totalShiftsCount}` : "Укажите должность, дату и ставку",
+      done: shiftDone,
+      href: "/hr/shifts/new",
+    },
+  ];
+
   const roleBadge =
     ctx.membership.role === "OWNER"
       ? "Управляющий"
@@ -242,6 +276,45 @@ export default async function HRDashboardPage() {
           </Link>
         )}
       </div>
+
+      {showSetupStrip && (
+        <div className="grid sm:grid-cols-3 gap-2.5">
+          {setupSteps.map((step) => (
+            <Link
+              key={step.num}
+              href={step.href}
+              className={`group rounded-2xl px-4 py-3.5 border transition-colors flex items-center justify-between gap-3 ${
+                step.done
+                  ? "bg-[#F4F4F5]/75 border-black/[0.06]"
+                  : "bg-white border-black/[0.1] hover:border-[#4F46E5]"
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                {step.done ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#4D7C0F] shrink-0 mt-0.5" />
+                ) : (
+                  <Circle className="w-4 h-4 text-[#4F46E5] shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div
+                    className={`text-sm font-medium leading-snug ${
+                      step.done ? "text-black/55 line-through decoration-black/25" : "text-[#111111]"
+                    }`}
+                  >
+                    {step.num}. {step.title}
+                  </div>
+                  <div className="text-xs font-light text-black/50 truncate mt-0.5">
+                    {step.subtitle}
+                  </div>
+                </div>
+              </div>
+              {!step.done && (
+                <ArrowRight className="w-4 h-4 text-black/30 group-hover:text-[#4F46E5] transition-colors shrink-0" />
+              )}
+            </Link>
+          ))}
+        </div>
+      )}
 
       <ShiftsBoard
         shifts={orderedItems}

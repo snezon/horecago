@@ -17,6 +17,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
   getHotelContext,
+  isHotelRequisitesComplete,
   PERMISSION_META,
   ROLE_PRESETS,
   parsePermissions,
@@ -50,6 +51,8 @@ export default async function HotelSettingsPage({
     saved?: string;
     transferred?: string;
     error?: string;
+    reason?: string;
+    next?: string;
   };
 }) {
   const user = await getCurrentUser();
@@ -109,9 +112,13 @@ export default async function HotelSettingsPage({
   const amOwner = ctx.membership.role === "OWNER";
   const amOwnerOrAdmin = amOwner || ctx.membership.role === "ADMIN";
 
-  const requisitesDone = Boolean(
-    ctx.org.legalName?.trim() && ctx.org.inn?.trim() && ctx.org.address?.trim(),
-  );
+  const requisitesDone = isHotelRequisitesComplete(ctx.org);
+  const safeNextUrl =
+    searchParams.next &&
+    searchParams.next.startsWith("/hr/shifts/new") &&
+    !searchParams.next.startsWith("//")
+      ? searchParams.next
+      : undefined;
   const teamDone = members.length > 1;
   const shiftDone = shiftsCount > 0;
   const allSetupDone = requisitesDone && teamDone && shiftDone;
@@ -387,6 +394,15 @@ export default async function HotelSettingsPage({
           </div>
         )}
 
+        {searchParams.reason === "requisites_required" && !requisitesDone && (
+          <div className="rounded-2xl bg-[#EEF2FF] border border-[#C7D2FE] px-4 py-3.5 text-sm text-[#3730A3] flex items-start gap-2.5">
+            <Building2 className="w-4 h-4 shrink-0 mt-0.5 text-[#5250F7]" />
+            <span>
+              <b>Сначала заполните реквизиты и контакты отеля</b> — после сохранения автоматически откроется форма публикации смены.
+            </span>
+          </div>
+        )}
+
         {searchParams.error === "requisites" && (
           <div className="rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -438,6 +454,7 @@ export default async function HotelSettingsPage({
             Реквизиты используются для выгрузки табелей 1С и закрывающих документов, а адрес — для подбора ближайших исполнителей.
           </p>
           <RequisitesForm
+            nextUrl={safeNextUrl}
             org={{
               name: ctx.org.name,
               legalName: ctx.org.legalName,

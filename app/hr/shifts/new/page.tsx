@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, CheckCircle2, AlertCircle } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createShift } from "../actions";
@@ -9,7 +9,7 @@ import { ShiftScheduleAndPay } from "@/app/_components/ShiftScheduleAndPay";
 import { ShiftBasicsFields } from "@/app/_components/ShiftBasicsFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
 import { repeatDefaults } from "@/lib/domain/repeat-shift";
-import { getHotelContext } from "@/lib/domain/permissions";
+import { getHotelContext, isHotelRequisitesComplete } from "@/lib/domain/permissions";
 import { WORKER_GRADES } from "@/lib/domain/grades";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function NewShiftPage({
   searchParams,
 }: {
-  searchParams: { from?: string; error?: string };
+  searchParams: { from?: string; error?: string; requisitesSaved?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -25,6 +25,16 @@ export default async function NewShiftPage({
 
   const ctx = await getHotelContext(user.id);
   if (!ctx || !ctx.can("SHIFTS")) redirect("/hr");
+
+  const requisitesReady = isHotelRequisitesComplete(ctx.org);
+  if (!requisitesReady && ctx.can("TEAM")) {
+    const nextTarget = searchParams.from
+      ? `/hr/shifts/new?from=${encodeURIComponent(searchParams.from)}`
+      : "/hr/shifts/new";
+    redirect(
+      `/hr/settings?tab=requisites&reason=requisites_required&next=${encodeURIComponent(nextTarget)}#requisites`,
+    );
+  }
 
   const [positions, departments, grades] = await Promise.all([
     prisma.position.findMany({ orderBy: { id: "asc" } }),
@@ -73,6 +83,20 @@ export default async function NewShiftPage({
             : "Запрос попадёт HR отеля — они проверят ставку и отправят его аккредитованным агентствам. Запросы ближе 72 часов помечаются как Экстрастафф."}
         </p>
       </div>
+      {searchParams.requisitesSaved === "1" && (
+        <div className="mb-4 rounded-2xl bg-[#ECFCCB] border border-[#84CC16]/30 px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Реквизиты компании сохранены — теперь можно опубликовать смену.</span>
+        </div>
+      )}
+      {!requisitesReady && (
+        <div className="mb-4 rounded-2xl bg-[#FEF3C7] border border-[#F59E0B]/30 px-4 py-3 text-sm text-[#92400E] flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>
+            Управляющий отеля ещё не заполнил реквизиты компании — попросите его заполнить их в «Настройках», чтобы в сменах отображались контакты и адрес.
+          </span>
+        </div>
+      )}
       {searchParams.error === "invalid_time" && (
         <div className="mb-4 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239]">
           Проверьте дату и время смены: время окончания должно быть позже времени начала.

@@ -166,6 +166,28 @@ export interface HotelContext {
 }
 
 /**
+ * Проверяет, заполнены ли обязательные реквизиты и контакты отеля
+ * (название, полное юр. наименование, ИНН 10/12 цифр, адрес объекта и телефон для соискателей).
+ */
+export function isHotelRequisitesComplete(org: {
+  name?: string | null;
+  legalName?: string | null;
+  inn?: string | null;
+  address?: string | null;
+  contactPhone?: string | null;
+}): boolean {
+  const innDigits = (org.inn ?? "").replace(/\D/g, "");
+  const phoneDigits = (org.contactPhone ?? "").replace(/\D/g, "");
+  return Boolean(
+    org.name?.trim() &&
+      org.legalName?.trim() &&
+      (innDigits.length === 10 || innDigits.length === 12) &&
+      org.address?.trim() &&
+      phoneDigits.length >= 10,
+  );
+}
+
+/**
  * Единая точка получения контекста отеля для любого сотрудника (управляющий,
  * HR, супервайзер, СБ, бухгалтер). Если это «старый» HR без организации —
  * автоматически создаёт клиентскую Org с правами OWNER, сохраняя полную

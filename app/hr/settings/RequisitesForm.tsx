@@ -7,6 +7,7 @@ import { PhoneInput } from "@/app/_components/PhoneInput";
 import { updateOrgRequisites } from "./actions";
 
 interface Props {
+  nextUrl?: string;
   org: {
     name: string;
     legalName: string | null;
@@ -24,7 +25,7 @@ type FieldErrors = Partial<
   Record<"name" | "legalName" | "inn" | "kpp" | "address" | "contactPhone" | "contactEmail", string>
 >;
 
-export function RequisitesForm({ org }: Props) {
+export function RequisitesForm({ org, nextUrl }: Props) {
   const [name, setName] = useState(org.name ?? "");
   const [legalName, setLegalName] = useState(org.legalName ?? "");
   const [inn, setInn] = useState(org.inn ?? "");
@@ -105,6 +106,7 @@ export function RequisitesForm({ org }: Props) {
       noValidate
       className="space-y-4"
     >
+      {nextUrl && <input type="hidden" name="next" value={nextUrl} />}
       {hasErrors && (
         <div className="rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-xs text-[#9F1239] flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -261,7 +263,7 @@ export function RequisitesForm({ org }: Props) {
           pendingLabel="Сохраняем…"
           className="btn-primary !py-2.5 !px-6 disabled:opacity-60"
         >
-          Сохранить реквизиты
+          {nextUrl ? "Сохранить и перейти к смене" : "Сохранить реквизиты"}
         </SubmitButton>
       </div>
     </form>

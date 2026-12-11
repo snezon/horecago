@@ -79,6 +79,7 @@ export default async function FeedPage({
   const dates = parseSelectedDates(searchParams.dates);
   const workerHomeLat = user?.workerProfile?.homeLat ?? null;
   const workerHomeLng = user?.workerProfile?.homeLng ?? null;
+  const hasHomeAddress = Boolean(user?.workerProfile?.homeAddress?.trim());
   const hasHomeGeo = workerHomeLat !== null && workerHomeLng !== null;
   const sortMode = searchParams.sort === "near" && hasHomeGeo ? "near" : "date";
 
@@ -227,7 +228,7 @@ export default async function FeedPage({
               Ближайшие ко мне
             </Link>
           </div>
-        ) : user?.role === "WORKER" ? (
+        ) : user?.role === "WORKER" && !hasHomeAddress ? (
           <Link
             href="/profile"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4F46E5] hover:underline self-start sm:self-auto"

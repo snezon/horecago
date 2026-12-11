@@ -419,6 +419,9 @@ export async function updateOrgRequisites(formData: FormData) {
   const rawContactEmail = String(formData.get("contactEmail") ?? "").trim().toLowerCase();
   const contactEmail =
     rawContactEmail && rawContactEmail.includes("@") ? rawContactEmail.slice(0, 160) : null;
+  const rawNext = String(formData.get("next") ?? "").trim();
+  const safeNext =
+    rawNext.startsWith("/hr/shifts/new") && !rawNext.startsWith("//") ? rawNext : null;
 
   if (
     name.length < 2 ||
@@ -428,7 +431,12 @@ export async function updateOrgRequisites(formData: FormData) {
     !contactPhone ||
     contactPhone.replace(/\D/g, "").length < 10
   ) {
-    redirect("/hr/settings?tab=requisites&error=requisites#requisites");
+    const qs = new URLSearchParams({ tab: "requisites", error: "requisites" });
+    if (safeNext) {
+      qs.set("reason", "requisites_required");
+      qs.set("next", safeNext);
+    }
+    redirect(`/hr/settings?${qs.toString()}#requisites`);
   }
 
   let lat: number | undefined;
@@ -463,6 +471,11 @@ export async function updateOrgRequisites(formData: FormData) {
   revalidatePath("/hr/settings");
   revalidatePath("/hr/analytics");
   revalidatePath("/hr");
+  revalidatePath("/hr/shifts/new");
+  if (safeNext) {
+    const sep = safeNext.includes("?") ? "&" : "?";
+    redirect(`${safeNext}${sep}requisitesSaved=1`);
+  }
   redirect("/hr/settings?tab=requisites&saved=requisites#setup-guide");
 }
 
