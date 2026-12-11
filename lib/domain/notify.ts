@@ -27,6 +27,7 @@ export type NotificationKind =
   | "SECURITY_REJECTED"
   | "MEDBOOK_EXPIRING"
   | "FORGOT_CHECKOUT"
+  | "CHECKIN_DUE"
   | "WORKER_NO_SHOW"
   | "PAYOUT_SENT";
 
@@ -58,6 +59,7 @@ const KIND_BADGE: Partial<Record<NotificationKind, string>> = {
   REVIEW_REQUESTED: "Оценка смены",
   SHIFT_INVITED: "Приглашение на смену",
   SHIFT_REQUESTED: "Заявка супервайзера",
+  CHECKIN_DUE: "Чекин персонала",
   SHIFT_PUBLISHED: "Смена опубликована",
   AGENCY_INVITE: "Запрос от агентства",
   JOIN_REQUEST: "Заявка в команду",

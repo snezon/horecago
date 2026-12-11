@@ -60,19 +60,22 @@ export async function cleanupExpiredAuthRecords(now: Date = new Date()): Promise
 }
 
 /**
- * Запускается каждые 30 минут (`POST /api/cron/shift-alerts`):
+ * Запускается каждые 10 минут (`POST /api/cron/shift-alerts`):
  * 1) Напоминание нанятому кандидату за 2–3 часа до начала смены (`SHIFT_REMINDER`)
  * 2) Алерт HR отеля о неукомплектованной смене за 2–12 часов до старта (`SHIFT_UNDERSTAFFED`)
  * 3) Напоминание супервайзеру о незакрытом чекауте >2 часов после окончания (`FORGOT_CHECKOUT`)
+ * 4) Email + уведомление супервайзеру / владельцу отеля при наступлении смены: «Отметьте приход персонала» (`CHECKIN_DUE`)
  */
 export async function runShiftAlerts(now: Date = new Date()): Promise<{
   remindersSent: number;
   understaffedSent: number;
   forgotCheckoutSent: number;
+  checkinDueSent: number;
 }> {
   let remindersSent = 0;
   let understaffedSent = 0;
   let forgotCheckoutSent = 0;
+  let checkinDueSent = 0;
 
   // 1. Напоминание кандидату за 90–210 минут до смены
   const remFrom = new Date(now.getTime() + 90 * 60_000);
@@ -315,7 +318,111 @@ export async function runShiftAlerts(now: Date = new Date()): Promise<{
     }
   }
 
-  return { remindersSent, understaffedSent, forgotCheckoutSent };
+  // 4. Наступает смена принятого персонала → Email-напоминание супервайзеру / создателю отеля отметить приход
+  const checkinWindowFrom = new Date(now.getTime() - 90 * 60_000);
+  const checkinWindowTo = new Date(now.getTime() + 15 * 60_000);
+  const dueArrivalApps = await prisma.application.findMany({
+    where: {
+      status: "HIRED",
+      checkedInAt: null,
+      outcome: null,
+      supervisorConfirmedAt: null,
+      shift: {
+        orgId: { not: null },
+        status: { in: ["OPEN", "CLOSED"] },
+        shiftStart: { gte: checkinWindowFrom, lte: checkinWindowTo },
+        shiftEnd: { gt: now },
+      },
+    },
+    include: {
+      worker: { select: { name: true, email: true } },
+      shift: {
+        include: {
+          position: { select: { name: true } },
+          department: { select: { name: true } },
+          org: { select: { id: true, name: true } },
+        },
+      },
+    },
+    orderBy: [{ shift: { shiftStart: "asc" } }, { id: "asc" }],
+    take: 250,
+  });
+
+  const dueByShift = new Map<string, typeof dueArrivalApps>();
+  for (const app of dueArrivalApps) {
+    if (!app.shift.orgId) continue;
+    const list = dueByShift.get(app.shiftId) ?? [];
+    list.push(app);
+    dueByShift.set(app.shiftId, list);
+  }
+
+  for (const [shiftId, shiftApps] of Array.from(dueByShift.entries())) {
+    const first = shiftApps[0];
+    if (!first || !first.shift.orgId) continue;
+    const orgId = first.shift.orgId;
+    const shift = first.shift;
+    const hotelName = shift.org?.name || "Отель";
+    const shiftDept = (shift.department?.name ?? "").trim().toLowerCase();
+
+    try {
+      const members = await prisma.membership.findMany({
+        where: { orgId },
+        select: { userId: true, role: true, permissions: true, department: true },
+      });
+      const targets = members.filter((m) => {
+        if (m.role === "OWNER" || m.role === "ADMIN") return true;
+        if (m.role === "SUPERVISOR" || parsePermissions(m.permissions).includes("CHECKIN")) {
+          if (m.role === "SUPERVISOR" && m.department?.trim()) {
+            return shiftDept === m.department.trim().toLowerCase();
+          }
+          return true;
+        }
+        return false;
+      });
+
+      const workerLines = shiftApps
+        .slice(0, 8)
+        .map((a) => `• ${a.worker.name?.trim() || a.worker.email}`);
+      if (shiftApps.length > 8) {
+        workerLines.push(`• и ещё ${shiftApps.length - 8} чел.`);
+      }
+
+      for (const m of targets) {
+        try {
+          const dedupeKey = `CHECKIN_DUE:${m.userId}:${shiftId}`;
+          const res = await notify(m.userId, {
+            kind: "CHECKIN_DUE",
+            title: `👋 Отметьте приход персонала: ${shift.title} (${fmtHm(shift.shiftStart)})`,
+            body: [
+              `Отель «${hotelName}»: начинается смена «${shift.title}» (${shift.position.name}), ${shiftLabel(shift.shiftStart, shift.shiftEnd)}.`,
+              `Ожидается выход (${shiftApps.length} чел.):`,
+              ...workerLines,
+              "Пожалуйста, отметьте приход персонала в разделе «Чекин».",
+            ].join("\n"),
+            url: "/hr/checkin?step=arrival",
+            buttonText: "Отметить приход",
+            skipEmail: false,
+            dedupeKey,
+          });
+          if (res.saved) checkinDueSent += 1;
+        } catch (err) {
+          console.error("[cron:shift-alerts] CHECKIN_DUE notify failed", {
+            shiftId,
+            userId: m.userId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    } catch (err) {
+      console.error("[cron:shift-alerts] CHECKIN_DUE org lookup failed", {
+        shiftId,
+        orgId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return { remindersSent, understaffedSent, forgotCheckoutSent, checkinDueSent };
 }
 
 /**

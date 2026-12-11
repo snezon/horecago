@@ -14,6 +14,7 @@ import { ResendVerification } from "@/app/_components/ResendVerification";
 import { SupportWidget } from "@/app/_components/SupportWidget";
 import { WorkspaceSwitcher } from "@/app/_components/WorkspaceSwitcher";
 import { MiniAppBridge } from "@/app/_components/MiniAppBridge";
+import { PillLink, MobileNavLink } from "@/app/_components/NavLinks";
 
 const inter = Inter({
   subsets: ["latin", "cyrillic"],
@@ -110,12 +111,9 @@ export default async function RootLayout({
                   )}
 
                   {isPlatformAdmin && (
-                    <Link
-                      href="/admin"
-                      className="px-3 py-1.5 rounded-full bg-[#EEF2FF] text-[#4338CA] font-medium hover:bg-[#E0E7FF] transition-colors whitespace-nowrap"
-                    >
+                    <PillLink href="/admin" variant="admin">
                       Админка
-                    </Link>
+                    </PillLink>
                   )}
 
                   {!user && (
@@ -210,7 +208,11 @@ export default async function RootLayout({
                     <MobileNavLink href="/profile">Профиль</MobileNavLink>
                   </>
                 )}
-                {isPlatformAdmin && <MobileNavLink href="/admin">Админка</MobileNavLink>}
+                {isPlatformAdmin && (
+                  <MobileNavLink href="/admin" variant="admin">
+                    Админка
+                  </MobileNavLink>
+                )}
               </nav>
             )}
           </header>
@@ -274,27 +276,5 @@ export default async function RootLayout({
           </div>
       </body>
     </html>
-  );
-}
-
-function PillLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className="px-3.5 py-1.5 rounded-full hover:bg-black/[0.05] hover:text-black transition-colors shrink-0"
-    >
-      {children}
-    </Link>
-  );
-}
-
-function MobileNavLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className="px-3 py-1 rounded-full bg-white/95 border border-black/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.04)] whitespace-nowrap text-[#111111]/75 hover:text-[#111111] transition-colors shrink-0"
-    >
-      {children}
-    </Link>
   );
 }
