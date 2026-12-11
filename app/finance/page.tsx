@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Lock, Wallet, CheckCircle2, Building2, Calendar, Clock } from "lucide-react";
+import { Lock, Wallet, CheckCircle2, Building2, Calendar, Clock, AlertCircle, ArrowRight } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { formatRub, shiftLabel } from "@/lib/datetime";
@@ -8,10 +8,8 @@ import {
   checkWorkerPayoutRequisites,
   classifyWorkerEarning,
   roundRub,
-  type WorkerPayoutMethod,
   type WorkerTaxStatus,
 } from "@/lib/domain/finance";
-import { PayoutRequisitesForm } from "./PayoutRequisitesForm";
 
 export const dynamic = "force-dynamic";
 
@@ -104,9 +102,6 @@ export default async function WorkerFinancePage({
     payoutBankBik: wp?.payoutBankBik,
   });
 
-  const initialMethod: WorkerPayoutMethod =
-    initialTaxStatus === "IP" || wp?.payoutMethod === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "SBP";
-
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 space-y-6">
       <div>
@@ -181,27 +176,64 @@ export default async function WorkerFinancePage({
         </div>
       </div>
 
-      {/* Реквизиты Jump.Finance */}
-      <PayoutRequisitesForm
-        initial={{
-          fullName: user.name ?? "",
-          inn: wp?.inn ?? "",
-          birthDate: wp?.birthDate ?? "",
-          passportSeries: wp?.passportSeries ?? "",
-          passportNumber: wp?.passportNumber ?? "",
-          npdStatus: wp?.npdStatus ?? null,
-          taxStatus: initialTaxStatus,
-          jumpContractorId: wp?.jumpContractorId ?? null,
-          payoutMethod: initialMethod,
-          payoutPhone: wp?.payoutPhone ?? user.phone ?? "",
-          payoutBankName: wp?.payoutBankName ?? "Т-Банк (Тинькофф)",
-          payoutBankAccount: wp?.payoutBankAccount ?? "",
-          payoutBankBik: wp?.payoutBankBik ?? "",
-        }}
-        ready={reqCheck.ready}
-        missing={reqCheck.missing}
-        summaryText={reqCheck.summary}
-      />
+      {/* Статус реквизитов для автовыплат (все данные заполняются в одном месте — в профиле) */}
+      <section id="requisites" className="card !p-5 space-y-3 scroll-mt-24">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="section-title">Данные для получения выплат</h2>
+              {reqCheck.ready ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Готово к выплатам
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Нужно заполнить в профиле
+                </span>
+              )}
+              {wp?.jumpContractorId && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                  Jump.Finance пройден, можете получать автовыплаты
+                </span>
+              )}
+              {wp?.npdStatus === "ACTIVE" && initialTaxStatus !== "IP" && (
+                <span className="badge-success">НПД активен</span>
+              )}
+            </div>
+
+            {reqCheck.ready ? (
+              <div className="text-xs text-black/65 flex flex-wrap gap-x-4 gap-y-1">
+                <span>
+                  Получатель: <b className="text-[#111111]">{user.name}</b>
+                </span>
+                {wp?.inn && (
+                  <span>
+                    ИНН: <b className="font-mono text-[#111111]">{wp.inn}</b>
+                  </span>
+                )}
+                <span>
+                  Куда: <b className="text-[#111111]">{reqCheck.summary}</b>
+                </span>
+              </div>
+            ) : (
+              <p className="text-xs text-black/60">
+                Чтобы автоматически получать выплаты после закрытия смен, заполните в профиле:{" "}
+                <b className="text-[#111111]">{reqCheck.missing.join(", ")}</b>.
+              </p>
+            )}
+          </div>
+
+          <Link
+            href="/profile?edit=1#payout-requisites"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors shrink-0"
+          >
+            {reqCheck.ready ? "Изменить в профиле" : "Заполнить в профиле"}
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </section>
 
       {/* История начислений */}
       <section className="space-y-4">

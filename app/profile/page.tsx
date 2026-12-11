@@ -3,7 +3,13 @@ import { toDateInput } from "@/lib/datetime";
 import { LocationFields } from "@/app/_components/LocationFields";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerPassportFields } from "@/app/_components/WorkerPassportFields";
+import { WorkerPayoutFields } from "@/app/_components/WorkerPayoutFields";
 import { WorkerSkillsField } from "@/app/_components/WorkerSkillsField";
+import {
+  checkWorkerPayoutRequisites,
+  type WorkerPayoutMethod,
+  type WorkerTaxStatus,
+} from "@/lib/domain/finance";
 import { METRO_CITIES } from "@/lib/domain/metro";
 import { FileText, Trash2, Upload, ExternalLink, Lock } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
@@ -54,6 +60,7 @@ export default async function ProfilePage({
     error?: string;
     jump?: string;
     jumpMsg?: string;
+    edit?: string;
   };
 }) {
   const user = await getCurrentUser();
@@ -484,6 +491,25 @@ export default async function ProfilePage({
     MED_BOOK: "Медкнижка",
     OTHER: "Другое",
   };
+  const wp = user.workerProfile;
+  const workerTaxStatus: WorkerTaxStatus =
+    wp?.taxStatus === "IP" ? "IP" : wp?.taxStatus === "IP_NPD" ? "IP_NPD" : "NPD";
+  const workerPayoutMethod: WorkerPayoutMethod =
+    workerTaxStatus === "IP" || wp?.payoutMethod === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "SBP";
+  const payoutCheck = checkWorkerPayoutRequisites({
+    fullName: user.name,
+    inn: wp?.inn,
+    birthDate: wp?.birthDate,
+    passportSeries: wp?.passportSeries,
+    passportNumber: wp?.passportNumber,
+    npdStatus: wp?.npdStatus,
+    taxStatus: workerTaxStatus,
+    payoutMethod: wp?.payoutMethod,
+    payoutPhone: wp?.payoutPhone,
+    payoutBankName: wp?.payoutBankName,
+    payoutBankAccount: wp?.payoutBankAccount,
+    payoutBankBik: wp?.payoutBankBik,
+  });
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
@@ -617,6 +643,7 @@ export default async function ProfilePage({
 
       <WorkerPersonalDataCard
         defaultCollapsed={
+          searchParams.edit !== "1" &&
           searchParams.error !== "consent" &&
           Boolean(
             searchParams.saved === "1" ||
@@ -646,6 +673,9 @@ export default async function ProfilePage({
           taxStatus: user.workerProfile?.taxStatus ?? null,
           npdStatus: user.workerProfile?.npdStatus ?? null,
           jumpContractorId: user.workerProfile?.jumpContractorId ?? null,
+          payoutReady: payoutCheck.ready,
+          payoutMissing: payoutCheck.missing,
+          payoutSummary: payoutCheck.summary,
           skillsSummary: skills.map((s) => {
             const posName = positions.find((p) => p.id === s.positionId)?.name ?? "";
             const gLabel = gradeMeta(s.grade)?.label;
@@ -653,8 +683,16 @@ export default async function ProfilePage({
           }).filter(Boolean),
         }}
       >
-        <form action={saveWorkerOnboarding} className="space-y-4">
+        <form action={saveWorkerOnboarding} className="space-y-5">
           <input type="hidden" name="fromProfile" value="1" />
+          <div className="space-y-1">
+            <div className="text-sm font-semibold text-[#111111]">
+              Контакты и локация
+            </div>
+            <p className="text-xs text-black/55">
+              Видит отель в отклике — нужны для связи, пропуска на объект и подбора ближайших смен.
+            </p>
+          </div>
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label className="label">ФИО полностью</label>
@@ -691,12 +729,31 @@ export default async function ProfilePage({
               Нужен для умного подбора смен рядом с домом — отели и агентства видят расстояние до объекта.
             </p>
           </div>
-          <WorkerPassportFields
-            defaultInn={user.workerProfile?.inn}
-            defaultBirthDate={user.workerProfile?.birthDate}
-            defaultPassportSeries={user.workerProfile?.passportSeries}
-            defaultPassportNumber={user.workerProfile?.passportNumber}
-            defaultMedBookNumber={user.workerProfile?.medBookNumber}
+          <div className="space-y-2 pt-2 border-t border-black/[0.06]">
+            <div>
+              <div className="text-sm font-semibold text-[#111111]">
+                Паспорт и ИНН
+              </div>
+              <p className="text-xs text-black/55">
+                Нужны службе безопасности отеля для допуска на смену и Jump.Finance для проверки статуса СЗ / ИП.
+              </p>
+            </div>
+            <WorkerPassportFields
+              defaultInn={user.workerProfile?.inn}
+              defaultBirthDate={user.workerProfile?.birthDate}
+              defaultPassportSeries={user.workerProfile?.passportSeries}
+              defaultPassportNumber={user.workerProfile?.passportNumber}
+              defaultMedBookNumber={user.workerProfile?.medBookNumber}
+            />
+          </div>
+
+          <WorkerPayoutFields
+            initialTaxStatus={workerTaxStatus}
+            initialMethod={workerPayoutMethod}
+            initialPhone={wp?.payoutPhone ?? user.phone ?? ""}
+            initialBankName={wp?.payoutBankName ?? "Т-Банк (Тинькофф)"}
+            initialBankAccount={wp?.payoutBankAccount ?? ""}
+            initialBankBik={wp?.payoutBankBik ?? ""}
           />
           <div>
             <label className="label">О себе</label>

@@ -17,6 +17,9 @@ interface Props {
     taxStatus: string | null;
     npdStatus: string | null;
     jumpContractorId: string | null;
+    payoutReady: boolean;
+    payoutMissing: string[];
+    payoutSummary: string | null;
     skillsSummary: string[];
   };
   jumpNotice?: {
@@ -127,6 +130,19 @@ export function WorkerPersonalDataCard({
                 </div>
               </div>
             )}
+            <div className="sm:col-span-2">
+              <div className="text-[11px] uppercase text-black/45">Автовыплаты (Jump.Finance)</div>
+              {summary.payoutReady ? (
+                <div className="font-medium text-[#111111]">
+                  {summary.payoutSummary || "Реквизиты заполнены"}
+                </div>
+              ) : (
+                <div className="text-xs text-[#92400E] mt-0.5">
+                  Чтобы получать автовыплаты, дозаполните:{" "}
+                  <b>{summary.payoutMissing.join(", ")}</b>
+                </div>
+              )}
+            </div>
             {summary.skillsSummary.length > 0 && (
               <div className="sm:col-span-2">
                 <div className="text-[11px] uppercase text-black/45 mb-1">Специальности и грейды</div>
@@ -143,14 +159,14 @@ export function WorkerPersonalDataCard({
 
           <div className="pt-2 border-t border-black/[0.06] flex items-center justify-between gap-3 flex-wrap">
             <span className="text-xs text-black/55">
-              Реквизиты счёта или СБП для получения выплат настраиваются в «Моих финансах».
+              Баланс, история начислений и чеки доступны в разделе «Финансы».
             </span>
             <Link
-              href="/finance#requisites"
+              href="/finance"
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4F46E5] hover:underline shrink-0"
             >
               <Wallet className="w-3.5 h-3.5" />
-              Перейти к реквизитам выплат →
+              Открыть «Мои финансы» →
             </Link>
           </div>
         </div>

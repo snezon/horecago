@@ -46,6 +46,36 @@ export async function saveWorkerOnboarding(formData: FormData) {
   const passportSeries = normalizeDigits(String(formData.get("passportSeries") ?? ""), 4) || null;
   const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
   const medBookNumber = String(formData.get("medBookNumber") ?? "").trim().slice(0, 40) || null;
+
+  // Данные для получения автовыплат (сохраняются в той же форме профиля, если переданы)
+  const hasPayoutFieldsInForm =
+    formData.has("taxStatus") || formData.has("payoutMethod");
+  const rawTaxStatus = String(
+    formData.get("taxStatus") ?? user.workerProfile?.taxStatus ?? "NPD",
+  );
+  const taxStatus: "NPD" | "IP_NPD" | "IP" =
+    rawTaxStatus === "IP" ? "IP" : rawTaxStatus === "IP_NPD" ? "IP_NPD" : "NPD";
+  const rawPayoutMethod = String(
+    formData.get("payoutMethod") ?? user.workerProfile?.payoutMethod ?? "SBP",
+  );
+  const payoutMethod =
+    taxStatus === "IP" || rawPayoutMethod === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "SBP";
+  const rawPayoutPhone = String(formData.get("payoutPhone") ?? "").trim();
+  const payoutPhone = hasPayoutFieldsInForm
+    ? rawPayoutPhone
+      ? normalizePhone(rawPayoutPhone) || rawPayoutPhone
+      : null
+    : user.workerProfile?.payoutPhone ?? null;
+  const payoutBankName = hasPayoutFieldsInForm
+    ? String(formData.get("payoutBankName") ?? "").trim().slice(0, 80) || null
+    : user.workerProfile?.payoutBankName ?? null;
+  const payoutBankAccount = hasPayoutFieldsInForm
+    ? normalizeDigits(String(formData.get("payoutBankAccount") ?? ""), 20) || null
+    : user.workerProfile?.payoutBankAccount ?? null;
+  const payoutBankBik = hasPayoutFieldsInForm
+    ? normalizeDigits(String(formData.get("payoutBankBik") ?? ""), 9) || null
+    : user.workerProfile?.payoutBankBik ?? null;
+
   const prevInn = user.workerProfile?.inn ?? null;
   const innChanged = (inn ?? null) !== prevInn;
   let npdStatus: string | undefined;
@@ -58,12 +88,9 @@ export async function saveWorkerOnboarding(formData: FormData) {
       Boolean(user.emailVerifiedAt) ||
       user.email.toLowerCase().endsWith("@miniapp.horecago.local");
     if (canLiveJump) {
-      const taxStatusRaw = user.workerProfile?.taxStatus;
-      const taxStatus =
-        taxStatusRaw === "IP" || taxStatusRaw === "IP_NPD" ? taxStatusRaw : "NPD";
       const jumpRes = await syncContractorToJump({
         fullName: name || user.email,
-        phone,
+        phone: payoutPhone || phone,
         inn,
         taxStatus,
         birthDate,
@@ -145,6 +172,17 @@ export async function saveWorkerOnboarding(formData: FormData) {
         passportSeries,
         passportNumber,
         medBookNumber: effectiveMedBookNumber,
+        ...(hasPayoutFieldsInForm
+          ? {
+              taxStatus,
+              payoutMethod,
+              payoutPhone,
+              payoutBankName,
+              payoutBankAccount,
+              payoutBankBik,
+              jumpRequisiteId: null,
+            }
+          : {}),
         ...(innChanged && !freshJumpSync
           ? { npdStatus: null, jumpContractorId: null }
           : {
@@ -170,6 +208,12 @@ export async function saveWorkerOnboarding(formData: FormData) {
         passportSeries,
         passportNumber,
         medBookNumber: effectiveMedBookNumber,
+        taxStatus,
+        payoutMethod: hasPayoutFieldsInForm ? payoutMethod : null,
+        payoutPhone,
+        payoutBankName,
+        payoutBankAccount,
+        payoutBankBik,
         npdStatus: npdStatus ?? null,
         jumpContractorId: jumpContractorId ?? null,
         metro,
