@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { shiftLabel, formatRub } from "@/lib/datetime";
 import { notify } from "@/lib/domain/notify";
+import { netRateForProvider } from "@/lib/domain/finance";
 
 /**
  * Уведомление при подтверждении выхода (HIRED):
@@ -45,7 +46,7 @@ export async function notifyHired(applicationId: string): Promise<boolean> {
       `Отель «${hotelName}» подтвердил ваш выход на смену «${shift.title}» (${shift.position.name}).`,
       `Когда: ${when}`,
       `Где: ${shift.address}`,
-      `Оплата: ${formatRub(shift.payment)} ₽ за смену`,
+      `Оплата: ${formatRub(netRateForProvider(shift.payment))} ₽ за смену`,
       contactLine,
     ].join("\n"),
     url: `/shift/${shift.id}`,
@@ -59,8 +60,8 @@ export async function notifyHired(applicationId: string): Promise<boolean> {
       select: { userId: true },
     });
     const rateLine = application.quotedHourlyRate
-      ? `Согласованная ставка: ${formatRub(application.quotedHourlyRate)} ₽/ч`
-      : `Оплата смены: ${formatRub(shift.payment)} ₽`;
+      ? `Согласованная ставка (к получению): ${formatRub(netRateForProvider(application.quotedHourlyRate))} ₽/ч`
+      : `Оплата смены (к получению): ${formatRub(netRateForProvider(shift.payment))} ₽`;
 
     await Promise.all(
       agencyMembers.map((m) =>

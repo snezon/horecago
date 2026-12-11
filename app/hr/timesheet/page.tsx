@@ -91,7 +91,7 @@ export default async function TimesheetPage({
           </div>
           <h1 className="text-3xl font-bold text-ink-900">Сверка</h1>
           <p className="text-sm text-ink-500 mt-1">
-            Раздельный учёт по HR-агентствам (УПД и 1С) и самостоятельным исполнителям (прямые выплаты и чеки НПД).
+            Единая сверка подтверждённых часов для расчёта с Horeca.tech: расшифровка по HR-агентствам (УПД) и самостоятельным исполнителям.
           </p>
         </div>
 
@@ -184,16 +184,16 @@ export default async function TimesheetPage({
           </div>
         </div>
         <div className="card !p-4 border-[#C7D2FE] bg-[#EEF2FF]/40">
-          <div className="text-xs uppercase text-[#3730A3]">Самостоятельные (чеки НПД)</div>
+          <div className="text-xs uppercase text-[#3730A3]">Самостоятельные исполнители</div>
           <div className="text-2xl font-bold text-[#111111] mt-1">
-            {formatRub(Math.round(ts.directTotals.totalAmount))} ₽
+            {formatRub(Math.round(ts.directTotals.hotelTotal))} ₽
           </div>
           <div className="text-xs text-[#4338CA] mt-0.5">
-            {ts.directTotals.workersCount} чел. · +10% платформа ({formatRub(Math.round(ts.directTotals.platformCommission))} ₽)
+            {ts.directTotals.workersCount} чел. · {ts.directTotals.totalHours} ч · без доплат сверху
           </div>
         </div>
         <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Итого за период</div>
+          <div className="text-xs uppercase text-ink-500">Итого к оплате Horeca.tech</div>
           <div className="text-2xl font-bold text-ink-900 mt-1">{formatRub(grandTotal)} ₽</div>
           <div className="text-xs text-ink-400 mt-0.5">{ts.totals.shiftsCount} подтверждённых смен</div>
         </div>
@@ -343,10 +343,10 @@ export default async function TimesheetPage({
             <div>
               <div className="flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-[#5250F7]" />
-                <h2 className="section-title">Самостоятельные исполнители · оплата и чеки (НПД)</h2>
+                <h2 className="section-title">Самостоятельные исполнители · расчёты через Horeca.tech</h2>
               </div>
               <p className="text-xs text-ink-500 mt-0.5">
-                Исполнитель получает 100% ставки по чеку НПД (без НДС), комиссия платформы 10% выставляется сверху отдельным УПД / Актом.
+                Отель оплачивает единый счёт Horeca.tech ровно по ставкам смен. Платформа автоматически выплачивает исполнителю (за вычетом агентской комиссии 10%) и получает чек НПД через Jump.Finance.
               </p>
             </div>
             <Link
@@ -390,12 +390,12 @@ export default async function TimesheetPage({
 
                     <div className="text-right">
                       <div className="text-lg font-bold text-ink-900 tabular-nums">
-                        {formatRub(Math.round(w.totalAmount))} ₽
+                        {formatRub(Math.round(w.hotelTotal))} ₽
                       </div>
                       <div className="text-xs text-ink-500">
                         {w.unpaidCount === 0
-                          ? "Все чеки получены"
-                          : `Ждёт оплаты и чека: ${w.unpaidCount}`}
+                          ? "Выплата подтверждена Jump.Finance"
+                          : `К оплате Horeca.tech: ${w.unpaidCount} смен`}
                       </div>
                     </div>
                   </div>
@@ -432,7 +432,7 @@ export default async function TimesheetPage({
                               <td className="py-2 pr-3 text-right tabular-nums">{sh.actualHours} ч</td>
                               <td className="py-2 pr-3 text-right tabular-nums">{formatRub(sh.hourlyRate)} ₽</td>
                               <td className="py-2 pr-3 text-right font-semibold tabular-nums">
-                                {formatRub(Math.round(sh.amount))} ₽
+                                {formatRub(Math.round(sh.hotelTotal))} ₽
                               </td>
                               <td className="py-2 text-right">
                                 {isPaid ? (

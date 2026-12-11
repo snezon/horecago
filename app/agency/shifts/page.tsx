@@ -5,6 +5,7 @@ import { agencyIdsOf } from "@/lib/domain/access";
 import { shiftLabel } from "@/lib/datetime";
 import { plannedHoursOf } from "@/lib/domain/vms";
 import { gradeMeta } from "@/lib/domain/grades";
+import { netRateForProvider, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 import { AgencyShiftsBoard, type AgencyShiftItem } from "./AgencyShiftsBoard";
 
 export const dynamic = "force-dynamic";
@@ -166,11 +167,11 @@ export default async function AgencyShiftsPage({
       shiftEndIso: s.shiftEnd.toISOString(),
       whenLabel: shiftLabel(s.shiftStart, s.shiftEnd),
       hoursCount,
-      hourlyRate: s.hourlyRate,
-      payment: s.payment,
+      hourlyRate: s.hourlyRate ? netRateForProvider(s.hourlyRate, PLATFORM_COMMISSION_PCT) : null,
+      payment: netRateForProvider(s.payment, PLATFORM_COMMISSION_PCT),
       headcount: s.headcount,
       hiredCount: s.hiredCount,
-      commissionPct: link?.commissionPct ?? 3,
+      commissionPct: PLATFORM_COMMISSION_PCT,
       paymentDays: link?.paymentDays ?? 14,
       bucket,
       myApplications: s.applications.map((a) => ({
@@ -179,7 +180,9 @@ export default async function AgencyShiftsPage({
         workerName: a.worker.name || "Исполнитель",
         workerPhone: a.worker.phone,
         status: a.status,
-        quotedHourlyRate: a.quotedHourlyRate,
+        quotedHourlyRate: a.quotedHourlyRate
+          ? netRateForProvider(a.quotedHourlyRate, PLATFORM_COMMISSION_PCT)
+          : null,
         actualHours:
           typeof a.actualMinutes === "number" && a.actualMinutes > 0
             ? Math.round((a.actualMinutes / 60) * 10) / 10

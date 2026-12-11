@@ -109,7 +109,7 @@ export default async function WorkerFinancePage({
         <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Выплаты и реквизиты</div>
         <h1 className="text-3xl font-bold text-ink-900">Мои финансы</h1>
         <p className="text-sm text-ink-500 mt-1">
-          Начисления по сменам: сумма замораживается после подтверждения и становится доступна к выводу сразу после закрытия смены супервайзером.
+          Начисления по сменам указаны к получению на руки (комиссия платформы 10% уже учтена). После закрытия смены супервайзером сумма размораживается и уходит на выплату от Horeca.tech автоматически через Jump.Finance.
         </p>
       </div>
 
@@ -159,7 +159,7 @@ export default async function WorkerFinancePage({
             {formatRub(Math.round(availableTotal))} ₽
           </div>
           <p className="text-xs text-[#4338CA]">
-            {availableCount} смен · 100% ставки, без комиссий · ждёт оплаты от отеля
+            {availableCount} смен · сумма к получению · автоматическая выплата от Horeca.tech
           </p>
         </div>
 
@@ -251,7 +251,7 @@ export default async function WorkerFinancePage({
                         <Wallet className="w-3 h-3" />
                         {r.isAgencyShift
                           ? `Выплата через агентство${r.app.agency?.name ? ` «${r.app.agency.name}»` : ""}`
-                          : "Доступно к выводу · ждёт оплаты отеля"}
+                          : "Доступно к выводу · выплата Horeca.tech (Jump)"}
                       </span>
                     )}
                     {r.stage === "PAID" && (

@@ -417,7 +417,7 @@ export function AgencyShiftsBoard({
             Смены
           </h1>
           <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-            Все открытые заявки от отелей, ресторанов и партнёров, текущие выходы на объект и закрытые смены в табель.
+            Все открытые заявки от отелей и ресторанов. Ставки указаны к получению агентством от Horeca.tech (комиссия 10% уже учтена по оферте).
           </p>
         </div>
 
@@ -1388,7 +1388,7 @@ export function AgencyShiftsBoard({
                     <div className="grid sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-medium text-black/65 mb-1.5">
-                          Ваша ставка, ₽/час *
+                          Ваша ставка к получению, ₽/час *
                         </label>
                         <input
                           name="quotedHourlyRate"
@@ -1396,9 +1396,12 @@ export function AgencyShiftsBoard({
                           min={100}
                           step={1}
                           required
-                          defaultValue={assignShift.hourlyRate ?? 550}
+                          defaultValue={assignShift.hourlyRate ?? 500}
                           className="input !text-sm font-medium"
                         />
+                        <p className="text-[11px] font-light text-black/45 mt-1">
+                          Комиссия Horeca.tech 10% уже вычтена из цены смены.
+                        </p>
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-black/65 mb-1.5">

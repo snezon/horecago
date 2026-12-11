@@ -3,6 +3,11 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { billableHoursOf, effectiveHourlyRate, plannedHoursOf } from "@/lib/domain/vms";
+import {
+  netRateForProvider,
+  PLATFORM_COMMISSION_PCT,
+  splitHotelPayment,
+} from "@/lib/domain/finance";
 import { mskMonthBounds, mskYmd } from "@/lib/datetime";
 import {
   AgencyFinanceBoard,
@@ -150,21 +155,25 @@ export default async function AgencyFinancePage({
             a.shift,
           )
         : Math.round((hasFact ? a.actualMinutes! / 60 : plannedH) * 100) / 100;
-    const hourlyRate = effectiveHourlyRate(
+    const hotelRate = effectiveHourlyRate(
       {
         quotedHourlyRate: a.quotedHourlyRate,
         snapshotHourlyRate: a.snapshotHourlyRate,
       },
       a.shift,
     );
-    const grossAmount = isNoShow ? 0 : roundMoney(hours * hourlyRate);
     const hotelId = a.shift.org?.id || "";
     const hotelLink = hotelId ? linkByHotel.get(hotelId) : undefined;
-    // Используем замороженные на момент найма НДС и комиссию (FIN-2), чтобы экран агентства сходился с табелем/УПД отеля
+    // Единая комиссия Horeca.tech 10% по агентской оферте — удерживается из цены смены,
+    // агентство видит и получает нетто-ставку (−10%) напрямую от Horeca.tech.
     const vatRate = a.snapshotVatRate ?? hotelLink?.vatRate ?? 0;
-    const commissionPct = a.snapshotCommissionPct ?? hotelLink?.commissionPct ?? 3;
+    const commissionPct = PLATFORM_COMMISSION_PCT;
+    const hotelGross = isNoShow ? 0 : roundMoney(hours * hotelRate);
+    const split = splitHotelPayment(hotelGross, commissionPct);
+    const hourlyRate = netRateForProvider(hotelRate, commissionPct);
+    const grossAmount = split.providerAmount;
+    const commissionAmount = split.platformCommission;
     const vatAmount = roundMoney((grossAmount * vatRate) / 100);
-    const commissionAmount = roundMoney((grossAmount * commissionPct) / 100);
 
     let payoutState: AccrualRow["payoutState"];
     if (isNoShow) {
@@ -231,7 +240,7 @@ export default async function AgencyFinancePage({
       contractNumber: l.contractNumber,
       contractDate: l.contractDate,
       vatRate: l.vatRate,
-      commissionPct: l.commissionPct,
+      commissionPct: PLATFORM_COMMISSION_PCT,
       paymentDays: l.paymentDays,
     });
   }
@@ -242,10 +251,10 @@ export default async function AgencyFinancePage({
       hotelTermsMap.set(org.id, {
         hotelId: org.id,
         hotelName: org.name,
-        contractNumber: inactiveLink?.contractNumber ?? "Открытый рынок",
+        contractNumber: inactiveLink?.contractNumber ?? "Оферта Horeca.tech",
         contractDate: inactiveLink?.contractDate ?? null,
         vatRate: inactiveLink?.vatRate ?? 0,
-        commissionPct: inactiveLink?.commissionPct ?? 3,
+        commissionPct: PLATFORM_COMMISSION_PCT,
         paymentDays: inactiveLink?.paymentDays ?? 14,
       });
     }
@@ -269,12 +278,12 @@ export default async function AgencyFinancePage({
     const vatAmount = roundMoney(confirmed.reduce((s, r) => s + r.vatAmount, 0));
     const totalWithVat = roundMoney(baseAmount + vatAmount);
     const commissionAmount = roundMoney(confirmed.reduce((s, r) => s + r.commissionAmount, 0));
-    const netReceivable = Math.max(0, roundMoney(totalWithVat - commissionAmount));
+    // В агентской модели baseAmount уже очищен от 10% комиссии Horeca.tech — к получению идёт 100% суммы агентства
+    const netReceivable = totalWithVat;
 
     const paidBase = roundMoney(paidRows.reduce((s, r) => s + r.grossAmount, 0));
     const paidVat = roundMoney(paidRows.reduce((s, r) => s + r.vatAmount, 0));
-    const paidComm = roundMoney(paidRows.reduce((s, r) => s + r.commissionAmount, 0));
-    const paidNet = Math.max(0, roundMoney(paidBase + paidVat - paidComm));
+    const paidNet = roundMoney(paidBase + paidVat);
     const unpaidNet = Math.max(0, roundMoney(netReceivable - paidNet));
 
     const paymentStatus: HotelPayoutSummary["paymentStatus"] =

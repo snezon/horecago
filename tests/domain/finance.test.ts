@@ -1,20 +1,27 @@
 import { describe, it, expect } from "vitest";
 import {
-  calculateDirectModel1,
+  splitHotelPayment,
+  netRateForProvider,
+  grossRateFromProviderNet,
   checkWorkerPayoutRequisites,
   classifyWorkerEarning,
-  DIRECT_PLATFORM_COMMISSION_PCT,
+  PLATFORM_COMMISSION_PCT,
 } from "@/lib/domain/finance";
 
-describe("finance domain (Модель 1 + балансы + реквизиты Jump)", () => {
-  it("calculateDirectModel1 считает 100% исполнителю и 10% комиссии сверху с отеля", () => {
-    expect(DIRECT_PLATFORM_COMMISSION_PCT).toBe(10);
-    expect(calculateDirectModel1(8500)).toEqual({
-      workerAmount: 8500,
+describe("finance domain (Агентская модель −10% + балансы + реквизиты Jump)", () => {
+  it("splitHotelPayment, netRateForProvider и grossRateFromProviderNet точно делят цену отеля (90% поставщику / 10% платформе)", () => {
+    expect(PLATFORM_COMMISSION_PCT).toBe(10);
+    expect(splitHotelPayment(8500)).toEqual({
+      hotelAmount: 8500,
       commissionPct: 10,
       platformCommission: 850,
-      hotelTotal: 9350,
+      providerAmount: 7650,
     });
+    expect(netRateForProvider(1000)).toBe(900);
+    expect(netRateForProvider(8500)).toBe(7650);
+    // Обратное преобразование без дрейфа округления
+    expect(grossRateFromProviderNet(900, 1000)).toBe(1000);
+    expect(grossRateFromProviderNet(990, 1000)).toBe(1100);
   });
 
   it("checkWorkerPayoutRequisites проверяет все поля для Jump.Finance (СБП и р/с)", () => {
@@ -65,7 +72,7 @@ describe("finance domain (Модель 1 + балансы + реквизиты J
       payment: 8500,
     };
 
-    // До закрытия супервайзером — заморожено (8.5ч * 1000 = 8500)
+    // До закрытия супервайзером — заморожено (8.5ч * 1000 * 0.9 = 7650 ₽, ставка на руки 900 ₽/ч)
     const frozen = classifyWorkerEarning(
       {
         status: "HIRED",
@@ -80,11 +87,11 @@ describe("finance domain (Модель 1 + балансы + реквизиты J
     expect(frozen).toEqual({
       stage: "FROZEN",
       hours: 8.5,
-      hourlyRate: 1000,
-      amount: 8500,
+      hourlyRate: 900,
+      amount: 7650,
     });
 
-    // Супервайзер закрыл по факту 5 часов — доступно к выводу 5000
+    // Супервайзер закрыл по факту 5 часов — доступно к выводу 4500 ₽ (5ч * 900 ₽/ч)
     const available = classifyWorkerEarning(
       {
         status: "HIRED",
@@ -99,11 +106,11 @@ describe("finance domain (Модель 1 + балансы + реквизиты J
     expect(available).toEqual({
       stage: "AVAILABLE",
       hours: 5,
-      hourlyRate: 1000,
-      amount: 5000,
+      hourlyRate: 900,
+      amount: 4500,
     });
 
-    // Отель оплатил — выплачено
+    // Выплачено через Jump.Finance — 4500 ₽
     const paid = classifyWorkerEarning(
       {
         status: "HIRED",
@@ -116,7 +123,7 @@ describe("finance domain (Модель 1 + балансы + реквизиты J
       shift,
     );
     expect(paid.stage).toBe("PAID");
-    expect(paid.amount).toBe(5000);
+    expect(paid.amount).toBe(4500);
 
     // Невыход — CANCELLED (0 ₽)
     const noShow = classifyWorkerEarning(

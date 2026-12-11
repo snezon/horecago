@@ -18,6 +18,7 @@ import { notify } from "@/lib/domain/notify";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { isAgencyPlaceholderEmail, normalizePhone, parseCoord } from "@/lib/format";
+import { grossRateFromProviderNet, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 
 const rateSchema = boundedIntSchema(100, 50_000, 550);
 const headcountSchema = boundedIntSchema(1, 50, 1);
@@ -47,7 +48,9 @@ export async function submitAgencyCandidate(formData: FormData) {
   let homeLng = parseCoord(formData.get("homeLng"));
   // FIN-5: npdStatus и jumpContractorId заполняются только серверной синхронизацией с Jump.Finance, не из FormData
   let npdStatus: string | null = null;
-  const quotedHourlyRate = rateSchema.parse(formData.get("quotedHourlyRate"));
+  // Агентство видит и вводит нетто-ставку (за вычетом 10% комиссии Horeca.tech);
+  // в базе храним ставку отеля (gross), чтобы расчёты отеля и выплата агентству совпадали без потерь.
+  const providerNetRate = rateSchema.parse(formData.get("quotedHourlyRate"));
   const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
 
   const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
@@ -59,6 +62,11 @@ export async function submitAgencyCandidate(formData: FormData) {
   ) {
     redirect("/agency/shifts?error=shift_closed");
   }
+  const quotedHourlyRate = grossRateFromProviderNet(
+    providerNetRate,
+    shift.hourlyRate,
+    PLATFORM_COMMISSION_PCT,
+  );
 
   if (shift.orgId) {
     const existingLink = await prisma.hotelAgencyLink.findUnique({

@@ -128,7 +128,7 @@ export default async function AdminOrgsPage() {
             </div>
             <div>
               <label className="label">Комиссия (%)</label>
-              <input name="commissionPct" type="number" step="0.5" min="0" max="30" defaultValue="3" className="input" />
+              <input name="commissionPct" type="number" step="0.5" min="0" max="30" defaultValue="10" className="input" />
             </div>
             <div className="sm:col-span-2">
               <label className="label">Номер договора</label>

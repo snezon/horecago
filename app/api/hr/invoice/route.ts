@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
-import { DIRECT_PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
+import { PLATFORM_COMMISSION_PCT, splitHotelPayment } from "@/lib/domain/finance";
 import {
   formatRub,
   mskMonthBounds,
@@ -44,11 +44,18 @@ export async function GET(req: Request) {
   const fromStr = mskYmd(from);
   const toStr = mskYmd(to);
 
-  const workerAmount = onlyUnpaid ? ts.directTotals.unpaidAmount : ts.directTotals.totalAmount;
-  const commissionAmount = onlyUnpaid
-    ? ts.directTotals.unpaidCommission
-    : ts.directTotals.platformCommission;
-  const grandTotal = Math.round((workerAmount + commissionAmount) * 100) / 100;
+  // Единый счёт Horeca.tech включает все закрытые смены за период (и самостоятельных, и через HR-агентства)
+  // ровно по ставкам отеля, без доплат сверху — агентская комиссия 10% уже включена в стоимость.
+  const billableDetails = ts.details.filter(
+    (d) => d.actualHours > 0 && (!onlyUnpaid ? true : d.payoutStatus !== "PAID"),
+  );
+  const directDetails = billableDetails.filter((d) => d.agencyId === null);
+  const agencyDetails = billableDetails.filter((d) => d.agencyId !== null);
+
+  const directHotelSum = Math.round(directDetails.reduce((s, d) => s + d.subtotal, 0) * 100) / 100;
+  const agencyHotelSum = Math.round(agencyDetails.reduce((s, d) => s + d.totalWithVat, 0) * 100) / 100;
+  const grandTotal = Math.round((directHotelSum + agencyHotelSum) * 100) / 100;
+  const agentSplit = splitHotelPayment(grandTotal, PLATFORM_COMMISSION_PCT);
 
   const invoiceNum = `HT-${fromStr.replace(/-/g, "")}-${ctx.org.id.slice(-4).toUpperCase()}`;
   const todayRu = now.toLocaleDateString("ru-RU", {
@@ -58,26 +65,21 @@ export async function GET(req: Request) {
     timeZone: "Europe/Moscow",
   });
 
-  const detailRows = ts.directWorkers
-    .flatMap((w) =>
-      w.shifts
-        .filter((sh) => (!onlyUnpaid ? true : sh.payoutStatus !== "PAID"))
-        .map((sh) => ({
-          workerName: w.workerName,
-          workerInn: w.workerInn || "не указан",
-          date: sh.date.toLocaleDateString("ru-RU", {
-            day: "2-digit",
-            month: "2-digit",
-            year: "numeric",
-            timeZone: "Europe/Moscow",
-          }),
-          position: sh.positionName,
-          hours: sh.actualHours,
-          rate: sh.hourlyRate,
-          amount: sh.amount,
-          commission: sh.platformCommission,
-        })),
-    );
+  const detailRows = billableDetails.map((d) => ({
+    workerName: d.workerName,
+    sourceLabel: d.agencyId ? `Агентство «${d.agencyName}»` : `Самостоятельный (${d.workerInn || "ИНН не указан"})`,
+    date: d.date.toLocaleDateString("ru-RU", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: "Europe/Moscow",
+    }),
+    position: d.positionName,
+    department: d.departmentName,
+    hours: d.actualHours,
+    rate: d.hourlyRate,
+    total: d.agencyId ? d.totalWithVat : d.subtotal,
+  }));
 
   const payerName = ctx.org.legalName || ctx.org.name;
   const payerDetails = [
@@ -142,7 +144,7 @@ export async function GET(req: Request) {
       </div>
       <div class="meta-row">
         <div class="meta-k">Основание:</div>
-        <div>Агентский договор / оферта платформы Horeca.tech (Модель 1: выплата самозанятым исполнителям + вознаграждение платформы ${DIRECT_PLATFORM_COMMISSION_PCT}%)</div>
+        <div>Агентский договор-оферта Horeca.tech (единый платёжный агент: организация расчётов с исполнителями и HR-агентствами; агентское вознаграждение ${PLATFORM_COMMISSION_PCT}% включено в стоимость)</div>
       </div>
     </div>
 
@@ -158,22 +160,22 @@ export async function GET(req: Request) {
       <tbody>
         <tr>
           <td>1</td>
-          <td>Транзитные средства на выплату самостоятельным исполнителям (самозанятым, НПД) за закрытые смены (${escHtml(fromStr)} — ${escHtml(toStr)}). Без НДС — чеки НПД формируются на ИНН заказчика через Jump.Finance.</td>
+          <td>Возмещение расходов по привлечению персонала (исполнители НПД и HR-агентства) за закрытые смены (${escHtml(fromStr)} — ${escHtml(toStr)}) по реестру агента Horeca.tech.</td>
           <td class="num">${detailRows.length} смен</td>
-          <td class="num">${fmtMoney(workerAmount)}</td>
+          <td class="num">${fmtMoney(agentSplit.providerAmount)}</td>
         </tr>
         <tr>
           <td>2</td>
-          <td>Вознаграждение платформы Horeca.tech (${DIRECT_PLATFORM_COMMISSION_PCT}% от суммы выплат самостоятельным исполнителям). Без НДС (УСН) — закрывается УПД / Актом в ЭДО.</td>
+          <td>Агентское вознаграждение Horeca.tech (${PLATFORM_COMMISSION_PCT}% включено в цену смен, без доплат сверх ставки отеля). Без НДС (УСН).</td>
           <td class="num">1 усл.</td>
-          <td class="num">${fmtMoney(commissionAmount)}</td>
+          <td class="num">${fmtMoney(agentSplit.platformCommission)}</td>
         </tr>
       </tbody>
     </table>
 
     <div class="totals">
-      <div><span>Выплата исполнителям (НПД):</span><b>${fmtMoney(workerAmount)} ₽</b></div>
-      <div><span>Комиссия платформы (${DIRECT_PLATFORM_COMMISSION_PCT}%):</span><b>${fmtMoney(commissionAmount)} ₽</b></div>
+      <div><span>Возмещение расходов (транзит):</span><b>${fmtMoney(agentSplit.providerAmount)} ₽</b></div>
+      <div><span>Агентское вознаграждение (${PLATFORM_COMMISSION_PCT}% внутри):</span><b>${fmtMoney(agentSplit.platformCommission)} ₽</b></div>
       <div><span>НДС:</span><b>Без НДС</b></div>
       <div class="grand"><span>Итого к оплате с р/с:</span><span>${fmtMoney(grandTotal)} ₽</span></div>
     </div>
@@ -181,17 +183,16 @@ export async function GET(req: Request) {
     ${
       detailRows.length > 0
         ? `
-    <h2 style="font-size:14px;margin-top:28px;margin-bottom:6px;">Реестр закрытых смен самостоятельных исполнителей</h2>
+    <h2 style="font-size:14px;margin-top:28px;margin-bottom:6px;">Реестр закрытых смен за период (${escHtml(fromStr)} — ${escHtml(toStr)})</h2>
     <table>
       <thead>
         <tr>
           <th>Дата</th>
-          <th>Исполнитель (ИНН)</th>
-          <th>Должность</th>
+          <th>Исполнитель / источник</th>
+          <th>Должность · ЦФО</th>
           <th class="num">Часы</th>
-          <th class="num">Ставка</th>
-          <th class="num">Исполнителю</th>
-          <th class="num">Комиссия ${DIRECT_PLATFORM_COMMISSION_PCT}%</th>
+          <th class="num">Ставка отеля</th>
+          <th class="num">Сумма</th>
         </tr>
       </thead>
       <tbody>
@@ -199,22 +200,21 @@ export async function GET(req: Request) {
           .map(
             (r) => `<tr>
           <td>${escHtml(r.date)}</td>
-          <td>${escHtml(r.workerName)} <span style="color:#666;">(${escHtml(r.workerInn)})</span></td>
-          <td>${escHtml(r.position)}</td>
+          <td>${escHtml(r.workerName)}<div style="color:#666;font-size:11px;">${escHtml(r.sourceLabel)}</div></td>
+          <td>${escHtml(r.position)} <span style="color:#666;">· ${escHtml(r.department)}</span></td>
           <td class="num">${r.hours} ч</td>
           <td class="num">${formatRub(r.rate)} ₽</td>
-          <td class="num">${fmtMoney(r.amount)} ₽</td>
-          <td class="num">${fmtMoney(r.commission)} ₽</td>
+          <td class="num"><b>${fmtMoney(r.total)} ₽</b></td>
         </tr>`,
           )
           .join("")}
       </tbody>
     </table>`
-        : `<div class="note">За выбранный период нет неоплаченных закрытых смен самостоятельных исполнителей.</div>`
+        : `<div class="note">За выбранный период нет неоплаченных закрытых смен.</div>`
     }
 
     <div class="note">
-      <b>Закрывающие документы для бухгалтерии:</b> после зачисления средств с расчётного счёта на номинальный счёт Jump.Finance исполнители получают 100% ставки, в ФНС автоматически формируются чеки НПД на ИНН вашей организации, а платформа Horeca.tech направляет УПД / Акт на сумму вознаграждения (${fmtMoney(commissionAmount)} ₽) в ЭДО (Контур.Диадок).
+      <b>Назначение платежа для банка:</b> «Оплата по счёту № ${escHtml(invoiceNum)} от ${escHtml(todayRu)} по агентской оферте Horeca.tech за период ${escHtml(fromStr)}—${escHtml(toStr)}. Без НДС». После зачисления средств банковский API и Jump.Finance автоматически обновляют статус смен. Отчёт агента и закрывающие документы направляются в ЭДО (Контур.Диадок).
     </div>
   </div>
 </body>

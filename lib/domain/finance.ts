@@ -1,8 +1,10 @@
 import { validateRussianInn } from "./verification";
 import { billableHoursOf, effectiveHourlyRate, plannedHoursOf } from "./vms";
 
-/** Модель 1: комиссия платформы 10% сверху с отеля по самостоятельным исполнителям (НПД). */
-export const DIRECT_PLATFORM_COMMISSION_PCT = 10;
+/** Единая комиссия Horeca.tech по агентской оферте (10%) — удерживается из ставки смены для исполнителей и HR-агентств. */
+export const PLATFORM_COMMISSION_PCT = 10;
+/** Алиас для обратной совместимости. */
+export const DIRECT_PLATFORM_COMMISSION_PCT = PLATFORM_COMMISSION_PCT;
 
 export type WorkerPayoutMethod = "SBP" | "BANK_ACCOUNT";
 
@@ -27,29 +29,87 @@ export function roundRub(n: number): number {
 }
 
 /**
- * Расчёт по Модели 1 (самостоятельный исполнитель НПД):
- * - Исполнитель получает 100% ставки (чек НПД на ИНН отеля на всю сумму `workerAmount`).
- * - Платформа выставляет отелю УПД / Акт на комиссию `10%` сверху (`platformCommission`).
- * - Итого с р/с отеля = `workerAmount + platformCommission`.
+ * Сумма/ставка, которую видят и получают исполнитель или HR-агентство
+ * после удержания единой комиссии платформы (по умолчанию 10%).
+ * Округляется до целых рублей для чистого отображения в ленте и карточках.
  */
-export function calculateDirectModel1(
-  workerAmount: number,
-  commissionPct: number = DIRECT_PLATFORM_COMMISSION_PCT,
+export function netRateForProvider(
+  hotelRateOrPayment: number,
+  commissionPct: number = PLATFORM_COMMISSION_PCT,
+): number {
+  const clean = Math.max(0, Number.isFinite(hotelRateOrPayment) ? hotelRateOrPayment : 0);
+  const pct =
+    Number.isFinite(commissionPct) && commissionPct >= 0 && commissionPct <= 100
+      ? commissionPct
+      : PLATFORM_COMMISSION_PCT;
+  return Math.round((clean * (100 - pct)) / 100);
+}
+
+/**
+ * Точный денежный расчёт (до копеек) суммы к выплате исполнителю/агентству
+ * из валовой суммы отеля за вычетом комиссии платформы.
+ */
+export function netAfterCommission(
+  hotelGrossAmount: number,
+  commissionPct: number = PLATFORM_COMMISSION_PCT,
+): number {
+  const { providerAmount } = splitHotelPayment(hotelGrossAmount, commissionPct);
+  return providerAmount;
+}
+
+/**
+ * Обратное преобразование: из нетто-ставки, которую указал поставщик (агентство),
+ * восстанавливает ставку для отеля (gross) с учётом комиссии платформы.
+ * Если поставщик оставил ставку равной `netRateForProvider(shiftHotelRate)` — возвращаем точную ставку отеля без дрейфа округления.
+ */
+export function grossRateFromProviderNet(
+  providerNetRate: number,
+  shiftHotelRate?: number | null,
+  commissionPct: number = PLATFORM_COMMISSION_PCT,
+): number {
+  const cleanNet = Math.max(0, Math.round(providerNetRate));
+  const pct =
+    Number.isFinite(commissionPct) && commissionPct >= 0 && commissionPct < 100
+      ? commissionPct
+      : PLATFORM_COMMISSION_PCT;
+  if (
+    typeof shiftHotelRate === "number" &&
+    shiftHotelRate > 0 &&
+    netRateForProvider(shiftHotelRate, pct) === cleanNet
+  ) {
+    return Math.round(shiftHotelRate);
+  }
+  return Math.round((cleanNet * 100) / (100 - pct));
+}
+
+/**
+ * Расчёт по агентской модели Horeca.tech (комиссия 10% внутри ставки отеля):
+ * - Отель платит Horeca.tech ровно `hotelAmount` (100% цены смены, без доплат сверху).
+ * - Horeca.tech удерживает агентскую комиссию `10%` (`platformCommission`).
+ * - Исполнитель (НПД) или HR-агентство видит и получает `providerAmount` (90% от цены отеля)
+ *   и оформляет чек НПД / УПД на эту сумму.
+ */
+export function splitHotelPayment(
+  hotelAmount: number,
+  commissionPct: number = PLATFORM_COMMISSION_PCT,
 ): {
-  workerAmount: number;
+  hotelAmount: number;
   commissionPct: number;
   platformCommission: number;
-  hotelTotal: number;
+  providerAmount: number;
 } {
-  const cleanWorker = roundRub(Math.max(0, workerAmount));
-  const pct = Number.isFinite(commissionPct) && commissionPct >= 0 ? commissionPct : DIRECT_PLATFORM_COMMISSION_PCT;
-  const platformCommission = roundRub((cleanWorker * pct) / 100);
-  const hotelTotal = roundRub(cleanWorker + platformCommission);
+  const cleanHotel = roundRub(Math.max(0, hotelAmount));
+  const pct =
+    Number.isFinite(commissionPct) && commissionPct >= 0 && commissionPct <= 100
+      ? commissionPct
+      : PLATFORM_COMMISSION_PCT;
+  const platformCommission = roundRub((cleanHotel * pct) / 100);
+  const providerAmount = roundRub(Math.max(0, cleanHotel - platformCommission));
   return {
-    workerAmount: cleanWorker,
+    hotelAmount: cleanHotel,
     commissionPct: pct,
     platformCommission,
-    hotelTotal,
+    providerAmount,
   };
 }
 
@@ -134,10 +194,10 @@ export function checkWorkerPayoutRequisites(
 export type WorkerEarningStage = "FROZEN" | "AVAILABLE" | "PAID" | "CANCELLED";
 
 /**
- * Определяет статус начисления исполнителя по смене:
+ * Определяет статус начисления исполнителя по смене (в нетто-сумме за вычетом 10% комиссии Horeca.tech):
  * - FROZEN: смена подтверждена (HIRED), но ещё не закрыта супервайзером — сумма заморожена по плану.
- * - AVAILABLE: смена закрыта супервайзером (`actualHours > 0`), доступна к выплате (ждёт оплату от отеля).
- * - PAID: смена оплачена (`payoutStatus === "PAID"`).
+ * - AVAILABLE: смена закрыта супервайзером (`actualHours > 0`), доступна к автоматической выплате от Horeca.tech.
+ * - PAID: смена оплачена (`payoutStatus === "PAID"`), подтверждено Jump.Finance / банком.
  * - CANCELLED: смена отменена или невыход (`NO_SHOW` / 0 часов).
  */
 export function classifyWorkerEarning(
@@ -149,6 +209,7 @@ export function classifyWorkerEarning(
     payoutStatus: string;
     quotedHourlyRate: number | null;
     snapshotHourlyRate?: number | null;
+    snapshotCommissionPct?: number | null;
   },
   shift: {
     status: string;
@@ -169,25 +230,29 @@ export function classifyWorkerEarning(
     return { stage: "CANCELLED", hours: 0, hourlyRate: 0, amount: 0 };
   }
 
-  const rate = effectiveHourlyRate(app, shift);
+  const commissionPct = app.snapshotCommissionPct ?? PLATFORM_COMMISSION_PCT;
+  const hotelRate = effectiveHourlyRate(app, shift);
+  const workerRate = netRateForProvider(hotelRate, commissionPct);
   const isClosedBySupervisor = Boolean(app.supervisorConfirmedAt || app.outcome === "SHOWED");
 
   if (!isClosedBySupervisor) {
     const planned = plannedHoursOf(shift);
-    const amount = rate > 0 ? roundRub(planned * rate) : Math.max(0, shift.payment);
-    return { stage: "FROZEN", hours: planned, hourlyRate: rate, amount };
+    const gross = hotelRate > 0 ? roundRub(planned * hotelRate) : Math.max(0, shift.payment);
+    const amount = netAfterCommission(gross, commissionPct);
+    return { stage: "FROZEN", hours: planned, hourlyRate: workerRate, amount };
   }
 
   const actualHours = billableHoursOf(app, shift);
   if (actualHours <= 0) {
-    return { stage: "CANCELLED", hours: 0, hourlyRate: rate, amount: 0 };
+    return { stage: "CANCELLED", hours: 0, hourlyRate: workerRate, amount: 0 };
   }
 
-  const amount = roundRub(actualHours * rate);
+  const gross = roundRub(actualHours * hotelRate);
+  const amount = netAfterCommission(gross, commissionPct);
   return {
     stage: app.payoutStatus === "PAID" ? "PAID" : "AVAILABLE",
     hours: actualHours,
-    hourlyRate: rate,
+    hourlyRate: workerRate,
     amount,
   };
 }

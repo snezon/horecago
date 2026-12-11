@@ -337,12 +337,9 @@ export async function buildHotelTimesheet(params: {
 
     const link = app.agencyId ? linkByAgencyId.get(app.agencyId) : undefined;
     // Используем замороженный на момент найма финансовый снапшот (если есть),
-    // иначе откатываемся к текущему договору или стандарту открытого рынка (НДС 0%, комиссия 3%/12%).
+    // иначе откатываемся к текущему договору или единой агентской ставке платформы 10%.
     const vatRate = app.snapshotVatRate ?? link?.vatRate ?? 0;
-    const commissionPct =
-      app.snapshotCommissionPct ??
-      link?.commissionPct ??
-      (app.payoutChannel === "JUMP_DIRECT" ? 10 : 3);
+    const commissionPct = app.snapshotCommissionPct ?? link?.commissionPct ?? 10;
 
     const subtotal = roundMoney(actualHours * hourlyRate);
     const vatAmount = roundMoney((subtotal * vatRate) / 100);
@@ -398,11 +395,14 @@ export async function buildHotelTimesheet(params: {
 
     if (actualHours <= 0) continue;
 
-    // Самостоятельные исполнители (не от HR-агентства) — Модель 1 (100% исполнителю по чеку НПД + 10% комиссия платформы сверху с отеля)
+    // Самостоятельные исполнители (не от HR-агентства) — агентская модель Horeca.tech:
+    // отель платит Horeca.tech ровно ставку смены (`subtotal`), платформа удерживает 10%,
+    // исполнитель получает 90% (`workerNetAmount`) через Jump.Finance и пробивает чек НПД на Horeca.tech.
     if (!app.agencyId) {
       const wp = app.worker.workerProfile;
-      const directCommission = roundMoney((subtotal * 10) / 100);
-      const directHotelTotal = roundMoney(subtotal + directCommission);
+      const directCommission = roundMoney((subtotal * commissionPct) / 100);
+      const workerNetAmount = roundMoney(Math.max(0, subtotal - directCommission));
+      const directHotelTotal = subtotal;
       let dw = directWorkerBuckets.get(app.workerId);
       if (!dw) {
         const hasInn = Boolean(wp?.inn && wp.inn.replace(/\D/g, "").length === 12);
@@ -454,7 +454,7 @@ export async function buildHotelTimesheet(params: {
       }
       dw.shiftsCount += 1;
       dw.totalHours = roundMoney(dw.totalHours + actualHours);
-      dw.totalAmount = roundMoney(dw.totalAmount + subtotal);
+      dw.totalAmount = roundMoney(dw.totalAmount + workerNetAmount);
       dw.platformCommission = roundMoney(dw.platformCommission + directCommission);
       dw.hotelTotal = roundMoney(dw.hotelTotal + directHotelTotal);
       if (app.payoutStatus === "PAID") dw.paidCount += 1;
@@ -467,7 +467,7 @@ export async function buildHotelTimesheet(params: {
         positionName: shift.position.name,
         actualHours,
         hourlyRate,
-        amount: subtotal,
+        amount: workerNetAmount,
         platformCommission: directCommission,
         hotelTotal: directHotelTotal,
         payoutStatus: app.payoutStatus,

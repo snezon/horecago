@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { plural } from "@/lib/domain/seats";
 import { shiftLabel, formatRub } from "@/lib/datetime";
 import { isShiftExpired } from "@/lib/domain/feed-days";
+import { netRateForProvider } from "@/lib/domain/finance";
 import { overlaps } from "@/lib/domain/availability";
 import { acceptInvitation, declineInvitation } from "./actions";
 import { WorkerCalendar, type WorkerCalendarItem } from "./WorkerCalendar";
@@ -203,7 +204,7 @@ function InvitationCard({ a }: { a: any }) {
             </span>
             <span className="inline-flex items-center gap-1.5 text-ink-900 font-medium">
               <Wallet className="w-3.5 h-3.5 text-accent-500" />
-              {formatRub(a.shift.payment)} ₽
+              {formatRub(netRateForProvider(a.shift.payment))} ₽
             </span>
             <span className="inline-flex items-center gap-1.5 text-ink-700">
               <Building2 className="w-3.5 h-3.5 text-ink-400" />
@@ -276,7 +277,7 @@ function MyAppCard({ a }: { a: any }) {
               </span>
               <span className="inline-flex items-center gap-1.5 text-ink-900 font-medium">
                 <Wallet className="w-3.5 h-3.5 text-accent-500" />
-                {formatRub(a.shift.payment)} ₽
+                {formatRub(netRateForProvider(a.shift.payment))} ₽
               </span>
               <span className="inline-flex items-center gap-1.5 text-ink-700">
                 <Building2 className="w-3.5 h-3.5 text-ink-400" />

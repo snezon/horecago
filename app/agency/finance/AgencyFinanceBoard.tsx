@@ -158,7 +158,7 @@ export function AgencyFinanceBoard({
             Финансы и документы
           </h1>
           <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-            Что начислено, что подтверждено банком / Jump.Finance и готовые УПД 5.03 для Диадока. Статусы оплат синхронизируются автоматически.
+            Выплаты поступают от Horeca.tech (комиссия 10% уже учтена в ставках смен по оферте). Статусы оплат синхронизируются автоматически по API банка / Jump.Finance.
           </p>
         </div>
 
@@ -197,16 +197,16 @@ export function AgencyFinanceBoard({
             {formatRub(totals.totalPaidNet)} ₽
           </div>
           <div className="text-[11px] font-light text-black/45 mt-0.5">
-            Поступило от отелей
+            Поступило от Horeca.tech
           </div>
         </div>
 
         <div className="lg:px-6">
-          <div className="text-xs font-light text-black/50">Комиссия Horeca.tech</div>
+          <div className="text-xs font-light text-black/50">Комиссия Horeca.tech (10%)</div>
           <div className="text-2xl font-medium text-[#111111] mt-1 tabular-nums">
             {formatRub(totals.totalCommission)} ₽
           </div>
-          <div className="text-[11px] font-light text-black/45 mt-0.5">По условиям договоров</div>
+          <div className="text-[11px] font-light text-black/45 mt-0.5">Уже удержана из цены смен</div>
         </div>
 
         <div className="lg:pl-6">

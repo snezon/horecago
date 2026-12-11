@@ -13,6 +13,7 @@ import { REVIEW_WINDOW_DAYS } from "@/lib/domain/reviews";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { isShiftExpired } from "@/lib/domain/feed-days";
 import { checkGradeEligibility, gradeMeta } from "@/lib/domain/grades";
+import { netRateForProvider } from "@/lib/domain/finance";
 import { findOverlappingHiredShift } from "@/lib/domain/availability";
 import { shiftLabel } from "@/lib/datetime";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
@@ -193,7 +194,10 @@ export default async function ShiftPage({
           <InfoRow
             icon={<Wallet className="w-4 h-4 text-accent-500" />}
             label="Оплата"
-            value={`${paymentSummary(shift)}${shift.paymentNote ? " " + shift.paymentNote : ""}`}
+            value={`${paymentSummary({
+              ...shift,
+              payment: myHotelMembership ? shift.payment : netRateForProvider(shift.payment),
+            })}${shift.paymentNote ? " " + shift.paymentNote : ""}`}
             bold
           />
           <InfoRow icon={<MapPin className="w-4 h-4 text-ink-400" />} label="Адрес" value={shift.address} />

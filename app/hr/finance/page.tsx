@@ -16,7 +16,7 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
-import { DIRECT_PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
+import { PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 import {
   formatRub,
   mskMonthBounds,
@@ -51,17 +51,25 @@ export default async function HotelFinancePage({
   const toStr = mskYmd(to);
 
   const ts = await buildHotelTimesheet({ orgId: ctx.org.id, from, to });
+  const unifiedHotelTotal = Math.round(ts.directTotals.hotelTotal + ts.agencyTotals.totalWithVat);
+  const unifiedUnpaidTotal = Math.round(
+    ts.directTotals.unpaidHotelTotal +
+      ts.details
+        .filter((d) => d.agencyId !== null && d.actualHours > 0 && d.payoutStatus !== "PAID")
+        .reduce((s, d) => s + d.totalWithVat, 0),
+  );
+  const unifiedPaidTotal = Math.max(0, unifiedHotelTotal - unifiedUnpaidTotal);
 
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">
-            Оплата смен и закрывающие документы
+            Единый расчётный центр Horeca.tech
           </div>
           <h1 className="text-3xl font-bold text-ink-900">Финансы отеля</h1>
           <p className="text-sm text-ink-500 mt-1">
-            Безналичная оплата закрытых смен с расчётного счёта: самостоятельным исполнителям (через Jump.Finance · чеки НПД + {DIRECT_PLATFORM_COMMISSION_PCT}% комиссия платформы по УПД) и HR-агентствам по УПД.
+            Отель оплачивает единый счёт с расчётного счёта на Horeca.tech ровно по ставкам смен (без доплат сверху). Выплаты исполнителям (Jump.Finance) и HR-агентствам платформа проводит автоматически.
           </p>
         </div>
 
@@ -73,7 +81,7 @@ export default async function HotelFinancePage({
             className="btn-primary !py-2.5 !px-4 text-sm"
           >
             <FileText className="w-4 h-4" />
-            Сформировать счёт на оплату с р/с
+            Сформировать единый счёт с р/с
           </a>
           <Link href={`/hr/timesheet?from=${fromStr}&to=${toStr}`} className="btn-secondary !py-2.5 !px-4 text-sm">
             Открыть сверку
@@ -101,42 +109,40 @@ export default async function HotelFinancePage({
         </div>
       </form>
 
-      {/* 4 KPI-карточки по Модели 1 */}
+      {/* 4 KPI-карточки единого расчёта с Horeca.tech */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Самостоятельным (чеки НПД)</div>
-          <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
-            {formatRub(Math.round(ts.directTotals.totalAmount))} ₽
-          </div>
-          <div className="text-xs text-ink-500 mt-0.5">
-            К оплате сейчас: {formatRub(Math.round(ts.directTotals.unpaidAmount))} ₽
-          </div>
-        </div>
-
         <div className="card !p-4 border-[#C7D2FE] bg-[#EEF2FF]/45">
-          <div className="text-xs uppercase text-[#3730A3]">
-            Комиссия Horeca.tech ({DIRECT_PLATFORM_COMMISSION_PCT}%)
-          </div>
+          <div className="text-xs uppercase text-[#3730A3]">Итого к оплате Horeca.tech</div>
           <div className="text-2xl font-bold text-[#111111] mt-1 tabular-nums">
-            {formatRub(Math.round(ts.directTotals.platformCommission))} ₽
+            {formatRub(unifiedHotelTotal)} ₽
           </div>
           <div className="text-xs text-[#4338CA] mt-0.5">
-            сверху по УПД / Акту от платформы
+            ровно по ставкам смен · комиссия {PLATFORM_COMMISSION_PCT}% внутри
           </div>
         </div>
 
         <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Итого с р/с (прямые)</div>
+          <div className="text-xs uppercase text-ink-500">Ожидает оплаты по счёту</div>
+          <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
+            {formatRub(unifiedUnpaidTotal)} ₽
+          </div>
+          <div className="text-xs text-ink-500 mt-0.5">
+            Оплачено: {formatRub(unifiedPaidTotal)} ₽
+          </div>
+        </div>
+
+        <div className="card !p-4">
+          <div className="text-xs uppercase text-ink-500">Самостоятельные исполнители</div>
           <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
             {formatRub(Math.round(ts.directTotals.hotelTotal))} ₽
           </div>
           <div className="text-xs text-ink-500 mt-0.5">
-            Неоплачено: {formatRub(Math.round(ts.directTotals.unpaidHotelTotal))} ₽
+            {ts.directTotals.workersCount} чел. · {ts.directTotals.totalHours} ч
           </div>
         </div>
 
         <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">HR-агентства (УПД с НДС)</div>
+          <div className="text-xs uppercase text-ink-500">Через HR-агентства</div>
           <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
             {formatRub(Math.round(ts.agencyTotals.totalWithVat))} ₽
           </div>
@@ -151,10 +157,10 @@ export default async function HotelFinancePage({
         <div className="space-y-1">
           <div className="text-sm font-medium text-[#111111] flex items-center gap-2">
             <CreditCard className="w-4 h-4 text-[#5250F7]" />
-            Автоматическая синхронизация выплат (Банк API + Jump.Finance)
+            Единый платёжный агент Horeca.tech (Банк API + Jump.Finance)
           </div>
           <p className="text-xs font-light text-black/65 max-w-2xl leading-relaxed">
-            Бухгалтерия отеля оплачивает счёт с расчётного счёта юрлица (транзит на выплаты самозанятым + {DIRECT_PLATFORM_COMMISSION_PCT}% комиссия платформы). Статус «Выплачено» и чек НПД проставляются строго автоматически после подтверждения поступления от банка и проведения выплаты в Jump.Finance — ручной отметки нет.
+            Бухгалтерия отеля оплачивает один счёт с р/с на Horeca.tech по агентской оферте — без доплат сверх ставки смены. Все расчёты с самозанятыми (Jump.Finance) и HR-агентствами, а также обновление статусов оплаты идут автоматически по API банка и Jump — ручных отметок нет.
           </p>
         </div>
         <a
@@ -164,15 +170,15 @@ export default async function HotelFinancePage({
           className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors shrink-0"
         >
           <FileText className="w-3.5 h-3.5" />
-          Скачать счёт (PDF / печать)
+          Скачать единый счёт (PDF)
         </a>
       </div>
 
-      {/* Контур 1: Оплата самостоятельным исполнителям */}
+      {/* Контур 1: Расшифровка по самостоятельным исполнителям */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Receipt className="w-4 h-4 text-[#5250F7]" />
-          <h2 className="section-title">Оплата самостоятельным исполнителям (Модель 1)</h2>
+          <h2 className="section-title">Самостоятельные исполнители · расчёты через Horeca.tech</h2>
         </div>
 
         {ts.directWorkers.length === 0 ? (
@@ -219,18 +225,18 @@ export default async function HotelFinancePage({
 
                     <div className="text-right">
                       <div className="text-xs text-ink-500">
-                        Исполнителю {formatRub(Math.round(w.totalAmount))} ₽ + {DIRECT_PLATFORM_COMMISSION_PCT}% ({formatRub(Math.round(w.platformCommission))} ₽)
+                        {w.totalHours} ч · без доплат сверху (комиссия агента {PLATFORM_COMMISSION_PCT}% включена)
                       </div>
                       <div className="text-lg font-bold text-ink-900 tabular-nums">
-                        Итого с р/с: {formatRub(Math.round(w.hotelTotal))} ₽
+                        К оплате Horeca.tech: {formatRub(Math.round(w.hotelTotal))} ₽
                       </div>
                       {unpaidShifts.length > 0 ? (
                         <div className="text-xs text-[#4338CA] mt-0.5 tabular-nums">
-                          Ожидает оплаты по счёту: {formatRub(Math.round(unpaidHotelSum))} ₽
+                          В счёте к оплате: {formatRub(Math.round(unpaidHotelSum))} ₽
                         </div>
                       ) : (
                         <div className="text-xs text-[#3F6212] mt-0.5">
-                          Все смены подтверждены Jump.Finance
+                          Выплата подтверждена Jump.Finance
                         </div>
                       )}
                     </div>
@@ -243,9 +249,8 @@ export default async function HotelFinancePage({
                           <th className="py-2 pr-3">Дата</th>
                           <th className="py-2 pr-3">Смена</th>
                           <th className="py-2 pr-3 text-right">Часы</th>
-                          <th className="py-2 pr-3 text-right">Исполнителю (чек НПД)</th>
-                          <th className="py-2 pr-3 text-right">Комиссия {DIRECT_PLATFORM_COMMISSION_PCT}% (УПД)</th>
-                          <th className="py-2 pr-3 text-right">Итого с р/с</th>
+                          <th className="py-2 pr-3 text-right">Ставка отеля</th>
+                          <th className="py-2 pr-3 text-right">К оплате Horeca.tech</th>
                           <th className="py-2 text-right">Статус (Jump / Банк)</th>
                         </tr>
                       </thead>
@@ -268,10 +273,7 @@ export default async function HotelFinancePage({
                               </td>
                               <td className="py-2.5 pr-3 text-right tabular-nums">{sh.actualHours} ч</td>
                               <td className="py-2.5 pr-3 text-right tabular-nums">
-                                {formatRub(Math.round(sh.amount))} ₽
-                              </td>
-                              <td className="py-2.5 pr-3 text-right text-[#4338CA] tabular-nums">
-                                {formatRub(Math.round(sh.platformCommission))} ₽
+                                {formatRub(sh.hourlyRate)} ₽/ч
                               </td>
                               <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">
                                 {formatRub(Math.round(sh.hotelTotal))} ₽
@@ -315,7 +317,7 @@ export default async function HotelFinancePage({
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-[#5250F7]" />
-            <h2 className="section-title">Оплата HR-агентствам по УПД</h2>
+            <h2 className="section-title">Смены через HR-агентства · расчёт через Horeca.tech</h2>
           </div>
           <Link
             href={`/hr/timesheet?from=${fromStr}&to=${toStr}&scope=agencies`}

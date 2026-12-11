@@ -15,6 +15,7 @@ import { ShiftFilters } from "@/app/_components/ShiftFilters";
 import { relativeDate, parseLocalDateInput } from "@/lib/datetime";
 import { checkGradeEligibility } from "@/lib/domain/grades";
 import { overlaps } from "@/lib/domain/availability";
+import { netRateForProvider, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +67,15 @@ export default async function FeedPage({
   const rawTo = searchParams.to ? Number(searchParams.to) : NaN;
   const payFrom = Number.isFinite(rawFrom) && rawFrom >= 0 ? Math.round(rawFrom) : null;
   const payTo = Number.isFinite(rawTo) && rawTo >= 0 ? Math.round(rawTo) : null;
+  const showNetPrice = user?.role !== "HR";
+  const dbPayFrom =
+    showNetPrice && payFrom !== null
+      ? Math.ceil((payFrom * 100) / (100 - PLATFORM_COMMISSION_PCT))
+      : payFrom;
+  const dbPayTo =
+    showNetPrice && payTo !== null
+      ? Math.floor((payTo * 100) / (100 - PLATFORM_COMMISSION_PCT))
+      : payTo;
   const dates = parseSelectedDates(searchParams.dates);
   const workerHomeLat = user?.workerProfile?.homeLat ?? null;
   const workerHomeLng = user?.workerProfile?.homeLng ?? null;
@@ -77,7 +87,7 @@ export default async function FeedPage({
   // Полоса дат показывает дни по фильтру БЕЗ учёта самих дат: иначе, выбрав
   // среду, человек терял из виду все остальные дни и не мог добавить второй.
   const forDays = await prisma.shift.findMany({
-    where: shiftWhere({ city, positionId, payFrom, payTo }, now),
+    where: shiftWhere({ city, positionId, payFrom: dbPayFrom, payTo: dbPayTo }, now),
     orderBy: { shiftStart: "asc" },
     select: { shiftStart: true, shiftEnd: true, kind: true },
     take: SHIFTS_LIMIT,
@@ -85,7 +95,7 @@ export default async function FeedPage({
   const days = availableDays(forDays, now);
 
   const rawShifts = await prisma.shift.findMany({
-    where: shiftWhere({ city, positionId, payFrom, payTo, dates }, now),
+    where: shiftWhere({ city, positionId, payFrom: dbPayFrom, payTo: dbPayTo, dates }, now),
     orderBy: { shiftStart: "asc" },
     include: {
       position: true,
@@ -121,7 +131,13 @@ export default async function FeedPage({
         }
       }
     }
-    return { ...s, distanceKm, distanceLabel, gradeLockedLabel };
+    return {
+      ...s,
+      payment: showNetPrice ? netRateForProvider(s.payment) : s.payment,
+      distanceKm,
+      distanceLabel,
+      gradeLockedLabel,
+    };
   });
 
   const nearestShifts =
