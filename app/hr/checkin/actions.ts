@@ -141,6 +141,30 @@ export async function markWorkerNoShow(formData: FormData) {
   revalidatePath("/hr/timesheet");
 }
 
+function resolveCheckoutDate(baseCheckIn: Date, checkoutTimeRaw: string): Date | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(checkoutTimeRaw.trim());
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  const out = new Date(
+    baseCheckIn.getFullYear(),
+    baseCheckIn.getMonth(),
+    baseCheckIn.getDate(),
+    hh,
+    mm,
+    0,
+    0,
+  );
+  // Ночная смена через полночь: время ухода меньше времени прихода → следующие сутки
+  if (out.getTime() <= baseCheckIn.getTime()) {
+    out.setDate(out.getDate() + 1);
+  }
+  return out;
+}
+
 export async function confirmCheckoutAndRate(
   formData: FormData,
 ): Promise<{ ok: boolean; error?: string }> {
@@ -160,12 +184,21 @@ export async function confirmCheckoutAndRate(
   }
 
   const planned = plannedHoursOf(app.shift);
+  const effectiveCheckIn = app.checkedInAt ?? app.shift.shiftStart;
+  const rawCheckoutTime = String(formData.get("checkoutTime") ?? "").trim();
+  const parsedCheckoutAt = rawCheckoutTime
+    ? resolveCheckoutDate(effectiveCheckIn, rawCheckoutTime)
+    : null;
   const rawHoursStr = String(formData.get("actualHours") ?? "").trim().replace(",", ".");
-  // Пустая строка не должна молча превращаться в 0 (NO_SHOW), а отрицательные/запредельные значения — в planned
-  if (rawHoursStr === "") {
-    return { ok: false, error: "Укажите фактически отработанные часы (или 0 для невыхода)" };
+  // Если передано только время ухода (без часов) — считаем часы от времени прихода;
+  // пустая строка без времени ухода не должна молча превращаться в 0 (NO_SHOW).
+  if (rawHoursStr === "" && !parsedCheckoutAt) {
+    return { ok: false, error: "Укажите фактически отработанные часы или время ухода" };
   }
-  const rawHours = Number(rawHoursStr);
+  const rawHours =
+    rawHoursStr !== ""
+      ? Number(rawHoursStr)
+      : Math.round(((parsedCheckoutAt!.getTime() - effectiveCheckIn.getTime()) / 3_600_000) * 100) / 100;
   const maxAllowedHours =
     app.shift.kind === "HOURLY"
       ? Math.max(24, Math.ceil(planned * 2))
@@ -216,8 +249,11 @@ export async function confirmCheckoutAndRate(
         payoutStatus: { notIn: ["PAID", "PROCESSING"] },
       },
       data: {
-        checkedInAt: actualMinutes > 0 ? (app.checkedInAt ?? app.shift.shiftStart) : app.checkedInAt,
-        checkedOutAt: actualMinutes > 0 ? (app.checkedOutAt ?? now) : null,
+        checkedInAt: actualMinutes > 0 ? effectiveCheckIn : app.checkedInAt,
+        checkedOutAt:
+          actualMinutes > 0
+            ? (parsedCheckoutAt ?? app.checkedOutAt ?? now)
+            : null,
         actualMinutes,
         lateMinutes,
         outcome: actualMinutes > 0 ? "SHOWED" : "NO_SHOW",
@@ -354,6 +390,7 @@ export async function confirmCheckoutAndRate(
     );
   }
 
+  revalidatePath("/hr");
   revalidatePath("/hr/checkin");
   revalidatePath("/hr/timesheet");
   revalidatePath("/hr/analytics");

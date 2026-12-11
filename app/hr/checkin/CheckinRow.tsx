@@ -2,9 +2,26 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Star, AlertCircle } from "lucide-react";
+import { Check, Star, AlertCircle, Clock } from "lucide-react";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { checkInWorker, markWorkerNoShow, confirmCheckoutAndRate } from "./actions";
+
+function pad2(n: number) {
+  return String(n).padStart(2, "0");
+}
+
+function formatHm(d: Date): string {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function calcHoursBetweenHm(startHm: string, endHm: string): number | null {
+  const s = /^(\d{2}):(\d{2})$/.exec(startHm.trim());
+  const e = /^(\d{2}):(\d{2})$/.exec(endHm.trim());
+  if (!s || !e) return null;
+  let diffMin = Number(e[1]) * 60 + Number(e[2]) - (Number(s[1]) * 60 + Number(s[2]));
+  if (diffMin <= 0) diffMin += 24 * 60;
+  return Math.round((diffMin / 60) * 100) / 100;
+}
 
 export interface CheckinItemProps {
   id: string;
@@ -21,7 +38,11 @@ export interface CheckinItemProps {
   canMarkNoShow?: boolean;
   isLockedPayout?: boolean;
   lateMinutes: number;
+  kind?: string;
   checkedInTime: string | null;
+  checkedInIso?: string;
+  checkedOutTime?: string | null;
+  plannedEndTime?: string;
   isDone: boolean;
   outcome: string | null;
   rating: number | null;
@@ -224,11 +245,51 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
     ),
   );
   const [noteVal, setNoteVal] = useState(item.note ?? "");
+  const [checkoutTimeVal, setCheckoutTimeVal] = useState(
+    item.checkedOutTime ?? item.plannedEndTime ?? "",
+  );
+  const [closeMode, setCloseMode] = useState<"fact" | "full" | "manual">(
+    item.mode === "DONE" ? "manual" : "full",
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const maxAllowed = item.maxAllowedHours ?? 240;
   const canCheckIn = item.canCheckIn ?? true;
   const canMarkNoShow = item.canMarkNoShow ?? true;
   const isLockedPayout = item.isLockedPayout ?? false;
+  const isHourly = (item.kind ?? "HOURLY") !== "DAILY";
+
+  const applyFactNow = () => {
+    const now = new Date();
+    const nowHm = formatHm(now);
+    setCheckoutTimeVal(nowHm);
+    if (item.checkedInIso) {
+      const startMs = new Date(item.checkedInIso).getTime();
+      const diffMin = Math.max(0, Math.round((now.getTime() - startMs) / 60_000));
+      const factH = Math.max(0.1, Math.round((diffMin / 60) * 100) / 100);
+      setHoursVal(String(Math.min(maxAllowed, factH)));
+    }
+    setCloseMode("fact");
+    setFormError(null);
+  };
+
+  const applyFullShift = () => {
+    setHoursVal(String(item.plannedHours));
+    setCheckoutTimeVal(item.plannedEndTime ?? "");
+    setCloseMode("full");
+    setFormError(null);
+  };
+
+  const handleCheckoutTimeChange = (nextTime: string) => {
+    setCheckoutTimeVal(nextTime);
+    setCloseMode("manual");
+    setFormError(null);
+    if (isHourly && item.checkedInTime && nextTime) {
+      const calc = calcHoursBetweenHm(item.checkedInTime, nextTime);
+      if (calc !== null && calc <= maxAllowed) {
+        setHoursVal(String(calc));
+      }
+    }
+  };
 
   // Синхронизируем локальный ввод при серверном обновлении строки (revalidatePath)
   useEffect(() => {
@@ -243,6 +304,7 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
             : item.actualHours,
       ),
     );
+    setCheckoutTimeVal(item.checkedOutTime ?? item.plannedEndTime ?? "");
     setNoteVal(item.note ?? "");
   }, [
     item.id,
@@ -251,6 +313,8 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
     item.outcome,
     item.plannedHours,
     item.actualHours,
+    item.checkedOutTime,
+    item.plannedEndTime,
     item.note,
     hasAnomaly,
   ]);
@@ -298,10 +362,17 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
                 Невыход
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#A3D133] text-white text-[11px] font-semibold">
-                <Check className="w-3 h-3" />
-                {item.actualHours} ч{item.rating !== null ? ` · ★${item.rating}` : ""}
-              </span>
+              <div className="space-y-0.5">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#A3D133] text-white text-[11px] font-semibold">
+                  <Check className="w-3 h-3" />
+                  {item.actualHours} ч{item.rating !== null ? ` · ★${item.rating}` : ""}
+                </span>
+                {item.checkedInTime && item.checkedOutTime && (
+                  <div className="text-[10px] text-black/45 tabular-nums">
+                    {item.checkedInTime}–{item.checkedOutTime}
+                  </div>
+                )}
+              </div>
             )
           ) : item.checkedInTime ? (
             <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#FEF3C7] text-[#92400E] text-[11px] font-medium">
@@ -365,7 +436,7 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
                   : "bg-[#111111] hover:bg-[#2A2A2A] text-white"
               }`}
             >
-              {expanded ? "Свернуть" : `Закрыть (${item.plannedHours} ч)`}
+              {expanded ? "Свернуть" : "Закрыть смену"}
             </button>
           )}
 
@@ -414,85 +485,134 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
               {formError}
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-          <input type="hidden" name="appId" value={item.id} />
-          <input type="hidden" name="rating" value={rating} />
-          <input type="hidden" name="listStatus" value={listStatus} />
-          <input type="hidden" name="lateMinutes" value={item.lateMinutes} />
+          <div className="space-y-3">
+            <input type="hidden" name="appId" value={item.id} />
+            <input type="hidden" name="rating" value={rating} />
+            <input type="hidden" name="listStatus" value={listStatus} />
+            <input type="hidden" name="lateMinutes" value={item.lateMinutes} />
 
-          <div className="flex flex-wrap items-center gap-5">
-            <label className="flex items-center gap-2 text-xs text-black/60">
-              <span>Часы:</span>
-              <input
-                name="actualHours"
-                type="number"
-                required
-                step="any"
-                min="0"
-                max={maxAllowed}
-                value={hoursVal}
-                onChange={(e) => setHoursVal(e.target.value)}
-                className="w-20 px-2.5 py-1.5 rounded-xl border border-black/12 bg-white text-center text-sm font-medium text-[#111]"
-              />
-            </label>
-
-            <div className="flex items-center gap-0.5">
-              {[1, 2, 3, 4, 5].map((n) => (
+            {/* Быстрый выбор режима закрытия смены */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-black/[0.06]">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
-                  key={n}
                   type="button"
-                  onClick={() => setRating(n)}
-                  className="p-1 transition-transform hover:scale-125"
-                >
-                  <Star
-                    className={`w-4 h-4 ${
-                      n <= rating ? "fill-[#F59E0B] text-[#F59E0B]" : "text-black/20"
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
-
-            <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08] text-[11px]">
-              {[
-                { v: "NONE", l: "Обычный" },
-                { v: "TOP", l: "В Топ" },
-                { v: "BLACKLIST", l: "В ЧС" },
-              ].map((opt) => (
-                <button
-                  key={opt.v}
-                  type="button"
-                  onClick={() => setListStatus(opt.v)}
-                  className={`px-3 py-1 rounded-full font-medium transition-colors ${
-                    listStatus === opt.v
-                      ? opt.v === "TOP"
-                        ? "bg-[#A3D133] text-white"
-                        : opt.v === "BLACKLIST"
-                          ? "bg-[#111111] text-white"
-                          : "bg-[#EEF2FF] text-[#4338CA]"
-                      : "text-black/50 hover:text-black"
+                  onClick={applyFactNow}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                    closeMode === "fact"
+                      ? "bg-[#111111] text-white border-[#111111]"
+                      : "bg-white text-[#111111] border-black/15 hover:bg-black/[0.04]"
                   }`}
                 >
-                  {opt.l}
+                  <Clock className="w-3.5 h-3.5" />
+                  Закрыть по факту (сейчас)
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={applyFullShift}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                    closeMode === "full"
+                      ? "bg-[#111111] text-white border-[#111111]"
+                      : "bg-white text-[#111111] border-black/15 hover:bg-black/[0.04]"
+                  }`}
+                >
+                  Полная смена ({item.plannedHours} ч)
+                </button>
+              </div>
+              <span className="text-[11px] text-black/50 tabular-nums">
+                {item.checkedInTime ? `Пришёл в ${item.checkedInTime} · ` : ""}
+                план {item.timeRange} ({item.plannedHours} ч)
+              </span>
             </div>
-            <input
-              name="note"
-              type="text"
-              value={noteVal}
-              onChange={(e) => setNoteVal(e.target.value)}
-              placeholder="Комментарий (необязательно)"
-              className="w-52 px-3 py-1.5 rounded-xl border border-black/12 bg-white text-xs text-[#111] placeholder:text-black/35"
-            />
-          </div>
 
-          <SubmitButton
-            pendingLabel="Сохраняем…"
-            className="px-6 py-2 rounded-full bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-medium transition-all disabled:opacity-55"
-          >
-            Подтвердить в табель
-          </SubmitButton>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-xs text-black/65">
+                  <span>Ушёл в:</span>
+                  <input
+                    name="checkoutTime"
+                    type="time"
+                    value={checkoutTimeVal}
+                    onChange={(e) => handleCheckoutTimeChange(e.target.value)}
+                    className="w-28 px-2.5 py-1.5 rounded-xl border border-black/12 bg-white text-center text-sm font-medium text-[#111]"
+                  />
+                </label>
+
+                <label className="flex items-center gap-2 text-xs text-black/65">
+                  <span>Часы:</span>
+                  <input
+                    name="actualHours"
+                    type="number"
+                    required
+                    step="any"
+                    min="0"
+                    max={maxAllowed}
+                    value={hoursVal}
+                    onChange={(e) => {
+                      setHoursVal(e.target.value);
+                      setCloseMode("manual");
+                    }}
+                    className="w-20 px-2.5 py-1.5 rounded-xl border border-black/12 bg-white text-center text-sm font-medium text-[#111]"
+                  />
+                </label>
+
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setRating(n)}
+                      className="p-1 transition-transform hover:scale-125"
+                    >
+                      <Star
+                        className={`w-4 h-4 ${
+                          n <= rating ? "fill-[#F59E0B] text-[#F59E0B]" : "text-black/20"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white border border-black/[0.08] text-[11px]">
+                  {[
+                    { v: "NONE", l: "Обычный" },
+                    { v: "TOP", l: "В Топ" },
+                    { v: "BLACKLIST", l: "В ЧС" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => setListStatus(opt.v)}
+                      className={`px-3 py-1 rounded-full font-medium transition-colors ${
+                        listStatus === opt.v
+                          ? opt.v === "TOP"
+                            ? "bg-[#A3D133] text-white"
+                            : opt.v === "BLACKLIST"
+                              ? "bg-[#111111] text-white"
+                              : "bg-[#EEF2FF] text-[#4338CA]"
+                          : "text-black/50 hover:text-black"
+                      }`}
+                    >
+                      {opt.l}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  name="note"
+                  type="text"
+                  value={noteVal}
+                  onChange={(e) => setNoteVal(e.target.value)}
+                  placeholder="Комментарий (напр. ушёл раньше)"
+                  className="w-56 px-3 py-1.5 rounded-xl border border-black/12 bg-white text-xs text-[#111] placeholder:text-black/35"
+                />
+              </div>
+
+              <SubmitButton
+                pendingLabel="Сохраняем…"
+                className="px-6 py-2 rounded-full bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-medium transition-all disabled:opacity-55"
+              >
+                Подтвердить в табель
+              </SubmitButton>
+            </div>
           </div>
         </form>
       )}
