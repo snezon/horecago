@@ -70,7 +70,14 @@ export function parseJumpPaymentState(item: Record<string, unknown>): {
     item.receipt && typeof item.receipt === "object"
       ? (item.receipt as Record<string, unknown>)
       : null;
+  const receiptLinks =
+    receiptObj?.links && typeof receiptObj.links === "object"
+      ? (receiptObj.links as Record<string, unknown>)
+      : null;
   const receiptUrlRaw =
+    receiptLinks?.fns_url ??
+    receiptLinks?.saved_url ??
+    receiptLinks?.temporary_url ??
     receiptObj?.url ??
     receiptObj?.link ??
     item.receipt_url ??

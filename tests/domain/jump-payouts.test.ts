@@ -82,6 +82,22 @@ describe("Jump.Finance automated payout engine (НПД + ИП)", () => {
   it("parseJumpPaymentState распознаёт PAID, FAILED и PROCESSING", () => {
     expect(
       parseJumpPaymentState({
+        status: { id: 1, title: "оплачена" },
+        receipt: {
+          links: {
+            fns_url: "https://lknpd.nalog.ru/api/v1/receipt/732591337915/204a8iylmm/print",
+            saved_url: "https://cdn.jump.finance/image/receipt.png",
+          },
+        },
+      }),
+    ).toEqual({
+      state: "PAID",
+      receiptUrl: "https://lknpd.nalog.ru/api/v1/receipt/732591337915/204a8iylmm/print",
+      errorText: null,
+    });
+
+    expect(
+      parseJumpPaymentState({
         status: { id: 1, code: "paid" },
         receipt: { url: "https://lknpd.nalog.ru/api/v1/receipt/123" },
       }),
