@@ -4,7 +4,6 @@ import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
 import { shiftLabel } from "@/lib/datetime";
 import { plannedHoursOf } from "@/lib/domain/vms";
-import { OnboardingGuide, type GuideStep } from "@/app/_components/OnboardingGuide";
 import { AgencyShiftsBoard, type AgencyShiftItem } from "./AgencyShiftsBoard";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +41,6 @@ export default async function AgencyShiftsPage({
     positions,
     activeShifts,
     archivedShifts,
-    confirmedFinanceCount,
   ] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
     prisma.hotelAgencyLink.findMany({
@@ -94,9 +92,6 @@ export default async function AgencyShiftsPage({
       include: agencyShiftInclude,
       orderBy: { shiftStart: "desc" },
       take: 60,
-    }),
-    prisma.application.count({
-      where: { agencyId, status: "HIRED", supervisorConfirmedAt: { not: null } },
     }),
   ]);
   const shifts = [...activeShifts, ...archivedShifts];
@@ -210,51 +205,6 @@ export default async function AgencyShiftsPage({
       ),
   ];
 
-  const hasWorkers = reps.length > 0;
-  const hasWorkersWithDocsAndAddress = reps.some(
-    (r) =>
-      Boolean(r.worker.workerProfile?.homeAddress) &&
-      (Boolean(r.worker.workerProfile?.inn) || Boolean(r.worker.workerProfile?.medBookNumber)),
-  );
-  const hasSubmittedAny = items.some((i) => i.myApplications.length > 0);
-
-  const guideSteps: GuideStep[] = [
-    {
-      id: "workers",
-      title: "Добавьте сотрудников в базу",
-      description:
-        "Занесите персонал по ИНН через Jump/ФНС или отсканируйте паспорт и медкнижку камерой телефона.",
-      done: hasWorkers,
-      href: "/agency/workers",
-      ctaLabel: "В базу сотрудников",
-    },
-    {
-      id: "address-docs",
-      title: "Укажите адреса проживания и ЛМК",
-      description:
-        "Система сама будет предлагать ближайших сотрудников рядом с объектом заказчика.",
-      done: hasWorkersWithDocsAndAddress,
-      href: "/agency/workers",
-      ctaLabel: "Заполнить карточки",
-    },
-    {
-      id: "submit",
-      title: "Подайте кандидата на любую смену",
-      description:
-        "Вы видите все открытые смены отелей и ресторанов на платформе — нажмите «Подать» напротив подходящей заявки.",
-      done: hasSubmittedAny,
-    },
-    {
-      id: "finance",
-      title: "Выгрузите УПД для Диадока и выплаты",
-      description:
-        "После подтверждения часов супервайзером скачайте УПД XML 5.03 и отметьте оплату по заказчику.",
-      done: confirmedFinanceCount > 0,
-      href: "/agency/finance",
-      ctaLabel: "К финансам",
-    },
-  ];
-
   const bannerOk =
     searchParams.ok === "submitted"
       ? "Кандидат отправлен заказчику и поставлен в очередь СБ."
@@ -282,14 +232,6 @@ export default async function AgencyShiftsPage({
 
   return (
     <div className="space-y-6">
-      <OnboardingGuide
-        storageKey={`agency-${agencyId}`}
-        badge="Гид для HR-агентства"
-        title="Как быстро закрывать смены и получать выплаты"
-        subtitle="Агентство работает независимо и видит все открытые заявки от отелей и ресторанов на платформе."
-        steps={guideSteps}
-      />
-
       <AgencyShiftsBoard
         agencyName={agencyOrg?.name || "Агентство"}
         shifts={ordered}

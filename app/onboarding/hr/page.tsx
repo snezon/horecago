@@ -39,27 +39,15 @@ export default async function HROnboardingPage() {
             <PhoneInput name="phone" defaultValue={user.phone} required={false} />
           </div>
         </div>
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div>
-            <label className="label">Название отеля или ресторана *</label>
-            <input
-              name="hotelName"
-              className="input"
-              defaultValue={user.hrProfile?.hotelName ?? ""}
-              required
-              placeholder="Название отеля или ресторана"
-            />
-          </div>
-          <div>
-            <label className="label">Город *</label>
-            <input
-              name="city"
-              className="input"
-              defaultValue={user.hrProfile?.city ?? "Москва"}
-              required
-              placeholder="Москва"
-            />
-          </div>
+        <div>
+          <label className="label">Название отеля или ресторана *</label>
+          <input
+            name="hotelName"
+            className="input"
+            defaultValue={user.hrProfile?.hotelName ?? ""}
+            required
+            placeholder="Название отеля или ресторана"
+          />
         </div>
         <div>
           <label className="label">Адрес объекта *</label>
@@ -67,11 +55,15 @@ export default async function HROnboardingPage() {
             name="address"
             latName="lat"
             lngName="lng"
+            cityName="city"
             defaultValue={user.hrProfile?.address ?? ""}
-            city={user.hrProfile?.city ?? "Москва"}
-            placeholder="Улица и дом объекта (например: г Москва, пр-кт Мира, д 150)"
+            defaultCity={user.hrProfile?.city ?? ""}
+            placeholder="Город, улица и дом (например: г Москва, пр-кт Мира, д 150)"
             required
           />
+          <p className="text-xs text-black/45 mt-1.5">
+            Город и координаты определяются автоматически — они подставляются в смены для подбора ближайших исполнителей.
+          </p>
         </div>
         <button className="w-full rounded-full bg-[#111111] hover:bg-[#2A2A2A] text-white py-3 text-sm font-medium transition-colors">
           Сохранить и открыть кабинет

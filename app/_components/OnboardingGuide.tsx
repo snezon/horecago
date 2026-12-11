@@ -34,6 +34,8 @@ interface Props {
   subtitle: string;
   steps: GuideStep[];
   shareActions?: GuideShareAction[];
+  defaultCollapsed?: boolean;
+  compactGrid?: boolean;
 }
 
 export function OnboardingGuide({
@@ -43,10 +45,12 @@ export function OnboardingGuide({
   subtitle,
   steps,
   shareActions = [],
+  defaultCollapsed = false,
+  compactGrid = false,
 }: Props) {
   const completedCount = steps.filter((s) => s.done).length;
   const allDone = completedCount === steps.length && steps.length > 0;
-  const [collapsed, setCollapsed] = useState(allDone);
+  const [collapsed, setCollapsed] = useState(defaultCollapsed || allDone);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -122,7 +126,7 @@ export function OnboardingGuide({
 
       {!collapsed && (
         <div className="space-y-3">
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className={compactGrid ? "grid sm:grid-cols-2 gap-2.5" : "grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5"}>
             {steps.map((step, idx) => (
               <div
                 key={step.id}

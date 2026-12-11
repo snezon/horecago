@@ -22,6 +22,9 @@ import {
 } from "./actions";
 import { saveHrOnboarding } from "@/app/onboarding/hr/actions";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { agencyIdsOf } from "@/lib/domain/access";
+import { ensureOrgJoinCode } from "@/lib/domain/workspace";
+import { OnboardingGuide, type GuideStep, type GuideShareAction } from "@/app/_components/OnboardingGuide";
 import { PasswordSection } from "@/app/_components/PasswordSection";
 import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
 import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
@@ -53,6 +56,74 @@ export default async function ProfilePage({
   if (user.role !== "WORKER" && user.role !== "HR" && user.role !== "AGENCY") redirect("/");
 
   if (user.role === "AGENCY") {
+    const [agencyId] = await agencyIdsOf(user.id);
+    let agencyGuideSteps: GuideStep[] = [];
+    if (agencyId) {
+      const [reps, submittedCount, confirmedFinanceCount] = await Promise.all([
+        prisma.representation.findMany({
+          where: { agencyId, status: "ACTIVE" },
+          include: {
+            worker: {
+              include: {
+                workerProfile: {
+                  select: { homeAddress: true, inn: true, medBookNumber: true },
+                },
+              },
+            },
+          },
+          take: 100,
+        }),
+        prisma.application.count({ where: { agencyId } }),
+        prisma.application.count({
+          where: { agencyId, status: "HIRED", supervisorConfirmedAt: { not: null } },
+        }),
+      ]);
+      const hasWorkers = reps.length > 0;
+      const hasWorkersWithDocsAndAddress = reps.some(
+        (r) =>
+          Boolean(r.worker.workerProfile?.homeAddress) &&
+          (Boolean(r.worker.workerProfile?.inn) || Boolean(r.worker.workerProfile?.medBookNumber)),
+      );
+      agencyGuideSteps = [
+        {
+          id: "workers",
+          title: "Добавьте сотрудников в базу",
+          description:
+            "Занесите персонал по ИНН через Jump/ФНС или отсканируйте паспорт и медкнижку камерой телефона.",
+          done: hasWorkers,
+          href: "/agency/workers",
+          ctaLabel: "В базу сотрудников",
+        },
+        {
+          id: "address-docs",
+          title: "Укажите адреса проживания и ЛМК",
+          description:
+            "Система сама будет предлагать ближайших сотрудников рядом с объектом заказчика.",
+          done: hasWorkersWithDocsAndAddress,
+          href: "/agency/workers",
+          ctaLabel: "Заполнить карточки",
+        },
+        {
+          id: "submit",
+          title: "Подайте кандидата на любую смену",
+          description:
+            "Вы видите все открытые смены отелей и ресторанов на платформе — нажмите «Подать» напротив подходящей заявки.",
+          done: submittedCount > 0,
+          href: "/agency/shifts",
+          ctaLabel: "К сменам",
+        },
+        {
+          id: "finance",
+          title: "Выгрузите УПД для Диадока и выплаты",
+          description:
+            "После подтверждения часов супервайзером скачайте УПД XML 5.03 и отметьте оплату по заказчику.",
+          done: confirmedFinanceCount > 0,
+          href: "/agency/finance",
+          ctaLabel: "К финансам",
+        },
+      ];
+    }
+
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
         <div>
@@ -68,6 +139,18 @@ export default async function ProfilePage({
           </div>
         )}
         <VerifyBanner status={searchParams.verify} />
+
+        {agencyId && agencyGuideSteps.length > 0 && (
+          <OnboardingGuide
+            storageKey={`agency-${agencyId}`}
+            badge="Инструкция по старту · HR-агентство"
+            title="Как быстро закрывать смены и получать выплаты"
+            subtitle="Агентство работает независимо и видит все открытые заявки от отелей и ресторанов на платформе."
+            steps={agencyGuideSteps}
+            defaultCollapsed
+            compactGrid
+          />
+        )}
 
         <form action={saveStaffProfile} className="card space-y-4">
           <h2 className="section-title mb-1">Личные данные</h2>
@@ -110,6 +193,107 @@ export default async function ProfilePage({
     const hotelCtx = await getHotelContext(user.id);
     const isOwner = !hotelCtx || hotelCtx.membership.role === "OWNER";
 
+    let hrGuideSteps: GuideStep[] = [];
+    let hrShareActions: GuideShareAction[] = [];
+    const canDispatch = Boolean(hotelCtx?.can("AGENCIES"));
+    if (hotelCtx) {
+      const canTeam = hotelCtx.can("TEAM");
+      const canCheckin = hotelCtx.can("CHECKIN");
+      const [membersCount, joinCode, orgShifts, checkedInAnyCount] = await Promise.all([
+        prisma.membership.count({ where: { orgId: hotelCtx.org.id } }),
+        ensureOrgJoinCode(hotelCtx.org.id),
+        prisma.shift.findMany({
+          where: { orgId: hotelCtx.org.id },
+          select: { status: true, hiredCount: true },
+          take: 50,
+        }),
+        prisma.application.count({
+          where: {
+            shift: { orgId: hotelCtx.org.id },
+            OR: [{ checkedInAt: { not: null } }, { supervisorConfirmedAt: { not: null } }],
+          },
+        }),
+      ]);
+      const hasPublishedShifts = orgShifts.some((s) => s.status === "OPEN" || s.status === "CLOSED");
+      const hasAnyRequests = orgShifts.length > 0;
+      const hasHired = orgShifts.some((s) => s.hiredCount > 0);
+
+      hrGuideSteps = canDispatch
+        ? [
+            {
+              id: "org-profile",
+              title: "Заполните адрес и реквизиты объекта",
+              description:
+                "Адрес нужен для подбора ближайших сотрудников, а ИНН и КПП — для выгрузки табеля 1С и УПД Диадок.",
+              done: Boolean(hotelCtx.org.address && hotelCtx.org.inn),
+              ...(canTeam ? { href: "/hr/settings?tab=requisites", ctaLabel: "Реквизиты" } : {}),
+            },
+            {
+              id: "invite-team",
+              title: "Пригласите супервайзеров и СБ",
+              description:
+                "Пригласите коллег по email или ссылке. Агентства регистрируются самостоятельно и сразу увидят ваши смены.",
+              done: membersCount > 1,
+              ...(canTeam ? { href: "/hr/settings?tab=team", ctaLabel: "Команда" } : {}),
+            },
+            {
+              id: "create-shift",
+              title: "Опубликуйте первую смену",
+              description:
+                "Все независимые HR-агентства и свободные исполнители рядом увидят заявку и начнут подавать кандидатов.",
+              done: hasPublishedShifts,
+              href: "/hr/shifts/new",
+              ctaLabel: "Создать смену",
+            },
+            {
+              id: "checkin-1c",
+              title: "Подтвердите выход и выгрузите табель",
+              description:
+                "Супервайзер отмечает приход/уход в 1 клик, после чего часы автоматически попадают в табель 1С и УПД.",
+              done: checkedInAnyCount > 0,
+              href: canCheckin ? "/hr/checkin" : "/hr/timesheet",
+              ctaLabel: canCheckin ? "К чекину" : "К табелю",
+            },
+          ]
+        : [
+            {
+              id: "sup-request",
+              title: "Создайте запрос на персонал",
+              description:
+                "Укажите подразделение, должность, дату и количество человек — запрос уйдёт HR на проверку ставки.",
+              done: hasAnyRequests,
+              href: "/hr/shifts/new",
+              ctaLabel: "Запросить смену",
+            },
+            {
+              id: "sup-candidates",
+              title: "Дождитесь подтверждения кандидатов",
+              description:
+                "HR отправит смену агентствам и утвердит проверенных СБ кандидатов — состав появится в таблице и расписании.",
+              done: hasHired,
+            },
+            {
+              id: "sup-checkin",
+              title: "Отметьте выход и оцените работу",
+              description:
+                "На чекине нажмите «Пришёл», после смены подтвердите фактические часы и поставьте оценку (1–5).",
+              done: checkedInAnyCount > 0,
+              href: "/hr/checkin",
+              ctaLabel: "Открыть чекин",
+            },
+          ];
+
+      hrShareActions = canDispatch
+        ? [
+            {
+              label: "Код для команды",
+              value: joinCode,
+              hint: "Сотрудники вводят этот код при входе или в переключателе организаций",
+            },
+          ]
+        : [];
+    }
+
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
         <div>
@@ -127,6 +311,27 @@ export default async function ProfilePage({
           </div>
         )}
         <VerifyBanner status={searchParams.verify} />
+
+        {hotelCtx && hrGuideSteps.length > 0 && (
+          <OnboardingGuide
+            storageKey={`hr-${hotelCtx.org.id}-${canDispatch ? "hr" : "sup"}`}
+            badge={canDispatch ? "Инструкция по старту · Отель / ресторан" : "Инструкция супервайзера"}
+            title={
+              canDispatch
+                ? "С чего начать работу в Horeca.tech"
+                : "Как работать со сменами вашего подразделения"
+            }
+            subtitle={
+              canDispatch
+                ? "Четыре шага, чтобы подключить команду, привлечь HR-агентства и автоматизировать табель."
+                : "Простой цикл: запросили персонал → получили состав → отметили выход на чекине."
+            }
+            steps={hrGuideSteps}
+            shareActions={hrShareActions}
+            defaultCollapsed
+            compactGrid
+          />
+        )}
 
         {searchParams.welcome === "1" && (
           <WelcomeChecklist
@@ -155,19 +360,23 @@ export default async function ProfilePage({
               <label className="label">Название отеля или ресторана</label>
               <input name="hotelName" className="input" defaultValue={hotelCtx?.org.name ?? user.hrProfile?.hotelName ?? ""} required />
             </div>
-            <LocationFields
-              defaultCity={hotelCtx?.org.city ?? user.hrProfile?.city ?? ""}
-              defaultMetro=""
-              metroCities={[]}
-              cityOnly
-            />
-            <p className="text-xs text-ink-500 -mt-2">
-              Город подставляется в новые смены — заказчику не нужно повторять его
-              в каждой форме, а соискатели из этого города находят их сами.
-            </p>
             <div>
-              <label className="label">Адрес</label>
-              <input name="address" className="input" defaultValue={hotelCtx?.org.address ?? user.hrProfile?.address ?? ""} required />
+              <label className="label">Адрес объекта</label>
+              <AddressAutocomplete
+                name="address"
+                latName="lat"
+                lngName="lng"
+                cityName="city"
+                defaultValue={hotelCtx?.org.address ?? user.hrProfile?.address ?? ""}
+                defaultCity={hotelCtx?.org.city ?? user.hrProfile?.city ?? ""}
+                defaultLat={hotelCtx?.org.lat ?? null}
+                defaultLng={hotelCtx?.org.lng ?? null}
+                placeholder="Город, улица и дом (например: г Москва, ул Тверская, д 1)"
+                required
+              />
+              <p className="text-xs text-ink-500 mt-1.5">
+                Город и координаты определяются из адреса автоматически и подставляются в новые смены.
+              </p>
             </div>
             <button className="btn-primary">Сохранить</button>
           </form>

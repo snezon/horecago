@@ -7,8 +7,6 @@ import { shiftLabel } from "@/lib/datetime";
 import { isBurned } from "@/lib/domain/feed-days";
 import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf } from "@/lib/domain/vms";
-import { ensureOrgJoinCode } from "@/lib/domain/workspace";
-import { OnboardingGuide, type GuideStep, type GuideShareAction } from "@/app/_components/OnboardingGuide";
 import { ShiftsBoard, type ShiftBoardItem } from "./ShiftsBoard";
 
 export const dynamic = "force-dynamic";
@@ -60,29 +58,20 @@ export default async function HRDashboardPage() {
 
   // Разделяем актуальные смены (от ближайших вверх) и свежий архив (от последних вниз),
   // чтобы после накопления >150 архивных смен активные смены никогда не вытеснялись.
-  const [upcomingShifts, archivedShifts, membersCount, joinCode, checkedInAnyCount] =
-    await Promise.all([
-      prisma.shift.findMany({
-        where: { orgId: ctx.org.id, shiftEnd: { gt: now } },
-        orderBy: { shiftStart: "asc" },
-        include: shiftInclude,
-        take: SHIFTS_LIMIT,
-      }),
-      prisma.shift.findMany({
-        where: { orgId: ctx.org.id, shiftEnd: { lte: now } },
-        orderBy: { shiftStart: "desc" },
-        include: shiftInclude,
-        take: 60,
-      }),
-      prisma.membership.count({ where: { orgId: ctx.org.id } }),
-      ensureOrgJoinCode(ctx.org.id),
-      prisma.application.count({
-        where: {
-          shift: { orgId: ctx.org.id },
-          OR: [{ checkedInAt: { not: null } }, { supervisorConfirmedAt: { not: null } }],
-        },
-      }),
-    ]);
+  const [upcomingShifts, archivedShifts] = await Promise.all([
+    prisma.shift.findMany({
+      where: { orgId: ctx.org.id, shiftEnd: { gt: now } },
+      orderBy: { shiftStart: "asc" },
+      include: shiftInclude,
+      take: SHIFTS_LIMIT,
+    }),
+    prisma.shift.findMany({
+      where: { orgId: ctx.org.id, shiftEnd: { lte: now } },
+      orderBy: { shiftStart: "desc" },
+      include: shiftInclude,
+      take: 60,
+    }),
+  ]);
   const shifts = [...upcomingShifts, ...archivedShifts].filter((s) =>
     canAccessDepartment(ctx, s.department?.name ?? null),
   );
@@ -105,13 +94,26 @@ export default async function HRDashboardPage() {
       (a) => a.status === "HIRED" && a.checkedInAt && !a.checkedOutAt,
     ).length;
 
-    let bucket: "open" | "in_progress" | "archive";
-    if (endMs <= nowMs || s.status === "CANCELLED") {
-      bucket = "archive";
-    } else if (startMs <= nowMs || checkedInCount > 0) {
-      bucket = "in_progress";
+    const hasStarted = startMs <= nowMs;
+    const hasEnded = endMs <= nowMs;
+    const isDaily = s.kind === "DAILY";
+    const hasPeople = s.hiredCount > 0 || checkedInCount > 0;
+    const isFilled = s.status === "CLOSED" || s.hiredCount >= s.headcount;
+
+    let bucket: "recruiting" | "staffed" | "ongoing" | "completed";
+    if (
+      hasEnded ||
+      s.status === "CANCELLED" ||
+      (hasStarted && s.status === "REQUESTED") ||
+      (hasStarted && !hasPeople && !isDaily)
+    ) {
+      bucket = "completed";
+    } else if ((hasStarted || checkedInCount > 0) && hasPeople) {
+      bucket = "ongoing";
+    } else if (isFilled) {
+      bucket = "staffed";
     } else {
-      bucket = "open";
+      bucket = "recruiting";
     }
 
     const hoursCount = Math.round(
@@ -130,6 +132,7 @@ export default async function HRDashboardPage() {
       gradeName: s.grade?.name ?? null,
       departmentName: s.department?.name ?? null,
       creatorName: s.hr?.name ?? null,
+      kind: s.kind,
       status: s.status,
       isUrgent: s.isUrgent,
       visibility: s.visibility,
@@ -144,31 +147,38 @@ export default async function HRDashboardPage() {
       pendingCount,
       invitedCount,
       checkedInCount,
+      hasStarted,
       bucket,
       isBurned: isBurned(s, now),
     };
   });
 
   // Сортировка внутри вкладок:
-  // - В «Открытых»: запросы супервайзера (REQUESTED) и срочные сверху, далее по дате
-  // - В «Архиве»: свежие сверху
-  const openItems = boardItems
-    .filter((i) => i.bucket === "open")
+  // - В «Поиске персонала»: запросы супервайзера (REQUESTED) сверху, далее по ближайшему старту
+  // - В «Завершённых»: свежие сверху
+  const recruitingItems = boardItems
+    .filter((i) => i.bucket === "recruiting")
     .sort((a, b) => {
       const aReq = a.status === "REQUESTED" ? 0 : 1;
       const bReq = b.status === "REQUESTED" ? 0 : 1;
       if (aReq !== bReq) return aReq - bReq;
       return new Date(a.shiftStartIso).getTime() - new Date(b.shiftStartIso).getTime();
     });
-  const inProgressItems = boardItems.filter((i) => i.bucket === "in_progress");
-  const archiveItems = boardItems
-    .filter((i) => i.bucket === "archive")
+  const staffedItems = boardItems
+    .filter((i) => i.bucket === "staffed")
+    .sort(
+      (a, b) =>
+        new Date(a.shiftStartIso).getTime() - new Date(b.shiftStartIso).getTime(),
+    );
+  const ongoingItems = boardItems.filter((i) => i.bucket === "ongoing");
+  const completedItems = boardItems
+    .filter((i) => i.bucket === "completed")
     .sort(
       (a, b) =>
         new Date(b.shiftStartIso).getTime() - new Date(a.shiftStartIso).getTime(),
     );
 
-  const orderedItems = [...openItems, ...inProgressItems, ...archiveItems];
+  const orderedItems = [...recruitingItems, ...staffedItems, ...ongoingItems, ...completedItems];
 
   const departments = Array.from(
     new Set(
@@ -185,105 +195,8 @@ export default async function HRDashboardPage() {
         ? "HR отеля"
         : "Супервайзер";
 
-  const hasPublishedShifts = shifts.some((s) => s.status === "OPEN" || s.status === "CLOSED");
-  const hasAnyRequests = shifts.length > 0;
-  const hasHired = shifts.some((s) => s.hiredCount > 0);
-
-  const canTeam = ctx.can("TEAM");
-  const guideSteps: GuideStep[] = canDispatch
-    ? [
-        {
-          id: "org-profile",
-          title: "Заполните адрес и реквизиты объекта",
-          description:
-            "Адрес нужен для подбора ближайших сотрудников, а ИНН и КПП — для выгрузки табеля 1С и УПД Диадок.",
-          done: Boolean(ctx.org.address && ctx.org.inn),
-          ...(canTeam ? { href: "/hr/settings?tab=requisites", ctaLabel: "Реквизиты" } : {}),
-        },
-        {
-          id: "invite-team",
-          title: "Пригласите супервайзеров и СБ",
-          description:
-            "Пригласите коллег по email или ссылке. Агентства регистрируются самостоятельно и сразу увидят ваши смены.",
-          done: membersCount > 1,
-          ...(canTeam ? { href: "/hr/settings?tab=team", ctaLabel: "Команда" } : {}),
-        },
-        {
-          id: "create-shift",
-          title: "Опубликуйте первую смену",
-          description:
-            "Все независимые HR-агентства и свободные исполнители рядом увидят заявку и начнут подавать кандидатов.",
-          done: hasPublishedShifts,
-          href: "/hr/shifts/new",
-          ctaLabel: "Создать смену",
-        },
-        {
-          id: "checkin-1c",
-          title: "Подтвердите выход и выгрузите табель",
-          description:
-            "Супервайзер отмечает приход/уход в 1 клик, после чего часы автоматически попадают в табель 1С и УПД.",
-          done: checkedInAnyCount > 0,
-          href: canCheckin ? "/hr/checkin" : "/hr/timesheet",
-          ctaLabel: canCheckin ? "К чекину" : "К табелю",
-        },
-      ]
-    : [
-        {
-          id: "sup-request",
-          title: "Создайте запрос на персонал",
-          description:
-            "Укажите подразделение, должность, дату и количество человек — запрос уйдёт HR на проверку ставки.",
-          done: hasAnyRequests,
-          href: "/hr/shifts/new",
-          ctaLabel: "Запросить смену",
-        },
-        {
-          id: "sup-candidates",
-          title: "Дождитесь подтверждения кандидатов",
-          description:
-            "HR отправит смену агентствам и утвердит проверенных СБ кандидатов — состав появится в таблице и расписании.",
-          done: hasHired,
-        },
-        {
-          id: "sup-checkin",
-          title: "Отметьте выход и оцените работу",
-          description:
-            "На чекине нажмите «Пришёл», после смены подтвердите фактические часы и поставьте оценку (1–5).",
-          done: checkedInAnyCount > 0,
-          href: "/hr/checkin",
-          ctaLabel: "Открыть чекин",
-        },
-      ];
-
-  const shareActions: GuideShareAction[] = canDispatch
-    ? [
-        {
-          label: "Код для команды",
-          value: joinCode,
-          hint: "Сотрудники вводят этот код при входе или в переключателе организаций",
-        },
-      ]
-    : [];
-
   return (
     <div className="space-y-6">
-      <OnboardingGuide
-        storageKey={`hr-${ctx.org.id}-${canDispatch ? "hr" : "sup"}`}
-        badge={canDispatch ? "Гид для отеля / ресторана" : "Инструкция супервайзера"}
-        title={
-          canDispatch
-            ? "С чего начать работу в Horeca.tech"
-            : "Как работать со сменами вашего подразделения"
-        }
-        subtitle={
-          canDispatch
-            ? "Четыре шага, чтобы подключить команду, привлечь HR-агентства и автоматизировать табель."
-            : "Простой цикл: запросили персонал → получили состав → отметили выход на чекине."
-        }
-        steps={guideSteps}
-        shareActions={shareActions}
-      />
-
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-light text-black/45 mb-1.5">

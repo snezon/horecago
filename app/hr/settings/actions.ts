@@ -51,29 +51,36 @@ export async function addTeamMember(formData: FormData) {
     windowMs: 10 * 60_000,
     max: 20,
   });
-  if (!rl.allowed) redirect("/hr/settings?tab=team");
+  if (!rl.allowed) redirect("/hr/settings?tab=team&error=rate_limit");
 
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const name = String(formData.get("name") ?? "").trim() || null;
   const department = String(formData.get("department") ?? "").trim() || null;
   const presetKey = String(formData.get("preset") ?? "SUPERVISOR");
-  if (!email || !email.includes("@") || isSyntheticEmail(email) || email.endsWith(".local")) return;
-  if (isAdmin(email) && !(isAdmin(user.email) && Boolean(user.emailVerifiedAt))) return;
+  if (!email || !email.includes("@") || isSyntheticEmail(email) || email.endsWith(".local")) {
+    redirect("/hr/settings?tab=team&error=invalid_email");
+  }
+  if (isAdmin(email) && !(isAdmin(user.email) && Boolean(user.emailVerifiedAt))) {
+    redirect("/hr/settings?tab=team&error=protected_role");
+  }
 
-  // SEC-3: добавлять сотрудников по email могут только верифицированные отели (защита от пробива ФИО и спама)
-  const orgMeta = await prisma.org.findUnique({
-    where: { id: ctx.org.id },
-    select: { verified: true },
-  });
-  if (!orgMeta?.verified) {
-    redirect("/hr/settings?tab=team&error=verify_org");
+  // SEC-3: добавлять сотрудников по email могут пользователи с подтверждённой почтой или верифицированные отели
+  const hasVerifiedEmail = Boolean(user.emailVerifiedAt) && !isSyntheticEmail(user.email);
+  if (!hasVerifiedEmail) {
+    const orgMeta = await prisma.org.findUnique({
+      where: { id: ctx.org.id },
+      select: { verified: true },
+    });
+    if (!orgMeta?.verified) {
+      redirect("/hr/settings?tab=team&error=verify_email");
+    }
   }
   const perEmailRl = checkRateLimit({
     key: `team-add-email:${email}`,
     windowMs: 60 * 60_000,
     max: 3,
   });
-  if (!perEmailRl.allowed) redirect("/hr/settings?tab=team");
+  if (!perEmailRl.allowed) redirect("/hr/settings?tab=team&error=rate_limit");
 
   const preset = ROLE_PRESETS[presetKey] ?? ROLE_PRESETS.SUPERVISOR;
   const requestedRole = preset.role;
@@ -106,9 +113,15 @@ export async function addTeamMember(formData: FormData) {
       select: { role: true },
     });
     // Защита от понижения OWNER и от изменения ADMIN не-владельцем через addTeamMember
-    if (existingMember?.role === "OWNER") return;
-    if (existingMember?.role === "ADMIN" && ctx.membership.role !== "OWNER") return;
-    if (target.id === user.id && !canGrantAdmin) return;
+    if (existingMember?.role === "OWNER") {
+      redirect("/hr/settings?tab=team&error=owner_only");
+    }
+    if (existingMember?.role === "ADMIN" && ctx.membership.role !== "OWNER") {
+      redirect("/hr/settings?tab=team&error=owner_only");
+    }
+    if (target.id === user.id && !canGrantAdmin) {
+      redirect("/hr/settings?tab=team&error=protected_role");
+    }
     if (name && !target.name) {
       await prisma.user.update({ where: { id: target.id }, data: { name } });
     }

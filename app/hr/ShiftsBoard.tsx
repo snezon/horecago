@@ -30,7 +30,8 @@ export interface ShiftBoardItem {
   gradeName: string | null;
   departmentName: string | null;
   creatorName: string | null;
-  status: string; // "REQUESTED" | "OPEN" | "CLOSED"
+  kind: string; // "HOURLY" | "DAILY"
+  status: string; // "REQUESTED" | "OPEN" | "CLOSED" | "CANCELLED"
   isUrgent: boolean;
   visibility: string;
   shiftStartIso: string;
@@ -44,7 +45,8 @@ export interface ShiftBoardItem {
   pendingCount: number;
   invitedCount: number;
   checkedInCount: number;
-  bucket: "open" | "in_progress" | "archive";
+  hasStarted: boolean;
+  bucket: "recruiting" | "staffed" | "ongoing" | "completed";
   isBurned: boolean;
 }
 
@@ -57,7 +59,7 @@ interface Props {
   nowIso: string;
 }
 
-type TabKey = "open" | "in_progress" | "archive";
+type TabKey = "recruiting" | "staffed" | "ongoing" | "completed";
 type ViewMode = "table" | "schedule";
 
 function statusPill(s: ShiftBoardItem): {
@@ -65,16 +67,6 @@ function statusPill(s: ShiftBoardItem): {
   className: string;
   barColor: string;
 } {
-  if (s.bucket === "in_progress") {
-    return {
-      label:
-        s.checkedInCount > 0
-          ? `На объекте · ${s.checkedInCount}/${s.hiredCount || s.headcount}`
-          : "Идёт сейчас",
-      className: "bg-[#A3D133] text-[#1A2E05]",
-      barColor: "bg-[#A3D133]",
-    };
-  }
   if (s.status === "CANCELLED") {
     return {
       label: "Отменена",
@@ -82,7 +74,38 @@ function statusPill(s: ShiftBoardItem): {
       barColor: "bg-black/25",
     };
   }
-  if (s.bucket === "archive") {
+  if (s.bucket === "ongoing") {
+    if (s.checkedInCount > 0) {
+      return {
+        label:
+          s.hiredCount < s.headcount
+            ? `На объекте · ${s.checkedInCount}/${s.hiredCount} (добор)`
+            : `На объекте · ${s.checkedInCount}/${s.hiredCount}`,
+        className: "bg-[#A3D133] text-[#1A2E05]",
+        barColor: "bg-[#A3D133]",
+      };
+    }
+    if (s.hiredCount < s.headcount) {
+      return {
+        label: `Идёт · добор ${s.hiredCount}/${s.headcount}`,
+        className: "bg-[#FEF3C7] text-[#92400E]",
+        barColor: "bg-[#F59E0B]",
+      };
+    }
+    return {
+      label: `Ждём чекин · 0/${s.hiredCount}`,
+      className: "bg-[#ECFCCB] text-[#3F6212]",
+      barColor: "bg-[#84CC16]",
+    };
+  }
+  if (s.bucket === "completed") {
+    if (s.hiredCount === 0) {
+      return {
+        label: `Не состоялась · 0/${s.headcount}`,
+        className: "bg-[#FBCFE8] text-[#9D174D]",
+        barColor: "bg-[#F43F5E]",
+      };
+    }
     if (s.isBurned || s.hiredCount < s.headcount) {
       return {
         label: `Недобор · ${s.hiredCount}/${s.headcount}`,
@@ -91,11 +114,26 @@ function statusPill(s: ShiftBoardItem): {
       };
     }
     return {
-      label: "Закрыта",
+      label: "Завершена",
       className: "bg-[#A3D133] text-[#1A2E05]",
       barColor: "bg-[#A3D133]",
     };
   }
+  if (s.bucket === "staffed") {
+    if (s.status === "CLOSED" && s.hiredCount < s.headcount) {
+      return {
+        label: "Закрыта",
+        className: "bg-black/[0.06] text-black/60",
+        barColor: "bg-black/25",
+      };
+    }
+    return {
+      label: `Укомплектована · ${s.hiredCount}/${s.headcount}`,
+      className: "bg-[#A3D133] text-[#1A2E05]",
+      barColor: "bg-[#A3D133]",
+    };
+  }
+  // bucket === "recruiting" (Поиск персонала)
   if (s.status === "REQUESTED") {
     return {
       label: "Ждёт HR",
@@ -103,18 +141,11 @@ function statusPill(s: ShiftBoardItem): {
       barColor: "bg-[#5250F7]",
     };
   }
-  if (s.status === "CLOSED" && s.hiredCount < s.headcount) {
+  if (s.hasStarted && s.hiredCount === 0) {
     return {
-      label: "Закрыта",
-      className: "bg-black/[0.06] text-black/60",
-      barColor: "bg-black/25",
-    };
-  }
-  if (s.status === "CLOSED" || s.hiredCount >= s.headcount) {
-    return {
-      label: "Укомплектована",
-      className: "bg-[#A3D133] text-[#1A2E05]",
-      barColor: "bg-[#A3D133]",
+      label: "Нет людей · добор",
+      className: "bg-[#FBCFE8] text-[#9D174D]",
+      barColor: "bg-[#F43F5E]",
     };
   }
   if (s.pendingCount > 0) {
@@ -139,7 +170,7 @@ function statusPill(s: ShiftBoardItem): {
     };
   }
   return {
-    label: "У агентств",
+    label: "Идёт набор",
     className: "bg-black/[0.06] text-[#111111]",
     barColor: "bg-[#5250F7]",
   };
@@ -183,7 +214,7 @@ function RowAction({
 }) {
   const widthCls = fullWidth ? "w-full justify-center" : "";
 
-  if (s.bucket === "in_progress") {
+  if (s.bucket === "ongoing") {
     if (canCheckin) {
       return (
         <Link
@@ -204,13 +235,24 @@ function RowAction({
     );
   }
 
-  if (s.bucket === "archive") {
+  if (s.bucket === "completed") {
     return (
       <Link
         href={`/hr/shifts/new?from=${s.id}`}
         className={`inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-4 py-2 text-xs font-medium hover:bg-[#F4F4F5] transition-colors ${widthCls}`}
       >
         Повторить
+      </Link>
+    );
+  }
+
+  if (s.bucket === "staffed") {
+    return (
+      <Link
+        href={`/hr/shifts/${s.id}`}
+        className={`inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-4 py-2 text-xs font-medium hover:bg-[#F4F4F5] transition-colors ${widthCls}`}
+      >
+        Состав ({s.hiredCount}/{s.headcount})
       </Link>
     );
   }
@@ -271,24 +313,27 @@ export function ShiftsBoard({
   nowIso,
 }: Props) {
   const counts = useMemo(() => {
-    let open = 0;
-    let inProgress = 0;
-    let archive = 0;
+    let recruiting = 0;
+    let staffed = 0;
+    let ongoing = 0;
+    let completed = 0;
     let requested = 0;
     for (const s of shifts) {
-      if (s.bucket === "open") {
-        open++;
+      if (s.bucket === "recruiting") {
+        recruiting++;
         if (s.status === "REQUESTED") requested++;
-      } else if (s.bucket === "in_progress") {
-        inProgress++;
+      } else if (s.bucket === "staffed") {
+        staffed++;
+      } else if (s.bucket === "ongoing") {
+        ongoing++;
       } else {
-        archive++;
+        completed++;
       }
     }
-    return { open, inProgress, archive, requested };
+    return { recruiting, staffed, ongoing, completed, requested };
   }, [shifts]);
 
-  const [tab, setTab] = useState<TabKey>("open");
+  const [tab, setTab] = useState<TabKey>("recruiting");
   const [view, setView] = useState<ViewMode>("table");
   const [deptFilter, setDeptFilter] = useState<string>("ALL");
   const [onlyRequested, setOnlyRequested] = useState<boolean>(false);
@@ -305,7 +350,7 @@ export function ShiftsBoard({
   const tableRows = useMemo(() => {
     return filteredByDept.filter((s) => {
       if (s.bucket !== tab) return false;
-      if (tab === "open" && onlyRequested && s.status !== "REQUESTED") return false;
+      if (tab === "recruiting" && onlyRequested && s.status !== "REQUESTED") return false;
       return true;
     });
   }, [filteredByDept, tab, onlyRequested]);
@@ -351,9 +396,10 @@ export function ShiftsBoard({
           <div className="flex items-center gap-6 overflow-x-auto">
             {(
               [
-                { key: "open", label: "Открытые", count: counts.open },
-                { key: "in_progress", label: "В процессе", count: counts.inProgress },
-                { key: "archive", label: "Архив", count: counts.archive },
+                { key: "recruiting", label: "Поиск персонала", count: counts.recruiting },
+                { key: "staffed", label: "Укомплектованы", count: counts.staffed },
+                { key: "ongoing", label: "Идут сейчас", count: counts.ongoing },
+                { key: "completed", label: "Завершены", count: counts.completed },
               ] as const
             ).map((item) => {
               const active = tab === item.key;
@@ -363,7 +409,7 @@ export function ShiftsBoard({
                   type="button"
                   onClick={() => {
                     setTab(item.key);
-                    if (item.key !== "open") setOnlyRequested(false);
+                    if (item.key !== "recruiting") setOnlyRequested(false);
                   }}
                   className={`inline-flex items-center gap-1.5 pb-3 text-sm transition-colors whitespace-nowrap -mb-px border-b-2 ${
                     active
@@ -472,7 +518,7 @@ export function ShiftsBoard({
       </div>
 
       {/* Компактная подсказка HR о запросах от супервайзеров (только если они есть) */}
-      {canDispatch && counts.requested > 0 && view === "table" && tab === "open" && (
+      {canDispatch && counts.requested > 0 && view === "table" && tab === "recruiting" && (
         <div className="flex items-center justify-between gap-3 flex-wrap rounded-[20px] bg-[#EEF2FF] px-4 py-3 text-sm">
           <div className="flex items-center gap-2.5 text-[#312E81]">
             <span className="w-2 h-2 rounded-full bg-[#5250F7] shrink-0" />
@@ -491,7 +537,7 @@ export function ShiftsBoard({
             onClick={() => setOnlyRequested((v) => !v)}
             className="text-xs font-medium text-[#4338CA] hover:underline"
           >
-            {onlyRequested ? "Показать все открытые" : "Показать только запросы"}
+            {onlyRequested ? "Показать все в поиске" : "Показать только запросы"}
           </button>
         </div>
       )}
@@ -502,22 +548,28 @@ export function ShiftsBoard({
           {tableRows.length === 0 ? (
             <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center">
               <p className="text-base font-medium text-[#111111] mb-1">
-                {tab === "in_progress"
-                  ? "Прямо сейчас активных смен нет"
-                  : tab === "archive"
-                    ? "Прошедших смен пока нет"
-                    : "Открытых заявок пока нет"}
+                {tab === "ongoing"
+                  ? "Прямо сейчас активных смен с персоналом нет"
+                  : tab === "staffed"
+                    ? "Укомплектованных будущих смен пока нет"
+                    : tab === "completed"
+                      ? "Завершённых смен пока нет"
+                      : "Смен в поиске персонала сейчас нет"}
               </p>
               <p className="text-sm font-light text-black/50 mb-5 max-w-md mx-auto">
-                {tab === "in_progress"
-                  ? "Как только смена начнётся, она появится здесь с быстрым переходом в чекин."
-                  : canCreate
-                    ? canDispatch
-                      ? "Создайте смену — аккредитованные агентства отеля увидят её сразу."
-                      : "Разместите запрос на персонал — HR отеля проверит ставку и отправит агентствам."
-                    : "Новые смены появятся здесь автоматически."}
+                {tab === "ongoing"
+                  ? "Сюда попадают смены, которые уже начались и на которых есть утверждённые сотрудники."
+                  : tab === "staffed"
+                    ? "Когда все места по смене будут закрыты, она перейдёт сюда и будет ждать выхода персонала."
+                    : tab === "completed"
+                      ? "Прошедшие, отменённые и несостоявшиеся смены будут храниться здесь."
+                      : canCreate
+                        ? canDispatch
+                          ? "Создайте смену — аккредитованные агентства и свободные исполнители увидят её сразу."
+                          : "Разместите запрос на персонал — HR отеля проверит ставку и отправит агентствам."
+                        : "Новые смены появятся здесь автоматически."}
               </p>
-              {tab === "open" && canCreate && (
+              {tab === "recruiting" && canCreate && (
                 <Link
                   href="/hr/shifts/new"
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-sm font-medium hover:bg-[#2C2C2E] transition-colors"
@@ -561,7 +613,7 @@ export function ShiftsBoard({
                             {s.gradeName && <span>· {s.gradeName}</span>}
                             {s.departmentName && <span className="truncate">· {s.departmentName}</span>}
                           </div>
-                          {s.isUrgent && s.bucket === "open" && (
+                          {s.isUrgent && s.bucket === "recruiting" && (
                             <span className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-medium text-[#9D174D]">
                               <Zap className="w-3 h-3" />
                               Срочно (&lt;72ч)
@@ -768,7 +820,7 @@ export function ShiftsBoard({
                             />
                           </div>
                           <Link
-                            href={s.bucket === "in_progress" && canCheckin ? "/hr/checkin" : `/hr/shifts/${s.id}`}
+                            href={s.bucket === "ongoing" && canCheckin ? "/hr/checkin" : `/hr/shifts/${s.id}`}
                             className="block text-[12px] font-medium text-[#111111] leading-snug hover:text-[#4F46E5] line-clamp-2"
                           >
                             {s.positionName}
@@ -787,23 +839,29 @@ export function ShiftsBoard({
                             >
                               {s.status === "CANCELLED"
                                 ? "Отменена"
-                                : s.bucket === "in_progress"
-                                  ? "Чекин"
-                                  : s.bucket === "archive"
-                                    ? s.isBurned || s.hiredCount < s.headcount
-                                      ? "Недобор"
-                                      : "Закрыта"
-                                    : s.status === "REQUESTED"
-                                      ? "Ждёт HR"
-                                      : s.pendingCount > 0
-                                        ? `+${s.pendingCount}`
-                                        : s.invitedCount > 0
-                                          ? `Ждём ${s.invitedCount}`
-                                          : s.hiredCount >= s.headcount
-                                            ? "Ок"
-                                            : s.isUrgent
-                                              ? "Срочно"
-                                              : "Набор"}
+                                : s.bucket === "ongoing"
+                                  ? s.checkedInCount > 0
+                                    ? "На объекте"
+                                    : "Чекин"
+                                  : s.bucket === "completed"
+                                    ? s.hiredCount === 0
+                                      ? "Не сост."
+                                      : s.isBurned || s.hiredCount < s.headcount
+                                        ? "Недобор"
+                                        : "Завершена"
+                                    : s.bucket === "staffed"
+                                      ? "Набрано"
+                                      : s.status === "REQUESTED"
+                                        ? "Ждёт HR"
+                                        : s.hasStarted && s.hiredCount === 0
+                                          ? "Добор"
+                                          : s.pendingCount > 0
+                                            ? `+${s.pendingCount}`
+                                            : s.invitedCount > 0
+                                              ? `Ждём ${s.invitedCount}`
+                                              : s.isUrgent
+                                                ? "Срочно"
+                                                : "Набор"}
                             </span>
                           </div>
                           {s.status === "REQUESTED" && canDispatch && (

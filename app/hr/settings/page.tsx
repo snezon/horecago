@@ -227,6 +227,34 @@ export default async function HotelSettingsPage({
             Передать права владельца или изменить роль владельца может только действующий владелец отеля.
           </div>
         )}
+        {(searchParams.error === "verify_email" || searchParams.error === "verify_org") && (
+          <div className="rounded-2xl bg-[#FEF3C7] border border-[#F59E0B]/25 px-4 py-3 text-sm text-[#92400E] flex items-center justify-between gap-3 flex-wrap">
+            <span>
+              Чтобы отправлять приглашения по email, подтвердите свою рабочую почту (письмо со ссылкой отправлено при регистрации) или используйте вкладку «Ссылка» / «Код организации».
+            </span>
+            <Link
+              href="/profile#email-section"
+              className="inline-flex items-center rounded-full bg-[#111111] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors shrink-0"
+            >
+              Подтвердить почту
+            </Link>
+          </div>
+        )}
+        {searchParams.error === "rate_limit" && (
+          <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+            Слишком много приглашений за короткое время — попробуйте снова чуть позже или отправьте ссылку-приглашение.
+          </div>
+        )}
+        {searchParams.error === "invalid_email" && (
+          <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+            Укажите корректный рабочий email сотрудника.
+          </div>
+        )}
+        {searchParams.error === "protected_role" && (
+          <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+            Недостаточно прав для изменения этого аккаунта.
+          </div>
+        )}
         {searchParams.invited && (
           <div className="rounded-2xl bg-[#ECFCCB] border border-[#84CC16]/30 p-4 space-y-3">
             <div className="flex items-start gap-2.5 text-sm text-[#3F6212]">

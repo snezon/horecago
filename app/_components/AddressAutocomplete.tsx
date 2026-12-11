@@ -15,7 +15,9 @@ interface Props {
   name?: string;
   latName?: string;
   lngName?: string;
+  cityName?: string;
   city?: string;
+  defaultCity?: string;
   value?: string;
   defaultValue?: string;
   lat?: number | null;
@@ -38,7 +40,9 @@ export function AddressAutocomplete({
   name = "homeAddress",
   latName = "homeLat",
   lngName = "homeLng",
+  cityName,
   city,
+  defaultCity = "",
   value,
   defaultValue = "",
   lat,
@@ -54,6 +58,7 @@ export function AddressAutocomplete({
   const [innerText, setInnerText] = useState(defaultValue);
   const [innerLat, setInnerLat] = useState<number | null>(defaultLat);
   const [innerLng, setInnerLng] = useState<number | null>(defaultLng);
+  const [innerCity, setInnerCity] = useState(defaultCity);
 
   const text = isControlled ? value : innerText;
   const resolvedLat = lat !== undefined ? lat : innerLat;
@@ -120,6 +125,7 @@ export function AddressAutocomplete({
       setInnerText(nextVal);
       setInnerLat(null);
       setInnerLng(null);
+      setInnerCity("");
     }
     onSelectAddress?.({
       address: nextVal,
@@ -137,6 +143,7 @@ export function AddressAutocomplete({
       setInnerText(item.value);
       setInnerLat(item.lat);
       setInnerLng(item.lng);
+      setInnerCity(item.city ?? "");
     }
     onSelectAddress?.({
       address: item.value,
@@ -197,6 +204,7 @@ export function AddressAutocomplete({
 
       <input type="hidden" name={latName} value={resolvedLat ?? ""} />
       <input type="hidden" name={lngName} value={resolvedLng ?? ""} />
+      {cityName && <input type="hidden" name={cityName} value={innerCity} />}
 
       {open && suggestions.length > 0 && (
         <ul className="absolute z-40 left-0 right-0 mt-1.5 rounded-2xl bg-white border border-black/[0.08] shadow-[0_12px_32px_rgba(0,0,0,0.12)] py-1 max-h-56 overflow-y-auto">

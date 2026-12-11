@@ -36,11 +36,11 @@ export async function saveHrOnboarding(formData: FormData) {
   let lat = parseCoord(formData.get("lat"));
   let lng = parseCoord(formData.get("lng"));
 
-  if (address && (lat === null || lng === null)) {
+  if (address && (lat === null || lng === null || !city)) {
     const geo = await geocodeAddress(address, city);
     if (geo) {
-      lat = geo.lat;
-      lng = geo.lng;
+      if (lat === null) lat = geo.lat;
+      if (lng === null) lng = geo.lng;
       if (!city && geo.city) city = geo.city;
     }
   }

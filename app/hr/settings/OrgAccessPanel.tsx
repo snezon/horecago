@@ -20,6 +20,7 @@ import {
   approveJoinRequestAction,
   rejectJoinRequestAction,
 } from "./actions";
+import { SubmitButton } from "@/app/_components/SubmitButton";
 
 export interface JoinRequestItem {
   id: string;
@@ -172,13 +173,13 @@ export function OrgAccessPanel({
               <span className="text-[11px] font-light text-black/45">
                 Права можно точечно изменить галочками в списке команды ниже.
               </span>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs sm:text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+              <SubmitButton
+                pendingLabel="Отправляем…"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs sm:text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-60"
               >
                 <Mail className="w-3.5 h-3.5" />
                 Отправить приглашение
-              </button>
+              </SubmitButton>
             </div>
           </form>
         )}
@@ -228,13 +229,13 @@ export function OrgAccessPanel({
               </div>
             </div>
             <div className="flex justify-end pt-1">
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs sm:text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+              <SubmitButton
+                pendingLabel="Создаём…"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs sm:text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-60"
               >
                 <Link2 className="w-3.5 h-3.5" />
                 Создать инвайт-ссылку
-              </button>
+              </SubmitButton>
             </div>
           </form>
         )}
