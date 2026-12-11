@@ -479,7 +479,7 @@ export default async function HotelFinancePage({
           <div className="space-y-4">
             {ts.directWorkers.map((w) => {
               const unpaidShifts = w.shifts.filter((s) => s.payoutStatus !== "PAID");
-              const unpaidHotelSum = unpaidShifts.reduce((s, sh) => s + sh.hotelTotal, 0);
+              const unpaidWorkerSum = unpaidShifts.reduce((s, sh) => s + sh.amount, 0);
 
               return (
                 <div key={w.workerId} className="card space-y-4">
@@ -514,13 +514,16 @@ export default async function HotelFinancePage({
                     </div>
 
                     <div className="text-right">
-                      <div className="text-xs text-ink-500">К оплате</div>
+                      <div className="text-xs text-ink-500">Выплата с кошелька</div>
                       <div className="text-lg font-bold text-ink-900 tabular-nums">
-                        {formatRub(Math.round(w.hotelTotal))} ₽
+                        {formatRub(Math.round(w.totalAmount))} ₽
+                      </div>
+                      <div className="text-[11px] text-black/45 tabular-nums">
+                        ставка смены: {formatRub(Math.round(w.hotelTotal))} ₽
                       </div>
                       {unpaidShifts.length > 0 ? (
                         <div className="text-xs text-[#4338CA] mt-0.5 tabular-nums">
-                          Ожидает выплаты: {formatRub(Math.round(unpaidHotelSum))} ₽
+                          Ожидает выплаты: {formatRub(Math.round(unpaidWorkerSum))} ₽
                         </div>
                       ) : (
                         <div className="text-xs text-[#3F6212] mt-0.5">
@@ -538,7 +541,7 @@ export default async function HotelFinancePage({
                           <th className="py-2 pr-3">Смена</th>
                           <th className="py-2 pr-3 text-right">Часы</th>
                           <th className="py-2 pr-3 text-right">Ставка</th>
-                          <th className="py-2 pr-3 text-right">К оплате</th>
+                          <th className="py-2 pr-3 text-right">Выплата (чек НПД)</th>
                           <th className="py-2 text-right">Статус</th>
                         </tr>
                       </thead>
@@ -563,8 +566,13 @@ export default async function HotelFinancePage({
                               <td className="py-2.5 pr-3 text-right tabular-nums">
                                 {formatRub(sh.hourlyRate)} ₽/ч
                               </td>
-                              <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">
-                                {formatRub(Math.round(sh.hotelTotal))} ₽
+                              <td className="py-2.5 pr-3 text-right tabular-nums">
+                                <div className="font-semibold text-ink-900">
+                                  {formatRub(Math.round(sh.amount))} ₽
+                                </div>
+                                <div className="text-[11px] text-black/45">
+                                  ставка {formatRub(Math.round(sh.hotelTotal))} ₽
+                                </div>
                               </td>
                               <td className="py-2.5 text-right">
                                 <div className="inline-flex flex-col items-end gap-1">

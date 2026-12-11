@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { canAccessDepartment, getHotelContext } from "@/lib/domain/permissions";
 import { plannedHoursOf, effectiveHourlyRate } from "@/lib/domain/vms";
+import { PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 import { detectShiftAnomalies } from "@/lib/domain/bruno";
 import { formatRub } from "@/lib/datetime";
 import { initialsOf } from "@/lib/format";
@@ -151,6 +152,10 @@ export default async function CheckinBoardPage({
       note: a.supervisorNote,
       anomalyLabel: anomalies[0]?.label ?? null,
       mode,
+      isDirectWorker: a.agencyId === null,
+      hourlyRate: rate,
+      commissionPct: a.snapshotCommissionPct ?? PLATFORM_COMMISSION_PCT,
+      hotelWalletBalanceRub: ctx.org.directBalanceRub,
     };
 
     if (mode === "ARRIVAL") {
