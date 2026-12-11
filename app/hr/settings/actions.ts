@@ -19,7 +19,7 @@ import { createMagicLink } from "@/lib/auth-token";
 import { sendEmail } from "@/lib/email";
 import { renderBrandedEmail } from "@/lib/email-template";
 import { isAdmin } from "@/lib/domain/access";
-import { isSyntheticEmail } from "@/lib/format";
+import { isSyntheticEmail, normalizePhone } from "@/lib/format";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { appUrl } from "@/lib/app-url";
 import { notify } from "@/lib/domain/notify";
@@ -413,12 +413,20 @@ export async function updateOrgRequisites(formData: FormData) {
   const kpp = String(formData.get("kpp") ?? "").replace(/\D/g, "").trim() || null;
   const edoId = String(formData.get("edoId") ?? "").trim() || null;
   const address = String(formData.get("address") ?? "").trim();
+  const contactName = String(formData.get("contactName") ?? "").trim().slice(0, 120) || null;
+  const rawContactPhone = String(formData.get("contactPhone") ?? "").trim();
+  const contactPhone = rawContactPhone ? normalizePhone(rawContactPhone) || rawContactPhone : null;
+  const rawContactEmail = String(formData.get("contactEmail") ?? "").trim().toLowerCase();
+  const contactEmail =
+    rawContactEmail && rawContactEmail.includes("@") ? rawContactEmail.slice(0, 160) : null;
 
   if (
     name.length < 2 ||
     legalName.length < 2 ||
     (inn.length !== 10 && inn.length !== 12) ||
-    address.length < 5
+    address.length < 5 ||
+    !contactPhone ||
+    contactPhone.replace(/\D/g, "").length < 10
   ) {
     redirect("/hr/settings?tab=requisites&error=requisites#requisites");
   }
@@ -444,6 +452,9 @@ export async function updateOrgRequisites(formData: FormData) {
       kpp,
       edoId,
       address,
+      contactName,
+      contactPhone,
+      contactEmail,
       ...(lat !== undefined ? { lat } : {}),
       ...(lng !== undefined ? { lng } : {}),
       ...(city ? { city, cityKey: cityKeyOf(city) } : {}),

@@ -15,7 +15,7 @@ export async function notifyHired(applicationId: string): Promise<boolean> {
       shift: {
         include: {
           position: true,
-          org: { select: { name: true } },
+          org: { select: { name: true, contactName: true, contactPhone: true, contactEmail: true } },
           hr: { include: { hrProfile: { select: { hotelName: true } } } },
         },
       },
@@ -29,6 +29,15 @@ export async function notifyHired(applicationId: string): Promise<boolean> {
   const workerName = worker.name?.trim() || worker.email;
   const when = shiftLabel(shift.shiftStart, shift.shiftEnd);
 
+  const contactParts = [
+    shift.org?.contactName?.trim(),
+    shift.org?.contactPhone?.trim(),
+    shift.org?.contactEmail?.trim(),
+  ].filter(Boolean);
+  const contactLine = contactParts.length
+    ? `Контакты для связи: ${contactParts.join(" · ")}`
+    : "Если планы изменились — предупредите работодателя заранее, контакты есть на странице смены.";
+
   const workerResult = await notify(application.workerId, {
     kind: "HIRED",
     title: `✅ Вас приняли на смену: ${shift.title}`,
@@ -37,7 +46,7 @@ export async function notifyHired(applicationId: string): Promise<boolean> {
       `Когда: ${when}`,
       `Где: ${shift.address}`,
       `Оплата: ${formatRub(shift.payment)} ₽ за смену`,
-      "Если планы изменились — предупредите работодателя заранее, контакты есть на странице смены.",
+      contactLine,
     ].join("\n"),
     url: `/shift/${shift.id}`,
     buttonText: "Открыть смену",

@@ -3,6 +3,7 @@
 import { useState, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { SubmitButton } from "@/app/_components/SubmitButton";
+import { PhoneInput } from "@/app/_components/PhoneInput";
 import { updateOrgRequisites } from "./actions";
 
 interface Props {
@@ -13,10 +14,15 @@ interface Props {
     kpp: string | null;
     edoId: string | null;
     address: string | null;
+    contactName: string | null;
+    contactPhone: string | null;
+    contactEmail: string | null;
   };
 }
 
-type FieldErrors = Partial<Record<"name" | "legalName" | "inn" | "kpp" | "address", string>>;
+type FieldErrors = Partial<
+  Record<"name" | "legalName" | "inn" | "kpp" | "address" | "contactPhone" | "contactEmail", string>
+>;
 
 export function RequisitesForm({ org }: Props) {
   const [name, setName] = useState(org.name ?? "");
@@ -25,6 +31,9 @@ export function RequisitesForm({ org }: Props) {
   const [kpp, setKpp] = useState(org.kpp ?? "");
   const [edoId, setEdoId] = useState(org.edoId ?? "");
   const [address, setAddress] = useState(org.address ?? "");
+  const [contactName, setContactName] = useState(org.contactName ?? "");
+  const [contactPhone, setContactPhone] = useState(org.contactPhone ?? "");
+  const [contactEmail, setContactEmail] = useState(org.contactEmail ?? "");
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -49,6 +58,14 @@ export function RequisitesForm({ org }: Props) {
     }
     if (address.trim().length < 5) {
       next.address = "Укажите адрес объекта — по нему подбираются ближайшие исполнители";
+    }
+    const cleanPhone = contactPhone.replace(/\D/g, "");
+    if (cleanPhone.length < 10) {
+      next.contactPhone = "Укажите телефон для связи с соискателями";
+    }
+    const trimmedEmail = contactEmail.trim();
+    if (trimmedEmail && !trimmedEmail.includes("@")) {
+      next.contactEmail = "Укажите корректный email";
     }
     return next;
   }
@@ -182,6 +199,60 @@ export function RequisitesForm({ org }: Props) {
             placeholder="Можно добавить позже, когда настроите обмен УПД"
             className="input"
           />
+        </div>
+
+        <div className="sm:col-span-2 pt-3 border-t border-black/[0.08] space-y-3">
+          <div>
+            <div className="text-sm font-medium text-[#111111]">Контакты для соискателей</div>
+            <p className="text-xs text-black/55 mt-0.5">
+              По этим контактам исполнители смогут связаться с вами.
+            </p>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="label">Телефон для связи *</label>
+              <PhoneInput
+                name="contactPhone"
+                defaultValue={contactPhone}
+                required
+                className={`input ${errors.contactPhone ? inputErrClass : ""}`}
+                onValueChange={(val) => {
+                  setContactPhone(val);
+                  clearError("contactPhone");
+                }}
+              />
+              {errors.contactPhone && (
+                <p className="text-xs text-[#E11D48] mt-1">{errors.contactPhone}</p>
+              )}
+            </div>
+            <div>
+              <label className="label">Контактное лицо (опционально)</label>
+              <input
+                name="contactName"
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="Например: Отдел кадров / Анна"
+                className="input"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Email для соискателей (опционально)</label>
+              <input
+                name="contactEmail"
+                type="email"
+                value={contactEmail}
+                onChange={(e) => {
+                  setContactEmail(e.target.value);
+                  clearError("contactEmail");
+                }}
+                placeholder="hr@hotel.ru"
+                className={`input ${errors.contactEmail ? inputErrClass : ""}`}
+              />
+              {errors.contactEmail && (
+                <p className="text-xs text-[#E11D48] mt-1">{errors.contactEmail}</p>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 

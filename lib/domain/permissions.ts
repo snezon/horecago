@@ -141,6 +141,9 @@ export interface HotelContext {
     inn: string | null;
     kpp: string | null;
     address: string | null;
+    contactName: string | null;
+    contactPhone: string | null;
+    contactEmail: string | null;
     edoId: string | null;
     plan: string;
     city: string | null;
@@ -215,6 +218,9 @@ export async function getHotelContext(userId: string): Promise<HotelContext | nu
       inn: membership.org.inn,
       kpp: membership.org.kpp,
       address: membership.org.address,
+      contactName: membership.org.contactName,
+      contactPhone: membership.org.contactPhone,
+      contactEmail: membership.org.contactEmail,
       edoId: membership.org.edoId,
       plan: membership.org.plan,
       city: membership.org.city,

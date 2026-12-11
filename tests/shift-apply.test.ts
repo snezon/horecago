@@ -176,4 +176,46 @@ describe("applyToShift", () => {
     );
     expect(await prisma.application.count()).toBe(1);
   });
+
+  it("запрещает отклик, если на время новой смены уже есть одобренная (HIRED) смена", async () => {
+    const { worker, position, shift, hr } = await scene(86_400_000, "/uploads/photo.jpg");
+
+    // У работника уже есть одобренная смена в пересекающееся время
+    const hiredShift = await prisma.shift.create({
+      data: {
+        hrId: hr.id,
+        positionId: position.id,
+        title: "Одобренная смена",
+        description: "Зал",
+        payment: 4500,
+        address: "Клин",
+        shiftStart: new Date(shift.shiftStart.getTime() + 2 * 3600_000),
+        shiftEnd: new Date(shift.shiftEnd.getTime() + 2 * 3600_000),
+      },
+    });
+    await prisma.application.create({
+      data: { shiftId: hiredShift.id, workerId: worker.id, status: "HIRED" },
+    });
+
+    await expect(applyToShift(form(shift.id))).rejects.toThrow(
+      `REDIRECT:/shift/${shift.id}?notice=time_conflict`,
+    );
+    expect(await prisma.application.count({ where: { shiftId: shift.id } })).toBe(0);
+
+    // Смена на следующий день (без пересечения) — отклик разрешён
+    const nextDayShift = await prisma.shift.create({
+      data: {
+        hrId: hr.id,
+        positionId: position.id,
+        title: "Смена завтра",
+        description: "Зал",
+        payment: 4500,
+        address: "Клин",
+        shiftStart: new Date(hiredShift.shiftEnd.getTime() + 3600_000),
+        shiftEnd: new Date(hiredShift.shiftEnd.getTime() + 9 * 3600_000),
+      },
+    });
+    await applyToShift(form(nextDayShift.id));
+    expect(await prisma.application.count({ where: { shiftId: nextDayShift.id } })).toBe(1);
+  });
 });

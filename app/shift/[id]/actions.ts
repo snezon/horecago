@@ -11,6 +11,7 @@ import { ensurePendingClearance } from "@/lib/domain/clearances";
 import { checkWorkerEligibility } from "@/lib/domain/vms";
 import { isShiftExpired } from "@/lib/domain/feed-days";
 import { checkGradeEligibility } from "@/lib/domain/grades";
+import { findOverlappingHiredShift } from "@/lib/domain/availability";
 import { logNonCriticalError } from "@/lib/guards";
 
 export async function applyToShift(formData: FormData) {
@@ -66,6 +67,18 @@ export async function applyToShift(formData: FormData) {
   const existing = await prisma.application.findUnique({
     where: { shiftId_workerId: { shiftId, workerId: user.id } },
   });
+  if (!existing) {
+    // Запрет отклика, если на эти даты и время уже есть подтверждённая (HIRED) смена
+    const conflict = await findOverlappingHiredShift(
+      user.id,
+      shift.shiftStart,
+      shift.shiftEnd,
+      shift.id,
+    );
+    if (conflict) {
+      redirect(`/shift/${shiftId}?notice=time_conflict`);
+    }
+  }
   let application = existing;
   if (!application) {
     try {

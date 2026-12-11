@@ -61,6 +61,7 @@ interface PhoneInputProps {
   placeholder?: string;
   className?: string;
   id?: string;
+  onValueChange?: (value: string) => void;
 }
 
 export function PhoneInput({
@@ -70,26 +71,16 @@ export function PhoneInput({
   placeholder = "+7 (926) 000-00-00",
   className = "input",
   id,
+  onValueChange,
 }: PhoneInputProps) {
   const [value, setValue] = useState<string>(() =>
     defaultValue ? formatRuPhone(defaultValue) : "",
   );
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const nextRaw = e.target.value;
-    // Если пользователь стирает символ разделителя (пробел, скобку, дефис) —
-    // удаляем предыдущую цифру, чтобы Backspace никогда не «залипал».
-    if (nextRaw.length < value.length && nextRaw.replace(/\D/g, "") === value.replace(/\D/g, "")) {
-      const stripped = nextRaw.replace(/\D/g, "").slice(0, -1);
-      setValue(stripped.length <= 1 ? "" : formatRuPhone(stripped));
-      return;
-    }
-    const nextDigits = nextRaw.replace(/\D/g, "");
-    if (!nextDigits || (nextRaw.length < value.length && (nextDigits === "7" || nextDigits === "8"))) {
-      setValue("");
-      return;
-    }
-    setValue(formatRuPhone(nextRaw));
+    const next = nextRuPhoneValue(value, e.target.value);
+    setValue(next);
+    onValueChange?.(next);
   }
 
   return (

@@ -391,7 +391,7 @@ export default async function HotelSettingsPage({
           <div className="rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239] flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>
-              Проверьте реквизиты: укажите название, полное юр. наименование, корректный ИНН (10 или 12 цифр) и адрес объекта.
+              Проверьте реквизиты: укажите название, полное юр. наименование, корректный ИНН (10 или 12 цифр), адрес объекта и телефон для соискателей.
             </span>
           </div>
         )}
@@ -445,6 +445,9 @@ export default async function HotelSettingsPage({
               kpp: ctx.org.kpp,
               edoId: ctx.org.edoId,
               address: ctx.org.address,
+              contactName: ctx.org.contactName,
+              contactPhone: ctx.org.contactPhone,
+              contactEmail: ctx.org.contactEmail,
             }}
           />
         </section>

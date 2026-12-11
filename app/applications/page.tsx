@@ -8,7 +8,9 @@ import { prisma } from "@/lib/db";
 import { plural } from "@/lib/domain/seats";
 import { shiftLabel, formatRub } from "@/lib/datetime";
 import { isShiftExpired } from "@/lib/domain/feed-days";
+import { overlaps } from "@/lib/domain/availability";
 import { acceptInvitation, declineInvitation } from "./actions";
+import { WorkerCalendar, type WorkerCalendarItem } from "./WorkerCalendar";
 
 const STATUS_CLASS: Record<string, string> = {
   PENDING: "badge-warning",
@@ -53,6 +55,49 @@ export default async function ApplicationsPage({
   const invitations = apps.filter((a) => a.initiator === "HR");
   const myApps = apps.filter((a) => a.initiator === "WORKER" || a.initiator === "AGENCY");
 
+  const hiredApps = apps.filter(
+    (a) => a.status === "HIRED" && a.shift.status !== "CANCELLED",
+  );
+  const calendarItems: WorkerCalendarItem[] = apps
+    .filter(
+      (a) =>
+        (a.status === "HIRED" || a.status === "PENDING") &&
+        a.shift.status !== "CANCELLED",
+    )
+    .map((a) => {
+      const conflict =
+        a.status === "PENDING"
+          ? hiredApps.find(
+              (h) =>
+                h.shiftId !== a.shiftId &&
+                overlaps(
+                  a.shift.shiftStart,
+                  a.shift.shiftEnd,
+                  h.shift.shiftStart,
+                  h.shift.shiftEnd,
+                ),
+            )
+          : undefined;
+      return {
+        appId: a.id,
+        shiftId: a.shift.id,
+        title: a.shift.title,
+        positionName: a.shift.position.name,
+        employerName:
+          a.shift.org?.name || a.shift.hr.hrProfile?.hotelName || "Работодатель",
+        address: a.shift.address,
+        payment: a.shift.payment,
+        status: a.status === "HIRED" ? "HIRED" : "PENDING",
+        initiator: a.initiator,
+        shiftStartIso: a.shift.shiftStart.toISOString(),
+        shiftEndIso: a.shift.shiftEnd.toISOString(),
+        whenLabel: shiftLabel(a.shift.shiftStart, a.shift.shiftEnd),
+        hasConflictWithHired: Boolean(conflict),
+        conflictTitle: conflict?.shift.title ?? null,
+      };
+    });
+  const now = new Date();
+
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 space-y-8">
       <div>
@@ -71,6 +116,8 @@ export default async function ApplicationsPage({
                 : "Не удалось принять приглашение на эту смену."}
         </div>
       )}
+
+      <WorkerCalendar items={calendarItems} todayIso={now.toISOString()} />
 
       {/* Invitations from HR */}
       <section>

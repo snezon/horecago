@@ -39,3 +39,45 @@ export async function busyWorkerIds(
   });
   return new Set(busy.map((b) => b.workerId));
 }
+
+/**
+ * Ищет уже подтверждённую (HIRED) неотменённую смену исполнителя,
+ * которая пересекается по времени с интервалом `[start, end)`.
+ * Используется для запрета отклика на накладывающиеся по времени смены.
+ */
+export async function findOverlappingHiredShift(
+  workerId: string,
+  start: Date,
+  end: Date,
+  exceptShiftId?: string,
+): Promise<{
+  id: string;
+  title: string;
+  shiftStart: Date;
+  shiftEnd: Date;
+} | null> {
+  const conflict = await prisma.application.findFirst({
+    where: {
+      workerId,
+      status: "HIRED",
+      shift: {
+        status: { not: "CANCELLED" },
+        ...(exceptShiftId ? { id: { not: exceptShiftId } } : {}),
+        shiftStart: { lt: end },
+        shiftEnd: { gt: start },
+      },
+    },
+    select: {
+      shift: {
+        select: {
+          id: true,
+          title: true,
+          shiftStart: true,
+          shiftEnd: true,
+        },
+      },
+    },
+    orderBy: { shift: { shiftStart: "asc" } },
+  });
+  return conflict?.shift ?? null;
+}

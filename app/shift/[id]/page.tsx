@@ -13,6 +13,8 @@ import { REVIEW_WINDOW_DAYS } from "@/lib/domain/reviews";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { isShiftExpired } from "@/lib/domain/feed-days";
 import { checkGradeEligibility, gradeMeta } from "@/lib/domain/grades";
+import { findOverlappingHiredShift } from "@/lib/domain/availability";
+import { shiftLabel } from "@/lib/datetime";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { ReviewForm } from "@/app/_components/ReviewForm";
@@ -49,7 +51,7 @@ export default async function ShiftPage({
     where: { id: params.id },
     include: {
       position: true,
-      org: { select: { name: true } },
+      org: { select: { name: true, contactName: true, contactPhone: true, contactEmail: true } },
       hr: { include: { hrProfile: true } },
       files: true,
     },
@@ -57,7 +59,7 @@ export default async function ShiftPage({
   if (!shift) notFound();
 
   const user = await getCurrentUser();
-  const [myApp, myReview, activeAgencyRep, myHotelMembership, mySkill] = user
+  const [myApp, myReview, activeAgencyRep, myHotelMembership, mySkill, overlappingShift] = user
     ? await Promise.all([
         prisma.application.findUnique({
           where: { shiftId_workerId: { shiftId: shift.id, workerId: user.id } },
@@ -83,8 +85,11 @@ export default async function ShiftPage({
               select: { grade: true },
             })
           : Promise.resolve(null),
+        user.role === "WORKER"
+          ? findOverlappingHiredShift(user.id, shift.shiftStart, shift.shiftEnd, shift.id)
+          : Promise.resolve(null),
       ])
-    : [null, null, null, null, null];
+    : [null, null, null, null, null, null];
 
   // Не показываем внутренние неподтверждённые заявки супервайзера (REQUESTED) посторонним
   if (shift.status === "REQUESTED" && !myHotelMembership) {
@@ -144,6 +149,11 @@ export default async function ShiftPage({
       {searchParams?.notice === "grade_mismatch" && reqGrade && (
         <div className="rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239]">
           Отклик недоступен: для этой смены требуется уровень не ниже «{reqGrade.fullLabel}» по специальности «{shift.position.name}».
+        </div>
+      )}
+      {searchParams?.notice === "time_conflict" && (
+        <div className="rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-sm text-[#9F1239]">
+          Отклик недоступен: на эти даты и время у вас уже есть подтверждённая смена. Проверьте свой календарь в разделе «Отклики».
         </div>
       )}
 
@@ -266,6 +276,23 @@ export default async function ShiftPage({
             </Link>
           </div>
         </div>
+      ) : overlappingShift ? (
+        <div className="card border-[#FECDD3] bg-[#FFF1F2]/60 text-center space-y-3">
+          <div className="text-sm font-medium text-[#9F1239]">
+            На это время у вас уже подтверждена смена «{overlappingShift.title}»
+          </div>
+          <p className="text-xs text-black/60">
+            {shiftLabel(overlappingShift.shiftStart, overlappingShift.shiftEnd)} — чтобы смены не накладывались друг на друга, отклик на эту смену закрыт.
+          </p>
+          <div>
+            <Link
+              href="/applications"
+              className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-5 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+            >
+              Открыть мой календарь
+            </Link>
+          </div>
+        </div>
       ) : (
         <form action={applyToShift}>
           <input type="hidden" name="shiftId" value={shift.id} />
@@ -309,7 +336,7 @@ function ApplicationStatus({
           <div>
             <div className="font-semibold text-emerald-900">Смена подтверждена!</div>
             <p className="text-sm text-emerald-800 mt-1">Свяжитесь с работодателем для деталей.</p>
-            <ContactBlock hr={shift.hr} />
+            <ContactBlock hr={shift.hr} org={shift.org} />
           </div>
         </div>
       </div>
@@ -378,7 +405,7 @@ function ApplicationStatus({
                 {app.message}
               </p>
             )}
-            <ContactBlock hr={shift.hr} />
+            <ContactBlock hr={shift.hr} org={shift.org} />
           </div>
         </div>
         <div className="flex flex-wrap gap-2.5 pt-1">
@@ -421,17 +448,37 @@ function ApplicationStatus({
   );
 }
 
-function ContactBlock({ hr }: { hr: { phone: string | null; email: string } }) {
+function ContactBlock({
+  hr,
+  org,
+}: {
+  hr: { phone: string | null; email: string };
+  org?: {
+    contactName?: string | null;
+    contactPhone?: string | null;
+    contactEmail?: string | null;
+  } | null;
+}) {
+  const phone = org?.contactPhone?.trim() || hr.phone;
+  const email = org?.contactEmail?.trim() || hr.email;
+  const contactName = org?.contactName?.trim() || null;
   return (
-    <div className="mt-3 flex flex-wrap gap-3 text-sm">
-      {hr.phone && (
-        <a href={`tel:${hr.phone}`} className="inline-flex items-center gap-1.5 text-ink-900 hover:text-ink-700">
-          <Phone className="w-4 h-4 text-ink-400" /> {hr.phone}
-        </a>
+    <div className="mt-3 space-y-1.5">
+      {contactName && (
+        <div className="text-xs font-medium text-ink-700">Контакт: {contactName}</div>
       )}
-      <a href={`mailto:${hr.email}`} className="inline-flex items-center gap-1.5 text-ink-900 hover:text-ink-700">
-        <Mail className="w-4 h-4 text-ink-400" /> {hr.email}
-      </a>
+      <div className="flex flex-wrap gap-3 text-sm">
+        {phone && (
+          <a href={`tel:${phone}`} className="inline-flex items-center gap-1.5 text-ink-900 hover:text-ink-700">
+            <Phone className="w-4 h-4 text-ink-400" /> {phone}
+          </a>
+        )}
+        {email && (
+          <a href={`mailto:${email}`} className="inline-flex items-center gap-1.5 text-ink-900 hover:text-ink-700">
+            <Mail className="w-4 h-4 text-ink-400" /> {email}
+          </a>
+        )}
+      </div>
     </div>
   );
 }

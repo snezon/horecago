@@ -64,8 +64,11 @@ model Org {
   inn       String?
   kpp       String?
   okpo      String?
-  address   String?
-  edoId     String?  // ID участника ЭДО (Диадок) для генерации/сверки УПД
+  address      String?
+  contactName  String?  // Контактное лицо отеля для соискателей
+  contactPhone String?  // Телефон для соискателей
+  contactEmail String?  // Email для соискателей
+  edoId        String?  // ID участника ЭДО (Диадок) для генерации/сверки УПД
   plan      String   @default("FREE") // "FREE" | "PREMIUM"
   // Город организации: показываем как выбрали, ищем по ключу — сравнение
   // городов во всём продукте идёт только по ключу.
