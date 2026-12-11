@@ -7,7 +7,6 @@ import { Bell, LogOut } from "lucide-react";
 import { getCurrentSession } from "@/lib/auth";
 import { isSyntheticEmail } from "@/lib/format";
 import { getHotelContext } from "@/lib/domain/permissions";
-import { isAdmin } from "@/lib/domain/access";
 import { getUserWorkspaces } from "@/lib/domain/workspace";
 import { unreadCount } from "@/lib/domain/notifications";
 import { ResendVerification } from "@/app/_components/ResendVerification";
@@ -36,7 +35,6 @@ export default async function RootLayout({
 }) {
   const session = await getCurrentSession();
   const user = session?.user ?? null;
-  const isPlatformAdmin = Boolean(user?.emailVerifiedAt && isAdmin(user.email));
   const [hotelCtx, workspaceData, unreadNotifications] = await Promise.all([
     user?.role === "HR" ? getHotelContext(user.id) : Promise.resolve(null),
     user ? getUserWorkspaces(user.id, user.role, session?.activeOrgId ?? null) : Promise.resolve(null),
@@ -108,12 +106,6 @@ export default async function RootLayout({
                       {hotelCtx.can("TEAM") && <PillLink href="/hr/settings">Настройки</PillLink>}
                       <PillLink href="/profile">Профиль</PillLink>
                     </>
-                  )}
-
-                  {isPlatformAdmin && (
-                    <PillLink href="/admin" variant="admin">
-                      Админка
-                    </PillLink>
                   )}
 
                   {!user && (
@@ -207,11 +199,6 @@ export default async function RootLayout({
                     {hotelCtx.can("TEAM") && <MobileNavLink href="/hr/settings">Настройки</MobileNavLink>}
                     <MobileNavLink href="/profile">Профиль</MobileNavLink>
                   </>
-                )}
-                {isPlatformAdmin && (
-                  <MobileNavLink href="/admin" variant="admin">
-                    Админка
-                  </MobileNavLink>
                 )}
               </nav>
             )}

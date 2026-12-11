@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser, requireUser } from "@/lib/auth";
-import { agencyIdsOf, isAdmin } from "@/lib/domain/access";
+import { requireUser } from "@/lib/auth";
+import { getAdminSession } from "@/lib/admin-auth";
+import { agencyIdsOf } from "@/lib/domain/access";
 import { getHotelContext, type HotelContext, type Permission } from "@/lib/domain/permissions";
 
 /**
@@ -34,15 +35,12 @@ export async function requireAgencyContext(): Promise<{
 
 /**
  * Единая точка проверки прав администратора платформы:
- * требует подтверждённого email из ADMIN_EMAILS.
+ * требует отдельной админ-сессии (`/admin/login` с одноразовым кодом в Telegram).
  */
 export async function requirePlatformAdmin() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-  if (!user.emailVerifiedAt || !isAdmin(user.email)) {
-    redirect("/");
-  }
-  return user;
+  const admin = await getAdminSession();
+  if (!admin) redirect("/admin/login");
+  return admin;
 }
 
 /**

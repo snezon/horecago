@@ -692,3 +692,17 @@ model PiiAuditLog {
   @@index([targetWorkerId, createdAt])
   @@index([action, createdAt])
 }
+
+/// Одноразовые 6-значные коды входа в админку платформы (/admin),
+/// отправляемые в Telegram-бот уведомлений без пароля.
+model AdminOtp {
+  id        String    @id @default(cuid())
+  email     String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email, createdAt])
+}

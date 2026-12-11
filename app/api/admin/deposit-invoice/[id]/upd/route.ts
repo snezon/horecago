@@ -1,18 +1,14 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getAdminSession } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
-import { isAdmin } from "@/lib/domain/access";
 import { buildDepositUpdResponse } from "@/lib/domain/commission-upd-response";
 
 export async function GET(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
-  if (!user.emailVerifiedAt || !isAdmin(user.email)) {
-    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
-  }
+  const admin = await getAdminSession();
+  if (!admin) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
 
   const invoice = await prisma.hotelDepositInvoice.findUnique({
     where: { id: params.id },

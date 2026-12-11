@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { clearAdminSessionCookie } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/guards";
 
@@ -18,4 +20,9 @@ export async function toggleInvoiceEdoSentAction(formData: FormData) {
   });
 
   revalidatePath("/admin");
+}
+
+export async function adminLogoutAction() {
+  clearAdminSessionCookie();
+  redirect("/admin/login");
 }

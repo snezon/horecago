@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Building2, Receipt } from "lucide-react";
+import { Building2, LogOut, Receipt } from "lucide-react";
+import { adminLogoutAction } from "./actions";
 
 export function AdminNav({ active }: { active: "finance" | "orgs" }) {
   const cls = (isActive: boolean) =>
@@ -19,6 +20,16 @@ export function AdminNav({ active }: { active: "finance" | "orgs" }) {
         <Building2 className="w-3.5 h-3.5" />
         Организации и факторинг
       </Link>
+      <form action={adminLogoutAction} className="inline-flex">
+        <button
+          type="submit"
+          title="Выйти из админки (обычная сессия сайта сохранится)"
+          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white px-3.5 py-2 text-xs font-medium text-black/65 hover:text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Выйти из админки
+        </button>
+      </form>
     </div>
   );
 }
