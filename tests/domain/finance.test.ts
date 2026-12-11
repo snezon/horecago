@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   splitHotelPayment,
+  calculateDepositInvoiceBreakdown,
   netRateForProvider,
   grossRateFromProviderNet,
   checkWorkerPayoutRequisites,
@@ -22,6 +23,15 @@ describe("finance domain (Агентская модель −10% + баланс�
     // Обратное преобразование без дрейфа округления
     expect(grossRateFromProviderNet(900, 1000)).toBe(1000);
     expect(grossRateFromProviderNet(990, 1000)).toBe(1100);
+
+    // Разбивка счёта пополнения кошелька: 1000 ₽ → 900 ₽ самозанятым (без НДС) + 100 ₽ комиссия (в т.ч. НДС 5% = 4,76 ₽)
+    expect(calculateDepositInvoiceBreakdown(1000)).toEqual({
+      totalAmount: 1000,
+      workerPayoutAmount: 900,
+      commissionAmount: 100,
+      commissionVatPct: 5,
+      commissionVatAmount: 4.76,
+    });
   });
 
   it("checkWorkerPayoutRequisites проверяет все поля для Jump.Finance (СБП и р/с)", () => {

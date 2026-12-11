@@ -99,8 +99,7 @@ export default async function HotelFinancePage({
   const depositBalanceRub = ctx.org.directBalanceRub;
   const depositFreeRub = Math.max(0, depositBalanceRub - directReservedRub);
   const depositDeficitRub = Math.max(0, directReservedRub - depositBalanceRub);
-  const recommendedTopUpRub =
-    depositDeficitRub > 0 ? Math.max(5_000, Math.ceil(depositDeficitRub / 1_000) * 1_000) : 0;
+  const recommendedTopUpRub = depositDeficitRub > 0 ? depositDeficitRub : 0;
   const isZeroBudget = depositBalanceRub <= 0;
 
   const createdInvoice = searchParams?.depositCreated
@@ -183,7 +182,7 @@ export default async function HotelFinancePage({
 
       {searchParams?.depositError === "amount" && (
         <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
-          Укажите сумму пополнения от 5 000 ₽.
+          Укажите сумму пополнения больше 0 ₽.
         </div>
       )}
 

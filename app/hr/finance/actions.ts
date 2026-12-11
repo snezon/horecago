@@ -27,7 +27,7 @@ export async function createDepositInvoiceAction(formData: FormData) {
   const fromStr = String(formData.get("from") ?? "").trim();
   const toStr = String(formData.get("to") ?? "").trim();
 
-  if (amountRub < 5_000 || amountRub > 50_000_000) {
+  if (amountRub < 1 || amountRub > 50_000_000) {
     const qs = new URLSearchParams();
     if (fromStr) qs.set("from", fromStr);
     if (toStr) qs.set("to", toStr);

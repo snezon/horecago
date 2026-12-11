@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
 import {
   getPlatformBankRequisites,
   renderTbankInvoiceHeaderHtml,
@@ -55,7 +56,8 @@ export async function GET(
     .filter(Boolean)
     .join(", ");
 
-  const purposeText = `Пополнение кошелька (депозита) по счёту № ${invoice.invoiceNumber} от ${dateRu} по агентской оферте (расчёты с самозанятыми). Без НДС.`;
+  const breakdown = calculateDepositInvoiceBreakdown(invoice.amountRub);
+  const purposeText = `Пополнение кошелька по счёту № ${invoice.invoiceNumber} от ${dateRu} по агентской оферте (транзит ${fmtMoney(breakdown.workerPayoutAmount)} руб. без НДС; вознаграждение ${fmtMoney(breakdown.commissionAmount)} руб., в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} руб.).`;
   const bankReq = getPlatformBankRequisites();
   const tbankHeaderHtml = await renderTbankInvoiceHeaderHtml({
     req: bankReq,
@@ -135,23 +137,31 @@ export async function GET(
       <tbody>
         <tr>
           <td>1</td>
-          <td>${escHtml(purposeText)}</td>
+          <td>Транзитные средства на выплаты самозанятым исполнителям по агентской оферте (счёт № ${escHtml(invoice.invoiceNumber)} от ${escHtml(dateRu)}). Без НДС.</td>
           <td class="num">1</td>
           <td>усл.</td>
-          <td class="num">${fmtMoney(invoice.amountRub)}</td>
-          <td class="num"><b>${fmtMoney(invoice.amountRub)}</b></td>
+          <td class="num">${fmtMoney(breakdown.workerPayoutAmount)}</td>
+          <td class="num"><b>${fmtMoney(breakdown.workerPayoutAmount)}</b></td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td>Агентское вознаграждение (10% по оферте), в т.ч. НДС ${breakdown.commissionVatPct}% (${fmtMoney(breakdown.commissionVatAmount)} руб.).</td>
+          <td class="num">1</td>
+          <td>усл.</td>
+          <td class="num">${fmtMoney(breakdown.commissionAmount)}</td>
+          <td class="num"><b>${fmtMoney(breakdown.commissionAmount)}</b></td>
         </tr>
       </tbody>
     </table>
 
     <div class="totals">
       <div><span>Итого:</span><b>${fmtMoney(invoice.amountRub)} ₽</b></div>
-      <div><span>Без налога (НДС):</span><b>—</b></div>
+      <div><span>В том числе НДС (${breakdown.commissionVatPct}% с комиссии):</span><b>${fmtMoney(breakdown.commissionVatAmount)} ₽</b></div>
       <div class="grand"><span>Всего к оплате:</span><span>${fmtMoney(invoice.amountRub)} ₽</span></div>
     </div>
 
     <div style="margin-top:14px;font-size:12px;">
-      Всего наименований 1, на сумму <b>${fmtMoney(invoice.amountRub)} руб.</b>
+      Всего наименований 2, на сумму <b>${fmtMoney(invoice.amountRub)} руб.</b> (в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} руб.)
     </div>
 
     <div class="sign">

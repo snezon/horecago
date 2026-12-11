@@ -3,8 +3,40 @@ import { billableHoursOf, effectiveHourlyRate, plannedHoursOf } from "./vms";
 
 /** Единая комиссия Horeca.tech по агентской оферте (10%) — удерживается из ставки смены для исполнителей и HR-агентств. */
 export const PLATFORM_COMMISSION_PCT = 10;
+/** Ставка НДС (УСН 5%) на агентское вознаграждение платформы (в том числе по расчётной ставке 5/105). */
+export const PLATFORM_COMMISSION_VAT_PCT = 5;
 /** Алиас для обратной совместимости. */
 export const DIRECT_PLATFORM_COMMISSION_PCT = PLATFORM_COMMISSION_PCT;
+
+/**
+ * Разбивка счёта на пополнение кошелька отеля:
+ * - Отель оплачивает `totalAmount` (например 1 000 ₽).
+ * - `workerPayoutAmount` (90% = 900 ₽) — транзит на выплаты самозанятым (без НДС).
+ * - `commissionAmount` (10% = 100 ₽) — агентское вознаграждение, в т.ч. НДС 5% (`commissionVatAmount` = 100 × 5 / 105 = 4,76 ₽).
+ */
+export function calculateDepositInvoiceBreakdown(
+  totalAmountRub: number,
+  commissionPct: number = PLATFORM_COMMISSION_PCT,
+  vatPct: number = PLATFORM_COMMISSION_VAT_PCT,
+): {
+  totalAmount: number;
+  workerPayoutAmount: number;
+  commissionAmount: number;
+  commissionVatPct: number;
+  commissionVatAmount: number;
+} {
+  const split = splitHotelPayment(totalAmountRub, commissionPct);
+  const cleanVat = Number.isFinite(vatPct) && vatPct > 0 ? vatPct : 0;
+  const commissionVatAmount =
+    cleanVat > 0 ? roundRub((split.platformCommission * cleanVat) / (100 + cleanVat)) : 0;
+  return {
+    totalAmount: split.hotelAmount,
+    workerPayoutAmount: split.providerAmount,
+    commissionAmount: split.platformCommission,
+    commissionVatPct: cleanVat,
+    commissionVatAmount,
+  };
+}
 
 export type WorkerPayoutMethod = "SBP" | "BANK_ACCOUNT";
 
