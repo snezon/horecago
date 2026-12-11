@@ -139,7 +139,7 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
           </div>
 
           <div>
-            <label className="label">ИНН физлица (12 цифр) *</label>
+            <label className="label">ИНН (ИП или СЗ, 12 цифр) *</label>
             <input
               name="inn"
               inputMode="numeric"

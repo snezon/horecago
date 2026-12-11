@@ -103,7 +103,7 @@ export function WorkerPassportFields({
 
       <div className="grid sm:grid-cols-2 gap-3">
         <div>
-          <label className="label">ИНН (самозанятый / Jump)</label>
+          <label className="label">ИНН (ИП или СЗ)</label>
           <input
             name="inn"
             inputMode="numeric"
