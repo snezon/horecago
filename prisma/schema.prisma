@@ -252,6 +252,12 @@ model WorkerProfile {
   medBookNumber    String?  // номер бланка ЛМК / ЭЛМК
   npdStatus        String?  // "ACTIVE" | "INACTIVE" | "UNKNOWN"
   jumpContractorId String?  // ID исполнителя в Jump.Finance (Т-Банк)
+  // Реквизиты для получения выплат через Jump.Finance (СБП или расчётный счёт физлица)
+  payoutMethod      String? // "SBP" | "BANK_ACCOUNT"
+  payoutPhone       String? // телефон для выплат по СБП
+  payoutBankName    String? // банк получателя (СБП или р/с)
+  payoutBankAccount String? // расчётный счёт физлица (20 цифр)
+  payoutBankBik     String? // БИК банка (9 цифр)
   // Гражданство РФ: null — не указано. Гражданину разрешение на работу не
   // нужно вовсе, поэтому условие смены его не отсеивает.
   isRussianCitizen Boolean?

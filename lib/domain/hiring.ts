@@ -155,7 +155,7 @@ export async function hireApplication(
       const snapshotHourlyRate = effectiveHourlyRate(application, shift);
       const snapshotVatRate = link?.vatRate ?? 0;
       const snapshotCommissionPct =
-        link?.commissionPct ?? (application.payoutChannel === "JUMP_DIRECT" ? 12 : 3);
+        link?.commissionPct ?? (application.payoutChannel === "JUMP_DIRECT" ? 10 : 3);
       const snapshotDepartmentName = shift.department?.name ?? "Без подразделения";
       const snapshotServiceName =
         shift.grade?.serviceName?.trim() || `Услуги персонала (${shift.position.name})`;

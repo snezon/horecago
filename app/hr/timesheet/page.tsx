@@ -72,7 +72,7 @@ export default async function TimesheetPage({
 
   const showAgencies = scope === "all" || scope === "agencies";
   const showDirect = scope === "all" || scope === "direct";
-  const grandTotal = Math.round(ts.agencyTotals.totalWithVat + ts.directTotals.totalAmount);
+  const grandTotal = Math.round(ts.agencyTotals.totalWithVat + ts.directTotals.hotelTotal);
 
   const scopeHref = (next: ScopeTab) => {
     const qs = new URLSearchParams({ from: fromStr, to: toStr });
@@ -187,7 +187,7 @@ export default async function TimesheetPage({
             {formatRub(Math.round(ts.directTotals.totalAmount))} ₽
           </div>
           <div className="text-xs text-[#4338CA] mt-0.5">
-            {ts.directTotals.workersCount} чел. · без НДС · к оплате {formatRub(Math.round(ts.directTotals.unpaidAmount))} ₽
+            {ts.directTotals.workersCount} чел. · +10% платформа ({formatRub(Math.round(ts.directTotals.platformCommission))} ₽)
           </div>
         </div>
         <div className="card !p-4">
@@ -337,14 +337,22 @@ export default async function TimesheetPage({
       {/* КОНТУР 2: САМОСТОЯТЕЛЬНЫЕ ИСПОЛНИТЕЛИ — ПРЯМАЯ ОПЛАТА И ЧЕКИ НПД */}
       {showDirect && (
         <section className="space-y-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-[#5250F7]" />
-              <h2 className="section-title">Самостоятельные исполнители · оплата и чеки (НПД)</h2>
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div>
+              <div className="flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-[#5250F7]" />
+                <h2 className="section-title">Самостоятельные исполнители · оплата и чеки (НПД)</h2>
+              </div>
+              <p className="text-xs text-ink-500 mt-0.5">
+                Исполнитель получает 100% ставки по чеку НПД (без НДС), комиссия платформы 10% выставляется сверху отдельным УПД / Актом.
+              </p>
             </div>
-            <p className="text-xs text-ink-500 mt-0.5">
-              Исполнители, вышедшие напрямую (не от агентства). Без УПД и НДС — после оплаты исполнитель формирует чек самозанятого («Мой налог» / Jump.Finance).
-            </p>
+            <Link
+              href={`/hr/finance?from=${fromStr}&to=${toStr}`}
+              className="btn-primary !py-2 !px-4 text-xs shrink-0"
+            >
+              Перейти к оплате с р/с →
+            </Link>
           </div>
 
           {ts.directWorkers.length === 0 ? (

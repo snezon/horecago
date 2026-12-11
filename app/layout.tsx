@@ -76,6 +76,7 @@ export default async function RootLayout({
                     <>
                       <PillLink href="/feed">Смены</PillLink>
                       <PillLink href="/applications">Отклики</PillLink>
+                      <PillLink href="/finance">Финансы</PillLink>
                       <PillLink href="/profile">Профиль</PillLink>
                     </>
                   )}
@@ -98,6 +99,7 @@ export default async function RootLayout({
                       {hotelCtx.can("CHECKIN") && <PillLink href="/hr/checkin">Чекин</PillLink>}
                       {hotelCtx.can("SECURITY") && <PillLink href="/hr/security">Допуски</PillLink>}
                       {hotelCtx.can("TIMESHEET") && <PillLink href="/hr/timesheet">Сверка</PillLink>}
+                      {hotelCtx.can("TIMESHEET") && <PillLink href="/hr/finance">Финансы</PillLink>}
                       {hotelCtx.can("ANALYTICS") && <PillLink href="/hr/analytics">Аналитика</PillLink>}
                       {hotelCtx.can("TEAM") && <PillLink href="/hr/settings">Настройки</PillLink>}
                       <PillLink href="/profile">Профиль</PillLink>
@@ -168,6 +170,7 @@ export default async function RootLayout({
                   <>
                     <MobileNavLink href="/feed">Смены</MobileNavLink>
                     <MobileNavLink href="/applications">Отклики</MobileNavLink>
+                    <MobileNavLink href="/finance">Финансы</MobileNavLink>
                     <MobileNavLink href="/profile">Профиль</MobileNavLink>
                   </>
                 )}
@@ -188,6 +191,7 @@ export default async function RootLayout({
                     {hotelCtx.can("CHECKIN") && <MobileNavLink href="/hr/checkin">Чекин</MobileNavLink>}
                     {hotelCtx.can("SECURITY") && <MobileNavLink href="/hr/security">Допуски</MobileNavLink>}
                     {hotelCtx.can("TIMESHEET") && <MobileNavLink href="/hr/timesheet">Сверка</MobileNavLink>}
+                    {hotelCtx.can("TIMESHEET") && <MobileNavLink href="/hr/finance">Финансы</MobileNavLink>}
                     {hotelCtx.can("ANALYTICS") && <MobileNavLink href="/hr/analytics">Аналитика</MobileNavLink>}
                     {hotelCtx.can("TEAM") && <MobileNavLink href="/hr/settings">Настройки</MobileNavLink>}
                     <MobileNavLink href="/profile">Профиль</MobileNavLink>

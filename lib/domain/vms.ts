@@ -169,9 +169,19 @@ export interface DirectWorkerTimesheetSummary {
   workerPhone: string | null;
   workerInn: string | null;
   workerNpdStatus: string | null;
+  jumpContractorId: string | null;
+  payoutMethod: string | null;
+  payoutPhone: string | null;
+  payoutBankName: string | null;
+  payoutBankAccount: string | null;
+  payoutBankBik: string | null;
+  payoutRequisitesReady: boolean;
+  payoutRequisitesSummary: string | null;
   shiftsCount: number;
   totalHours: number;
   totalAmount: number;
+  platformCommission: number;
+  hotelTotal: number;
   paidCount: number;
   unpaidCount: number;
   shifts: Array<{
@@ -183,6 +193,8 @@ export interface DirectWorkerTimesheetSummary {
     actualHours: number;
     hourlyRate: number;
     amount: number;
+    platformCommission: number;
+    hotelTotal: number;
     payoutStatus: string; // "PENDING" | "READY" | "PAID"
   }>;
 }
@@ -249,8 +261,12 @@ export async function buildHotelTimesheet(params: {
     shiftsCount: number;
     totalHours: number;
     totalAmount: number;
+    platformCommission: number;
+    hotelTotal: number;
     paidAmount: number;
     unpaidAmount: number;
+    unpaidCommission: number;
+    unpaidHotelTotal: number;
   };
   totals: {
     shiftsCount: number;
@@ -280,7 +296,21 @@ export async function buildHotelTimesheet(params: {
     include: {
       worker: {
         include: {
-          workerProfile: { select: { inn: true, npdStatus: true } },
+          workerProfile: {
+            select: {
+              inn: true,
+              birthDate: true,
+              passportSeries: true,
+              passportNumber: true,
+              npdStatus: true,
+              jumpContractorId: true,
+              payoutMethod: true,
+              payoutPhone: true,
+              payoutBankName: true,
+              payoutBankAccount: true,
+              payoutBankBik: true,
+            },
+          },
         },
       },
       agency: true,
@@ -312,7 +342,7 @@ export async function buildHotelTimesheet(params: {
     const commissionPct =
       app.snapshotCommissionPct ??
       link?.commissionPct ??
-      (app.payoutChannel === "JUMP_DIRECT" ? 12 : 3);
+      (app.payoutChannel === "JUMP_DIRECT" ? 10 : 3);
 
     const subtotal = roundMoney(actualHours * hourlyRate);
     const vatAmount = roundMoney((subtotal * vatRate) / 100);
@@ -368,19 +398,54 @@ export async function buildHotelTimesheet(params: {
 
     if (actualHours <= 0) continue;
 
-    // Самостоятельные исполнители (не от HR-агентства) — расчёт по чеку НПД
+    // Самостоятельные исполнители (не от HR-агентства) — Модель 1 (100% исполнителю по чеку НПД + 10% комиссия платформы сверху с отеля)
     if (!app.agencyId) {
+      const wp = app.worker.workerProfile;
+      const directCommission = roundMoney((subtotal * 10) / 100);
+      const directHotelTotal = roundMoney(subtotal + directCommission);
       let dw = directWorkerBuckets.get(app.workerId);
       if (!dw) {
+        const hasInn = Boolean(wp?.inn && wp.inn.replace(/\D/g, "").length === 12);
+        const hasPassport = Boolean(
+          wp?.passportSeries &&
+            wp.passportSeries.replace(/\D/g, "").length === 4 &&
+            wp?.passportNumber &&
+            wp.passportNumber.replace(/\D/g, "").length === 6,
+        );
+        const hasSbp =
+          wp?.payoutMethod === "SBP" &&
+          Boolean(wp.payoutPhone && wp.payoutPhone.replace(/\D/g, "").length >= 10) &&
+          Boolean(wp.payoutBankName?.trim());
+        const hasBankAcc =
+          wp?.payoutMethod === "BANK_ACCOUNT" &&
+          Boolean(wp.payoutBankAccount && wp.payoutBankAccount.replace(/\D/g, "").length === 20) &&
+          Boolean(wp.payoutBankBik && wp.payoutBankBik.replace(/\D/g, "").length === 9);
+        const reqSummary = hasSbp
+          ? `СБП · ${wp!.payoutBankName!.trim()} (${wp!.payoutPhone!.trim()})`
+          : hasBankAcc
+            ? `Р/с •••• ${wp!.payoutBankAccount!.replace(/\D/g, "").slice(-4)} · БИК ${wp!.payoutBankBik!.replace(/\D/g, "")}`
+            : null;
         dw = {
           workerId: app.workerId,
           workerName: app.worker.name ?? app.worker.email,
           workerPhone: app.worker.phone,
-          workerInn: app.worker.workerProfile?.inn ?? null,
-          workerNpdStatus: app.worker.workerProfile?.npdStatus ?? null,
+          workerInn: wp?.inn ?? null,
+          workerNpdStatus: wp?.npdStatus ?? null,
+          jumpContractorId: wp?.jumpContractorId ?? null,
+          payoutMethod: wp?.payoutMethod ?? null,
+          payoutPhone: wp?.payoutPhone ?? null,
+          payoutBankName: wp?.payoutBankName ?? null,
+          payoutBankAccount: wp?.payoutBankAccount ?? null,
+          payoutBankBik: wp?.payoutBankBik ?? null,
+          payoutRequisitesReady: Boolean(
+            app.worker.name && hasInn && wp?.birthDate && hasPassport && (hasSbp || hasBankAcc),
+          ),
+          payoutRequisitesSummary: reqSummary,
           shiftsCount: 0,
           totalHours: 0,
           totalAmount: 0,
+          platformCommission: 0,
+          hotelTotal: 0,
           paidCount: 0,
           unpaidCount: 0,
           shifts: [],
@@ -390,6 +455,8 @@ export async function buildHotelTimesheet(params: {
       dw.shiftsCount += 1;
       dw.totalHours = roundMoney(dw.totalHours + actualHours);
       dw.totalAmount = roundMoney(dw.totalAmount + subtotal);
+      dw.platformCommission = roundMoney(dw.platformCommission + directCommission);
+      dw.hotelTotal = roundMoney(dw.hotelTotal + directHotelTotal);
       if (app.payoutStatus === "PAID") dw.paidCount += 1;
       else dw.unpaidCount += 1;
       dw.shifts.push({
@@ -401,6 +468,8 @@ export async function buildHotelTimesheet(params: {
         actualHours,
         hourlyRate,
         amount: subtotal,
+        platformCommission: directCommission,
+        hotelTotal: directHotelTotal,
         payoutStatus: app.payoutStatus,
       });
     }
@@ -498,13 +567,20 @@ export async function buildHotelTimesheet(params: {
       const unpaidAmt = w.shifts
         .filter((s) => s.payoutStatus !== "PAID")
         .reduce((s, sh) => s + sh.amount, 0);
+      const unpaidComm = w.shifts
+        .filter((s) => s.payoutStatus !== "PAID")
+        .reduce((s, sh) => s + sh.platformCommission, 0);
       return {
         workersCount: acc.workersCount + 1,
         shiftsCount: acc.shiftsCount + w.shiftsCount,
         totalHours: roundMoney(acc.totalHours + w.totalHours),
         totalAmount: roundMoney(acc.totalAmount + w.totalAmount),
+        platformCommission: roundMoney(acc.platformCommission + w.platformCommission),
+        hotelTotal: roundMoney(acc.hotelTotal + w.hotelTotal),
         paidAmount: roundMoney(acc.paidAmount + paidAmt),
         unpaidAmount: roundMoney(acc.unpaidAmount + unpaidAmt),
+        unpaidCommission: roundMoney(acc.unpaidCommission + unpaidComm),
+        unpaidHotelTotal: roundMoney(acc.unpaidHotelTotal + unpaidAmt + unpaidComm),
       };
     },
     {
@@ -512,8 +588,12 @@ export async function buildHotelTimesheet(params: {
       shiftsCount: 0,
       totalHours: 0,
       totalAmount: 0,
+      platformCommission: 0,
+      hotelTotal: 0,
       paidAmount: 0,
       unpaidAmount: 0,
+      unpaidCommission: 0,
+      unpaidHotelTotal: 0,
     },
   );
 

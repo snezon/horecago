@@ -27,7 +27,8 @@ export type NotificationKind =
   | "SECURITY_REJECTED"
   | "MEDBOOK_EXPIRING"
   | "FORGOT_CHECKOUT"
-  | "WORKER_NO_SHOW";
+  | "WORKER_NO_SHOW"
+  | "PAYOUT_SENT";
 
 export interface NotificationInput {
   kind: NotificationKind;
