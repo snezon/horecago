@@ -151,6 +151,85 @@ function extractJumpErrorMessage(status: number, rawBody: string): string {
   return `Ошибка Jump.Finance (HTTP ${status})`;
 }
 
+const JUMP_REQUISITE_TYPE_PERSON_ACCOUNT = 7;
+const JUMP_REQUISITE_TYPE_SBP = 10;
+const JUMP_REQUISITE_TYPE_IP_ACCOUNT = 12;
+
+const STATIC_SBP_BANK_ALIASES: Array<{ keywords: string[]; id: number }> = [
+  { keywords: ["т-банк", "тбанк", "тинькофф", "tbank", "tinkoff"], id: 100000000004 },
+  { keywords: ["сбер", "sber"], id: 100000000111 },
+  { keywords: ["альфа", "alfa"], id: 100000000008 },
+  { keywords: ["втб", "vtb"], id: 100000000005 },
+  { keywords: ["райффайзен", "raiffeisen"], id: 100000000007 },
+  { keywords: ["газпром", "gazprom"], id: 100000000001 },
+  { keywords: ["точка", "tochka"], id: 100000000065 },
+];
+
+let cachedSbpBanks: { fetchedAt: number; items: Array<{ value: number; title: string }> } | null =
+  null;
+
+function normalizeBankKey(s: string): string {
+  return s.toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
+}
+
+export function normalizePhoneForJumpSbp(raw: string | null | undefined): string {
+  const digits = (raw ?? "").replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("8")) return `+7${digits.slice(1)}`;
+  if (digits.length === 11 && digits.startsWith("7")) return `+${digits}`;
+  if (digits.length === 10) return `+7${digits}`;
+  return digits ? `+${digits}` : "";
+}
+
+export async function resolveJumpSbpBankId(
+  bankName: string | null | undefined,
+  baseUrl: string,
+  apiKey: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<number | null> {
+  const norm = normalizeBankKey(bankName ?? "");
+  if (!norm) return null;
+
+  for (const alias of STATIC_SBP_BANK_ALIASES) {
+    if (alias.keywords.some((kw) => norm.includes(kw))) {
+      return alias.id;
+    }
+  }
+
+  const now = Date.now();
+  if (!cachedSbpBanks || now - cachedSbpBanks.fetchedAt > 6 * 3_600_000) {
+    try {
+      const res = await fetchFn(`${baseUrl}/dictionaries`, {
+        method: "GET",
+        headers: { "Client-Key": apiKey, Accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          sbp_banks?: { options?: Array<{ value?: number; title?: string }> };
+        };
+        const options = Array.isArray(data.sbp_banks?.options) ? data.sbp_banks!.options : [];
+        cachedSbpBanks = {
+          fetchedAt: now,
+          items: options
+            .filter((o) => typeof o.value === "number" && typeof o.title === "string")
+            .map((o) => ({ value: o.value as number, title: o.title as string })),
+        };
+      }
+    } catch {
+      // ignore dictionary fetch failure, fallback below
+    }
+  }
+
+  const list = cachedSbpBanks?.items ?? [];
+  const exact = list.find((b) => normalizeBankKey(b.title) === norm);
+  if (exact) return exact.value;
+  const partial = list.find((b) => {
+    const bt = normalizeBankKey(b.title);
+    return bt.includes(norm) || norm.includes(bt);
+  });
+  return partial?.value ?? null;
+}
+
 async function resolveDefaultJumpBalanceId(
   baseUrl: string,
   apiKey: string,
@@ -373,17 +452,44 @@ export async function dispatchJumpPayoutForApplication(
     const serviceName = `Услуги персонала: ${app.shift.position.name} (${hours} ч)`;
     const purpose = `Оплата смены «${app.shift.title}» (${hours} ч) по договору-оферте`;
 
-    const requisitePayload =
-      method === "BANK_ACCOUNT"
-        ? {
-            account_number: wp?.payoutBankAccount,
-            bik: wp?.payoutBankBik,
-            bank_name: wp?.payoutBankName || undefined,
-          }
-        : {
-            phone: wp?.payoutPhone,
-            bank_name: wp?.payoutBankName || undefined,
-          };
+    let requisitePayload: Record<string, unknown>;
+    if (method === "BANK_ACCOUNT") {
+      const accDigits = (wp?.payoutBankAccount ?? "").replace(/\D/g, "");
+      const bikDigits = (wp?.payoutBankBik ?? "").replace(/\D/g, "");
+      const innDigits = (wp?.inn ?? "").replace(/\D/g, "");
+      if (taxStatus === "IP") {
+        requisitePayload = {
+          type_id: JUMP_REQUISITE_TYPE_IP_ACCOUNT,
+          account_number: accDigits,
+          bik: bikDigits,
+          inn: innDigits,
+        };
+      } else {
+        const nameParts = (app.worker.name ?? "").trim().split(/\s+/).filter(Boolean);
+        requisitePayload = {
+          type_id: JUMP_REQUISITE_TYPE_PERSON_ACCOUNT,
+          account_number: accDigits,
+          bik: bikDigits,
+          inn: innDigits,
+          last_name: nameParts[0] || "",
+          first_name: nameParts[1] || "",
+          middle_name: nameParts[2] || "",
+        };
+      }
+    } else {
+      const sbpPhone = normalizePhoneForJumpSbp(wp?.payoutPhone || app.worker.phone);
+      const sbpBankId = await resolveJumpSbpBankId(wp?.payoutBankName, baseUrl, apiKey, fetchFn);
+      if (!sbpBankId) {
+        const msg = `Не найден банк СБП «${wp?.payoutBankName || "не указан"}» в справочнике Jump.Finance`;
+        await refundWallet(msg);
+        return { applicationId, outcome: "JUMP_ERROR", error: msg };
+      }
+      requisitePayload = {
+        type_id: JUMP_REQUISITE_TYPE_SBP,
+        account_number: sbpPhone,
+        sbp_bank_id: sbpBankId,
+      };
+    }
 
     const paymentBody: Record<string, unknown> = {
       contractor_id: Number(contractorId) || contractorId,
