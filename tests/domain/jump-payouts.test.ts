@@ -156,6 +156,7 @@ describe("Jump.Finance automated payout engine (НПД + ИП)", () => {
             item: {
               id: "jp-1001",
               status: { id: 1, code: "paid" },
+              commission_bank: 30,
               receipt_url: "https://jump.finance/receipt/jp-1001",
             },
           }),
@@ -179,6 +180,7 @@ describe("Jump.Finance automated payout engine (НПД + ИП)", () => {
     const paidApp = await prisma.application.findUniqueOrThrow({ where: { id: app.id } });
     expect(paidApp.payoutStatus).toBe("PAID");
     expect(paidApp.jumpReceiptUrl).toBe("https://jump.finance/receipt/jp-1001");
+    expect(paidApp.jumpBankCommissionRub).toBe(30);
     expect(paidApp.payoutError).toBeNull();
   });
 

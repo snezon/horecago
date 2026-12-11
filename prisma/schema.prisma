@@ -112,6 +112,8 @@ model HotelDepositInvoice {
   status          String    @default("AWAITING_BANK") // "AWAITING_BANK" | "CREDITED" | "CANCELLED"
   bankOperationId String?
   creditedAt      DateTime?
+  edoSentAt       DateTime? // Когда УПД отправлен в бухгалтерию / ЭДО
+  edoNote         String?
   createdByUserId String?
   createdAt       DateTime  @default(now())
 
@@ -450,6 +452,7 @@ model Application {
   payoutStatus          String    @default("PENDING") // "PENDING" | "READY" | "PROCESSING" | "PAID"
   jumpPaymentId         String?   // ID выплаты в Jump.Finance
   jumpReceiptUrl        String?   // Ссылка на чек ФНС НПД / акт Jump.Finance
+  jumpBankCommissionRub Float     @default(0) // Реальная банковская комиссия Jump (commission_bank) за перевод
   payoutError           String?   // Последняя ошибка автовыплаты (если не хватило баланса/реквизитов)
   paidAt                DateTime? // Время подтверждения выплаты Jump.Finance
   hotelWalletChargedRub Int       @default(0) // Сколько списано с кошелька отеля (для идемпотентности и отката)

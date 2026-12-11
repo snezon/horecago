@@ -35,6 +35,54 @@ export function isTbankConfigured(): boolean {
   );
 }
 
+/**
+ * Запрашивает текущий реальный остаток выделенного р/с платформы (TBANK_ACCOUNT_NUMBER)
+ * через `GET /openapi/api/v4/bank-accounts` для сверки в админке.
+ */
+export async function fetchTbankAccountBalance(): Promise<{
+  accountNumber: string;
+  name: string;
+  balanceRub: number;
+  otbRub: number;
+} | null> {
+  const token = process.env.TBANK_API_TOKEN?.trim();
+  const accountNumber = process.env.TBANK_ACCOUNT_NUMBER?.trim();
+  if (!token || !accountNumber) return null;
+
+  try {
+    const res = await fetch("https://business.tbank.ru/openapi/api/v4/bank-accounts", {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(6000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const list = (await res.json()) as Array<{
+      accountNumber?: string;
+      name?: string;
+      balance?: { balance?: number; otb?: number };
+    }>;
+    if (!Array.isArray(list)) return null;
+    const acc = list.find((a) => a.accountNumber === accountNumber);
+    if (!acc) return null;
+    const balanceRub =
+      typeof acc.balance?.balance === "number" ? Math.round(acc.balance.balance * 100) / 100 : 0;
+    const otbRub =
+      typeof acc.balance?.otb === "number" ? Math.round(acc.balance.otb * 100) / 100 : balanceRub;
+    return {
+      accountNumber,
+      name: acc.name || "Выделенный р/с",
+      balanceRub,
+      otbRub,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function readNumericAmount(val: unknown): number | null {
   if (typeof val === "number" && Number.isFinite(val)) return val;
   if (typeof val === "string" && val.trim()) {

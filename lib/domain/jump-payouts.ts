@@ -42,6 +42,18 @@ function jumpBaseUrl(): string {
   );
 }
 
+export function extractJumpBankCommission(item: Record<string, unknown>): number {
+  const raw = item.commission_bank ?? item.bank_commission ?? null;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+    return Math.round(raw * 100) / 100;
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const n = Number(raw.replace(",", "."));
+    if (Number.isFinite(n) && n >= 0) return Math.round(n * 100) / 100;
+  }
+  return 0;
+}
+
 /**
  * Разбирает статус платежа из ответа Jump.Finance OpenAPI (учитывает разные форматы:
  * числовой status.id, строковый status.code / status, receipt.url / receipt_url).
@@ -540,6 +552,7 @@ export async function dispatchJumpPayoutForApplication(
     }
 
     const parsedState = parseJumpPaymentState(item);
+    const bankCommissionRub = extractJumpBankCommission(item);
     if (parsedState.state === "PAID") {
       await prisma.application.update({
         where: { id: app.id },
@@ -548,6 +561,7 @@ export async function dispatchJumpPayoutForApplication(
           payoutStatus: "PAID",
           paidAt: new Date(),
           jumpReceiptUrl: parsedState.receiptUrl,
+          ...(bankCommissionRub > 0 ? { jumpBankCommissionRub: bankCommissionRub } : {}),
           payoutError: null,
         },
       });
@@ -560,6 +574,7 @@ export async function dispatchJumpPayoutForApplication(
       data: {
         jumpPaymentId,
         payoutStatus: "PROCESSING",
+        ...(bankCommissionRub > 0 ? { jumpBankCommissionRub: bankCommissionRub } : {}),
         payoutError: null,
       },
     });
@@ -685,6 +700,7 @@ export async function runJumpPayoutSync(deps?: {
       const data = (await res.json()) as { item?: Record<string, unknown> };
       const item = data.item ?? (data as Record<string, unknown>);
       const parsed = parseJumpPaymentState(item);
+      const bankCommissionRub = extractJumpBankCommission(item);
 
       if (parsed.state === "PAID") {
         const updated = await prisma.application.updateMany({
@@ -693,6 +709,7 @@ export async function runJumpPayoutSync(deps?: {
             payoutStatus: "PAID",
             paidAt: new Date(),
             jumpReceiptUrl: parsed.receiptUrl,
+            ...(bankCommissionRub > 0 ? { jumpBankCommissionRub: bankCommissionRub } : {}),
             payoutError: null,
           },
         });

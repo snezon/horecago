@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/guards";
+import { AdminNav } from "../AdminNav";
 import {
   setOrgVerified,
   adminLinkAgencyToHotel,
@@ -37,9 +38,14 @@ export default async function AdminOrgsPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Админка</div>
-        <h1 className="text-3xl font-bold text-ink-900">Организации</h1>
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">
+            Админка платформы · Horeca.tech
+          </div>
+          <h1 className="text-3xl font-bold text-ink-900">Организации и факторинг</h1>
+        </div>
+        <AdminNav active="orgs" />
       </div>
 
       {orgs.length === 0 ? (
