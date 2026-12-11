@@ -14,6 +14,7 @@ import {
   Landmark,
   ShieldCheck,
   QrCode,
+  Trash2,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -32,6 +33,7 @@ import {
   parseMskDateStart,
 } from "@/lib/datetime";
 import { DepositTopUpCard } from "./DepositTopUpCard";
+import { deleteDepositInvoiceAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -195,13 +197,11 @@ export default async function HotelFinancePage({
                 Кошелёк отеля · Самозанятые
               </span>
               {isZeroBudget ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF1F2] border border-[#FECDD3] text-[#9F1239] text-xs font-medium">
-                  <AlertCircle className="w-3.5 h-3.5" />
-                  Нет бюджета для расчёта с исполнителями
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium">
+                  Пополните кошелёк для расчёта с самозанятыми исполнителями
                 </span>
               ) : depositDeficitRub > 0 ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
-                  <AlertCircle className="w-3.5 h-3.5" />
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-black/70 text-xs font-medium">
                   Не хватает {formatRub(depositDeficitRub)} ₽ под активные смены
                 </span>
               ) : (
@@ -213,11 +213,7 @@ export default async function HotelFinancePage({
             </div>
 
             <div className="flex items-baseline gap-4 flex-wrap">
-              <div
-                className={`text-3xl sm:text-4xl font-bold tabular-nums tracking-tight ${
-                  isZeroBudget ? "text-[#9F1239]" : "text-[#111111]"
-                }`}
-              >
+              <div className="text-3xl sm:text-4xl font-bold tabular-nums tracking-tight text-[#111111]">
                 {formatRub(depositBalanceRub)} ₽
               </div>
               <div className="text-xs text-black/55 tabular-nums flex flex-wrap gap-x-3 gap-y-1">
@@ -233,8 +229,8 @@ export default async function HotelFinancePage({
             </div>
 
             {isZeroBudget && (
-              <p className="text-xs text-[#9F1239]/90">
-                Сейчас на кошельке 0 ₽ — создайте счёт и оплатите с р/с или по QR-коду Т-Банка, чтобы выплаты самозанятым уходили автоматически после закрытия смен.
+              <p className="text-xs text-black/55">
+                Создайте счёт и оплатите с р/с или по QR-коду Т-Банка — баланс пополнится автоматически, и выплаты самозанятым будут уходить сразу после закрытия смен.
               </p>
             )}
           </div>
@@ -300,15 +296,32 @@ export default async function HotelFinancePage({
                         )}
                       </td>
                       <td className="py-2 text-right">
-                        <a
-                          href={`/api/hr/deposit-invoice/${inv.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#4F46E5] hover:underline"
-                        >
-                          <QrCode className="w-3.5 h-3.5" />
-                          Счёт с QR (PDF)
-                        </a>
+                        <div className="inline-flex items-center justify-end gap-3">
+                          <a
+                            href={`/api/hr/deposit-invoice/${inv.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#4F46E5] hover:underline"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            Счёт с QR (PDF)
+                          </a>
+                          {inv.status !== "CREDITED" && (
+                            <form action={deleteDepositInvoiceAction} className="inline-flex">
+                              <input type="hidden" name="invoiceId" value={inv.id} />
+                              <input type="hidden" name="from" value={fromStr} />
+                              <input type="hidden" name="to" value={toStr} />
+                              <button
+                                type="submit"
+                                title="Удалить неоплаченный счёт"
+                                aria-label="Удалить счёт"
+                                className="inline-flex items-center justify-center p-1 rounded-lg text-black/40 hover:text-[#111111] hover:bg-black/[0.06] transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </form>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

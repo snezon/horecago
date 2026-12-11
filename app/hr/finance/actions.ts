@@ -57,3 +57,34 @@ export async function createDepositInvoiceAction(formData: FormData) {
   qs.set("depositCreated", created.id);
   redirect(`/hr/finance?${qs.toString()}`);
 }
+
+/**
+ * Удаляет неоплаченный счёт на пополнение депозита (`AWAITING_BANK`).
+ * Уже зачисленные по выписке банка счета (`CREDITED`) удалять нельзя.
+ */
+export async function deleteDepositInvoiceAction(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "HR") redirect("/");
+  const ctx = await getHotelContext(user.id);
+  if (!ctx || !ctx.can("TIMESHEET")) redirect("/hr");
+
+  const invoiceId = String(formData.get("invoiceId") ?? "").trim();
+  const fromStr = String(formData.get("from") ?? "").trim();
+  const toStr = String(formData.get("to") ?? "").trim();
+
+  if (invoiceId) {
+    await prisma.hotelDepositInvoice.deleteMany({
+      where: {
+        id: invoiceId,
+        orgId: ctx.org.id,
+        status: "AWAITING_BANK",
+      },
+    });
+  }
+
+  revalidatePath("/hr/finance");
+  const qs = new URLSearchParams();
+  if (fromStr) qs.set("from", fromStr);
+  if (toStr) qs.set("to", toStr);
+  redirect(`/hr/finance${qs.toString() ? `?${qs.toString()}` : ""}`);
+}
