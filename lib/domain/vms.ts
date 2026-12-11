@@ -144,6 +144,8 @@ export interface TimesheetDetailRow {
   workerId: string;
   workerName: string;
   workerPhone: string | null;
+  workerInn?: string | null;
+  workerNpdStatus?: string | null;
   plannedHours: number;
   actualHours: number;
   lateMinutes: number;
@@ -158,6 +160,31 @@ export interface TimesheetDetailRow {
   confirmed: boolean;
   outcome: string | null;
   payoutChannel: string;
+  payoutStatus?: string;
+}
+
+export interface DirectWorkerTimesheetSummary {
+  workerId: string;
+  workerName: string;
+  workerPhone: string | null;
+  workerInn: string | null;
+  workerNpdStatus: string | null;
+  shiftsCount: number;
+  totalHours: number;
+  totalAmount: number;
+  paidCount: number;
+  unpaidCount: number;
+  shifts: Array<{
+    applicationId: string;
+    shiftId: string;
+    date: Date;
+    departmentName: string;
+    positionName: string;
+    actualHours: number;
+    hourlyRate: number;
+    amount: number;
+    payoutStatus: string; // "PENDING" | "READY" | "PAID"
+  }>;
 }
 
 export interface AgencyTimesheetSummary {
@@ -207,6 +234,24 @@ export async function buildHotelTimesheet(params: {
 }): Promise<{
   details: TimesheetDetailRow[];
   byAgency: AgencyTimesheetSummary[];
+  agencySummaries: AgencyTimesheetSummary[];
+  directWorkers: DirectWorkerTimesheetSummary[];
+  agencyTotals: {
+    shiftsCount: number;
+    totalHours: number;
+    subtotal: number;
+    vatAmount: number;
+    totalWithVat: number;
+    commissionAmount: number;
+  };
+  directTotals: {
+    workersCount: number;
+    shiftsCount: number;
+    totalHours: number;
+    totalAmount: number;
+    paidAmount: number;
+    unpaidAmount: number;
+  };
   totals: {
     shiftsCount: number;
     totalHours: number;
@@ -233,7 +278,11 @@ export async function buildHotelTimesheet(params: {
       },
     },
     include: {
-      worker: true,
+      worker: {
+        include: {
+          workerProfile: { select: { inn: true, npdStatus: true } },
+        },
+      },
       agency: true,
       shift: {
         include: {
@@ -248,6 +297,7 @@ export async function buildHotelTimesheet(params: {
 
   const details: TimesheetDetailRow[] = [];
   const agencyBuckets = new Map<string, AgencyTimesheetSummary>();
+  const directWorkerBuckets = new Map<string, DirectWorkerTimesheetSummary>();
 
   for (const app of applications) {
     const shift = app.shift;
@@ -297,6 +347,8 @@ export async function buildHotelTimesheet(params: {
       workerId: app.workerId,
       workerName: app.worker.name ?? app.worker.email,
       workerPhone: app.worker.phone,
+      workerInn: app.worker.workerProfile?.inn ?? null,
+      workerNpdStatus: app.worker.workerProfile?.npdStatus ?? null,
       plannedHours,
       actualHours,
       lateMinutes: app.lateMinutes,
@@ -311,9 +363,47 @@ export async function buildHotelTimesheet(params: {
       confirmed: Boolean(app.supervisorConfirmedAt || app.outcome),
       outcome: app.outcome,
       payoutChannel: app.payoutChannel,
+      payoutStatus: app.payoutStatus,
     });
 
     if (actualHours <= 0) continue;
+
+    // Самостоятельные исполнители (не от HR-агентства) — расчёт по чеку НПД
+    if (!app.agencyId) {
+      let dw = directWorkerBuckets.get(app.workerId);
+      if (!dw) {
+        dw = {
+          workerId: app.workerId,
+          workerName: app.worker.name ?? app.worker.email,
+          workerPhone: app.worker.phone,
+          workerInn: app.worker.workerProfile?.inn ?? null,
+          workerNpdStatus: app.worker.workerProfile?.npdStatus ?? null,
+          shiftsCount: 0,
+          totalHours: 0,
+          totalAmount: 0,
+          paidCount: 0,
+          unpaidCount: 0,
+          shifts: [],
+        };
+        directWorkerBuckets.set(app.workerId, dw);
+      }
+      dw.shiftsCount += 1;
+      dw.totalHours = roundMoney(dw.totalHours + actualHours);
+      dw.totalAmount = roundMoney(dw.totalAmount + subtotal);
+      if (app.payoutStatus === "PAID") dw.paidCount += 1;
+      else dw.unpaidCount += 1;
+      dw.shifts.push({
+        applicationId: app.id,
+        shiftId: shift.id,
+        date: shift.shiftStart,
+        departmentName,
+        positionName: shift.position.name,
+        actualHours,
+        hourlyRate,
+        amount: subtotal,
+        payoutStatus: app.payoutStatus,
+      });
+    }
 
     let bucket = agencyBuckets.get(agencyKey);
     if (!bucket) {
@@ -383,6 +473,50 @@ export async function buildHotelTimesheet(params: {
   }
 
   const byAgency = Array.from(agencyBuckets.values()).sort((a, b) => b.subtotal - a.subtotal);
+  const agencySummaries = byAgency.filter((a) => a.agencyId !== null);
+  const directWorkers = Array.from(directWorkerBuckets.values()).sort(
+    (a, b) => b.totalAmount - a.totalAmount,
+  );
+
+  const agencyTotals = agencySummaries.reduce(
+    (acc, a) => ({
+      shiftsCount: acc.shiftsCount + a.shiftsCount,
+      totalHours: roundMoney(acc.totalHours + a.totalHours),
+      subtotal: roundMoney(acc.subtotal + a.subtotal),
+      vatAmount: roundMoney(acc.vatAmount + a.vatAmount),
+      totalWithVat: roundMoney(acc.totalWithVat + a.totalWithVat),
+      commissionAmount: roundMoney(acc.commissionAmount + a.commissionAmount),
+    }),
+    { shiftsCount: 0, totalHours: 0, subtotal: 0, vatAmount: 0, totalWithVat: 0, commissionAmount: 0 },
+  );
+
+  const directTotals = directWorkers.reduce(
+    (acc, w) => {
+      const paidAmt = w.shifts
+        .filter((s) => s.payoutStatus === "PAID")
+        .reduce((s, sh) => s + sh.amount, 0);
+      const unpaidAmt = w.shifts
+        .filter((s) => s.payoutStatus !== "PAID")
+        .reduce((s, sh) => s + sh.amount, 0);
+      return {
+        workersCount: acc.workersCount + 1,
+        shiftsCount: acc.shiftsCount + w.shiftsCount,
+        totalHours: roundMoney(acc.totalHours + w.totalHours),
+        totalAmount: roundMoney(acc.totalAmount + w.totalAmount),
+        paidAmount: roundMoney(acc.paidAmount + paidAmt),
+        unpaidAmount: roundMoney(acc.unpaidAmount + unpaidAmt),
+      };
+    },
+    {
+      workersCount: 0,
+      shiftsCount: 0,
+      totalHours: 0,
+      totalAmount: 0,
+      paidAmount: 0,
+      unpaidAmount: 0,
+    },
+  );
+
   const totals = byAgency.reduce(
     (acc, a) => ({
       shiftsCount: acc.shiftsCount + a.shiftsCount,
@@ -395,5 +529,5 @@ export async function buildHotelTimesheet(params: {
     { shiftsCount: 0, totalHours: 0, subtotal: 0, vatAmount: 0, totalWithVat: 0, commissionAmount: 0 },
   );
 
-  return { details, byAgency, totals };
+  return { details, byAgency, agencySummaries, directWorkers, agencyTotals, directTotals, totals };
 }

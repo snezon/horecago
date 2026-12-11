@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import zlib from "zlib";
 import type { AgencyTimesheetSummary, TimesheetDetailRow } from "./vms";
 import { csvCell } from "@/lib/csv";
 
@@ -112,6 +113,142 @@ export function decodeDiadocBuffer(buf: Buffer): string {
     }
   }
   return chars.join("");
+}
+
+const MAX_UPD_ZIP_SCAN = 256;
+const MAX_UPD_XML_FILES = 25;
+const MAX_UPD_ENTRY_BYTES = 10 * 1024 * 1024;
+const MAX_UPD_TOTAL_BYTES = 30 * 1024 * 1024;
+
+export function isZipBuffer(buf: Buffer): boolean {
+  return (
+    buf.length >= 4 &&
+    buf[0] === 0x50 &&
+    buf[1] === 0x4b &&
+    (buf[2] === 0x03 || buf[2] === 0x05)
+  );
+}
+
+/**
+ * Безопасно извлекает все `.xml`-файлы из ZIP-архива (Диадок / HR-агентство)
+ * с защитой от ZIP-бомб и path traversal.
+ * Если загружен обычный `.xml` — возвращает его напрямую.
+ */
+export function extractUpdXmlsFromUpload(
+  buf: Buffer,
+  originalFileName = "upd.xml",
+): { isArchive: boolean; files: Array<{ fileName: string; xml: string }> } {
+  const looksZip = isZipBuffer(buf) || originalFileName.toLowerCase().endsWith(".zip");
+  if (!looksZip) {
+    return {
+      isArchive: false,
+      files: [{ fileName: originalFileName, xml: decodeDiadocBuffer(buf) }],
+    };
+  }
+
+  if (buf.length < 22) {
+    throw new Error("Файл не является корректным ZIP-архивом");
+  }
+
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65558); i--) {
+    if (
+      buf[i] === 0x50 &&
+      buf[i + 1] === 0x4b &&
+      buf[i + 2] === 0x05 &&
+      buf[i + 3] === 0x06
+    ) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1 || eocdOffset + 20 > buf.length) {
+    throw new Error("ZIP-архив повреждён или имеет неподдерживаемый формат");
+  }
+
+  const cdEntries = buf.readUInt16LE(eocdOffset + 10);
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  if (cdEntries > MAX_UPD_ZIP_SCAN || cdOffset >= buf.length) {
+    throw new Error("ZIP-архив содержит слишком много файлов или повреждён");
+  }
+
+  const extracted: Array<{ fileName: string; xml: string }> = [];
+  let totalUncompressed = 0;
+  let pos = cdOffset;
+
+  for (let n = 0; n < cdEntries; n++) {
+    if (pos + 46 > buf.length) break;
+    if (buf.readUInt32LE(pos) !== 0x02014b50) break;
+
+    const compression = buf.readUInt16LE(pos + 10);
+    const compSize = buf.readUInt32LE(pos + 20);
+    const uncompSize = buf.readUInt32LE(pos + 24);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    const localHeaderOffset = buf.readUInt32LE(pos + 42);
+    if (pos + 46 + nameLen > buf.length) break;
+
+    const rawName = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf-8");
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    const normalized = rawName.replace(/\\/g, "/");
+    if (
+      normalized.endsWith("/") ||
+      normalized.startsWith("/") ||
+      normalized.includes("..") ||
+      normalized.startsWith("__MACOSX/") ||
+      !normalized.toLowerCase().endsWith(".xml")
+    ) {
+      continue;
+    }
+
+    if (extracted.length >= MAX_UPD_XML_FILES) break;
+    if (uncompSize > MAX_UPD_ENTRY_BYTES) {
+      throw new Error("XML-файл внутри архива превышает допустимый размер (10 МБ)");
+    }
+    if (localHeaderOffset + 30 > buf.length) {
+      throw new Error("Повреждённый заголовок файла в ZIP-архиве");
+    }
+
+    const lNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart < 0 || dataStart + compSize > buf.length) {
+      throw new Error("Повреждённые границы данных в ZIP-архиве");
+    }
+
+    const compData = buf.subarray(dataStart, dataStart + compSize);
+    let data: Buffer;
+    if (compression === 0) {
+      data = compData;
+    } else if (compression === 8) {
+      data = zlib.inflateRawSync(compData, { maxOutputLength: MAX_UPD_ENTRY_BYTES });
+    } else {
+      continue;
+    }
+
+    totalUncompressed += data.length;
+    if (totalUncompressed > MAX_UPD_TOTAL_BYTES) {
+      throw new Error("Суммарный объём XML в архиве превышает безопасный лимит (30 МБ)");
+    }
+
+    const baseName = normalized.split("/").pop() || normalized;
+    extracted.push({
+      fileName: baseName,
+      xml: decodeDiadocBuffer(data),
+    });
+  }
+
+  // Ставим основные файлы продавца (ON_NSCHFDOPPR / ON_SCHFDOPPR) первыми
+  extracted.sort((a, b) => {
+    const aMain = /^ON_N?SCHFDOPPR/i.test(a.fileName) ? 0 : 1;
+    const bMain = /^ON_N?SCHFDOPPR/i.test(b.fileName) ? 0 : 1;
+    if (aMain !== bMain) return aMain - bMain;
+    return a.fileName.localeCompare(b.fileName);
+  });
+
+  return { isArchive: true, files: extracted };
 }
 
 export interface GenerateUpdInput {

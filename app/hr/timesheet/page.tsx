@@ -1,5 +1,15 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Download, FileCode2, FileSpreadsheet, Send, CheckCircle2 } from "lucide-react";
+import {
+  Download,
+  FileCode2,
+  FileSpreadsheet,
+  Send,
+  CheckCircle2,
+  Building2,
+  Receipt,
+  UserCheck,
+} from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
@@ -14,14 +24,22 @@ import {
 } from "@/lib/datetime";
 import { UpdReconciler } from "./UpdReconciler";
 import { BrunoImporter } from "./BrunoImporter";
-import { sendMonthlyReportNowAction } from "./actions";
+import { markDirectReceiptStatusAction, sendMonthlyReportNowAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+type ScopeTab = "all" | "agencies" | "direct";
 
 export default async function TimesheetPage({
   searchParams,
 }: {
-  searchParams: { from?: string; to?: string; reportSent?: string; verifyRequired?: string };
+  searchParams: {
+    from?: string;
+    to?: string;
+    scope?: string;
+    reportSent?: string;
+    verifyRequired?: string;
+  };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
@@ -42,19 +60,36 @@ export default async function TimesheetPage({
   const fromStr = mskYmd(from);
   const toStr = mskYmd(to);
 
+  const scope: ScopeTab =
+    searchParams.scope === "agencies" || searchParams.scope === "direct"
+      ? searchParams.scope
+      : "all";
+
   const [ts, canExportPii] = await Promise.all([
     buildHotelTimesheet({ orgId: ctx.org.id, from, to }),
     canAccessSensitiveWorkerPii(user.id, ctx.org.id),
   ]);
 
+  const showAgencies = scope === "all" || scope === "agencies";
+  const showDirect = scope === "all" || scope === "direct";
+  const grandTotal = Math.round(ts.agencyTotals.totalWithVat + ts.directTotals.totalAmount);
+
+  const scopeHref = (next: ScopeTab) => {
+    const qs = new URLSearchParams({ from: fromStr, to: toStr });
+    if (next !== "all") qs.set("scope", next);
+    return `/hr/timesheet?${qs.toString()}`;
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Сверка и бухгалтерия</div>
-          <h1 className="text-3xl font-bold text-ink-900">Сверка часов, табель 1С и УПД</h1>
+          <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">
+            Сверка и закрывающие документы
+          </div>
+          <h1 className="text-3xl font-bold text-ink-900">Сверка</h1>
           <p className="text-sm text-ink-500 mt-1">
-            Автосверка фактических часов по подразделениям (ЦФО) за любой период, выгрузка для 1С и загрузка УПД Диадок.
+            Раздельный учёт по HR-агентствам (УПД и 1С) и самостоятельным исполнителям (прямые выплаты и чеки НПД).
           </p>
         </div>
 
@@ -91,9 +126,7 @@ export default async function TimesheetPage({
         </div>
       </div>
 
-      {!canExportPii && (
-        <ContactsLocked />
-      )}
+      {!canExportPii && <ContactsLocked />}
 
       {searchParams.reportSent !== undefined && (
         <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
@@ -106,7 +139,8 @@ export default async function TimesheetPage({
 
       {/* Фильтр периода с пресетами 1–15 и 16–31 */}
       <form method="get" className="card !p-4 flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2 text-sm">
+        {scope !== "all" && <input type="hidden" name="scope" value={scope} />}
+        <div className="flex items-center gap-2 text-sm flex-wrap">
           <span className="text-ink-500">Период:</span>
           <input type="date" name="from" defaultValue={fromStr} className="input !py-1.5 text-sm w-40" />
           <span className="text-ink-400">—</span>
@@ -114,125 +148,316 @@ export default async function TimesheetPage({
           <button className="btn-secondary !py-1.5 !px-3 text-sm">Показать</button>
         </div>
         <div className="flex items-center gap-1.5 ml-auto">
-          <a href={`/hr/timesheet?from=${firstHalfFrom}&to=${firstHalfTo}`} className="chip-default text-xs">
+          <a
+            href={`/hr/timesheet?from=${firstHalfFrom}&to=${firstHalfTo}${scope !== "all" ? `&scope=${scope}` : ""}`}
+            className="chip-default text-xs"
+          >
             1–15 числа
           </a>
-          <a href={`/hr/timesheet?from=${secondHalfFrom}&to=${secondHalfTo}`} className="chip-default text-xs">
+          <a
+            href={`/hr/timesheet?from=${secondHalfFrom}&to=${secondHalfTo}${scope !== "all" ? `&scope=${scope}` : ""}`}
+            className="chip-default text-xs"
+          >
             16–конец мес.
           </a>
         </div>
       </form>
 
-      {/* Итоговые карточки */}
-      <div className="grid sm:grid-cols-4 gap-4">
+      {/* Итоговые карточки с чётким разделением контуров */}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="card !p-4">
           <div className="text-xs uppercase text-ink-500">Подтверждено часов</div>
           <div className="text-2xl font-bold text-ink-900 mt-1">{ts.totals.totalHours} ч</div>
-          <div className="text-xs text-ink-400">{ts.totals.shiftsCount} смен</div>
+          <div className="text-xs text-ink-400 mt-0.5">
+            Агентства: {ts.agencyTotals.totalHours} ч · Самостоятельные: {ts.directTotals.totalHours} ч
+          </div>
         </div>
         <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Сумма без НДС</div>
-          <div className="text-2xl font-bold text-ink-900 mt-1">{formatRub(Math.round(ts.totals.subtotal))} ₽</div>
+          <div className="text-xs uppercase text-ink-500">HR-агентства (УПД)</div>
+          <div className="text-2xl font-bold text-ink-900 mt-1">
+            {formatRub(Math.round(ts.agencyTotals.totalWithVat))} ₽
+          </div>
+          <div className="text-xs text-ink-400 mt-0.5">
+            {ts.agencySummaries.length} агентств · НДС {formatRub(Math.round(ts.agencyTotals.vatAmount))} ₽
+          </div>
+        </div>
+        <div className="card !p-4 border-[#C7D2FE] bg-[#EEF2FF]/40">
+          <div className="text-xs uppercase text-[#3730A3]">Самостоятельные (чеки НПД)</div>
+          <div className="text-2xl font-bold text-[#111111] mt-1">
+            {formatRub(Math.round(ts.directTotals.totalAmount))} ₽
+          </div>
+          <div className="text-xs text-[#4338CA] mt-0.5">
+            {ts.directTotals.workersCount} чел. · без НДС · к оплате {formatRub(Math.round(ts.directTotals.unpaidAmount))} ₽
+          </div>
         </div>
         <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Итого с НДС</div>
-          <div className="text-2xl font-bold text-ink-900 mt-1">{formatRub(Math.round(ts.totals.totalWithVat))} ₽</div>
-          <div className="text-xs text-ink-400">НДС: {formatRub(Math.round(ts.totals.vatAmount))} ₽</div>
-        </div>
-        <div className="card !p-4 border-accent-200 bg-accent-50/40">
-          <div className="text-xs uppercase text-accent-800">Комиссия платформы (3%)</div>
-          <div className="text-2xl font-bold text-accent-900 mt-1">{formatRub(Math.round(ts.totals.commissionAmount))} ₽</div>
-          <div className="text-xs text-accent-700">удерживается с HR-агентств</div>
+          <div className="text-xs uppercase text-ink-500">Итого за период</div>
+          <div className="text-2xl font-bold text-ink-900 mt-1">{formatRub(grandTotal)} ₽</div>
+          <div className="text-xs text-ink-400 mt-0.5">{ts.totals.shiftsCount} подтверждённых смен</div>
         </div>
       </div>
 
-      {/* Сводка по агентствам и генерация УПД XML */}
-      <section className="space-y-4">
-        <h2 className="section-title">Сводка по агентствам и подразделениям (ЦФО)</h2>
-        {ts.byAgency.length === 0 ? (
-          <div className="card text-center py-10 text-ink-500 text-sm">
-            За выбранный период нет подтверждённых часов. Отметьте выходы в разделе «Чекин».
+      {/* Плоские underline-вкладки контуров сверки */}
+      <div className="flex items-center gap-6 border-b border-black/[0.08] overflow-x-auto">
+        {(
+          [
+            {
+              key: "all" as const,
+              label: "Все",
+              count: ts.agencyTotals.shiftsCount + ts.directTotals.shiftsCount,
+            },
+            {
+              key: "agencies" as const,
+              label: "HR-агентства (УПД)",
+              count: ts.agencyTotals.shiftsCount,
+            },
+            {
+              key: "direct" as const,
+              label: "Самостоятельные (чеки НПД)",
+              count: ts.directTotals.shiftsCount,
+            },
+          ]
+        ).map((tab) => {
+          const active = scope === tab.key;
+          return (
+            <Link
+              key={tab.key}
+              href={scopeHref(tab.key)}
+              className={`inline-flex items-center gap-1.5 pb-3 text-sm transition-colors whitespace-nowrap -mb-px border-b-2 ${
+                active
+                  ? "border-[#111111] text-[#111111] font-medium"
+                  : "border-transparent text-black/45 hover:text-[#111111]"
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span className="text-xs tabular-nums text-black/40">{tab.count}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      {/* КОНТУР 1: HR-АГЕНТСТВА — СВЕРКА ПО УПД */}
+      {showAgencies && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-[#5250F7]" />
+                <h2 className="section-title">HR-агентства · сверка по УПД и 1С</h2>
+              </div>
+              <p className="text-xs text-ink-500 mt-0.5">
+                Закрываются по УПД в Контур.Диадоке и реестру 1С (с учётом ставки НДС по договору).
+              </p>
+            </div>
           </div>
-        ) : (
-          ts.byAgency.map((ag) => (
-            <div key={ag.agencyId ?? ag.agencyName} className="card space-y-4">
-              <div className="flex items-start justify-between gap-4 flex-wrap">
-                <div>
-                  <h3 className="font-bold text-lg text-ink-900">{ag.agencyName}</h3>
-                  <div className="text-xs text-ink-500 mt-0.5 space-x-2">
-                    {ag.agencyInn && <span>ИНН {ag.agencyInn}</span>}
-                    {ag.contractNumber && <span>· Договор № {ag.contractNumber}</span>}
-                    <span>· НДС {ag.vatRate}%</span>
-                    <span>· Оплата {ag.paymentDays} дн.</span>
-                    <span className="text-accent-700 font-medium">
-                      · Комиссия сервиса {ag.commissionPct}% ({formatRub(Math.round(ag.commissionAmount))} ₽)
-                    </span>
+
+          {ts.agencySummaries.length === 0 ? (
+            <div className="card text-center py-8 text-ink-500 text-sm">
+              За выбранный период нет подтверждённых часов от HR-агентств.
+            </div>
+          ) : (
+            ts.agencySummaries.map((ag) => (
+              <div key={ag.agencyId ?? ag.agencyName} className="card space-y-4">
+                <div className="flex items-start justify-between gap-4 flex-wrap">
+                  <div>
+                    <h3 className="font-bold text-lg text-ink-900">{ag.agencyName}</h3>
+                    <div className="text-xs text-ink-500 mt-0.5 space-x-2">
+                      {ag.agencyInn && <span>ИНН {ag.agencyInn}</span>}
+                      {ag.contractNumber && <span>· Договор № {ag.contractNumber}</span>}
+                      <span>· НДС {ag.vatRate}%</span>
+                      <span>· Оплата {ag.paymentDays} дн.</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {ag.agencyId && (
+                      <a
+                        href={`/api/hr/export-upd?from=${fromStr}&to=${toStr}&agencyId=${ag.agencyId}`}
+                        className="btn-accent !py-1.5 !px-3 text-xs"
+                      >
+                        <FileCode2 className="w-3.5 h-3.5" />
+                        Скачать УПД XML (Диадок 5.03)
+                      </a>
+                    )}
+                    {canExportPii && (
+                      <a
+                        href={`/api/hr/export-1c?from=${fromStr}&to=${toStr}${ag.agencyId ? `&agencyId=${ag.agencyId}` : ""}`}
+                        className="btn-secondary !py-1.5 !px-3 text-xs"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Excel 1С
+                      </a>
+                    )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {ag.agencyId && (
-                    <a
-                      href={`/api/hr/export-upd?from=${fromStr}&to=${toStr}&agencyId=${ag.agencyId}`}
-                      className="btn-accent !py-1.5 !px-3 text-xs"
-                    >
-                      <FileCode2 className="w-3.5 h-3.5" />
-                      Скачать УПД XML (Диадок 5.03)
-                    </a>
-                  )}
-                  {canExportPii && (
-                    <a
-                      href={`/api/hr/export-1c?from=${fromStr}&to=${toStr}${ag.agencyId ? `&agencyId=${ag.agencyId}` : ""}`}
-                      className="btn-secondary !py-1.5 !px-3 text-xs"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Excel 1С
-                    </a>
-                  )}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-xs uppercase text-ink-500 border-b border-ink-100">
+                        <th className="py-2 pr-3">Подразделение (ЦФО)</th>
+                        <th className="py-2 pr-3">Услуга (как в УПД)</th>
+                        <th className="py-2 pr-3 text-right">Часы</th>
+                        <th className="py-2 pr-3 text-right">Ставка</th>
+                        <th className="py-2 pr-3 text-right">Без НДС</th>
+                        <th className="py-2 text-right">С НДС ({ag.vatRate}%)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-ink-100">
+                      {ag.groupedLines.map((line, i) => (
+                        <tr key={i}>
+                          <td className="py-2 pr-3 font-medium text-ink-900">{line.departmentName}</td>
+                          <td className="py-2 pr-3 text-ink-600">{line.serviceName}</td>
+                          <td className="py-2 pr-3 text-right">{line.hours}</td>
+                          <td className="py-2 pr-3 text-right">{formatRub(line.hourlyRate)} ₽</td>
+                          <td className="py-2 pr-3 text-right">{formatRub(Math.round(line.subtotal))} ₽</td>
+                          <td className="py-2 text-right font-semibold">{formatRub(Math.round(line.totalWithVat))} ₽</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-ink-200 font-semibold text-ink-900">
+                        <td colSpan={2} className="py-2.5">Итого по агентству (УПД)</td>
+                        <td className="py-2.5 pr-3 text-right">{ag.totalHours} ч</td>
+                        <td className="py-2.5 pr-3"></td>
+                        <td className="py-2.5 pr-3 text-right">{formatRub(Math.round(ag.subtotal))} ₽</td>
+                        <td className="py-2.5 text-right">{formatRub(Math.round(ag.totalWithVat))} ₽</td>
+                      </tr>
+                    </tfoot>
+                  </table>
                 </div>
               </div>
+            ))
+          )}
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs uppercase text-ink-500 border-b border-ink-100">
-                      <th className="py-2 pr-3">Подразделение (ЦФО)</th>
-                      <th className="py-2 pr-3">Услуга (как в УПД)</th>
-                      <th className="py-2 pr-3 text-right">Часы</th>
-                      <th className="py-2 pr-3 text-right">Ставка</th>
-                      <th className="py-2 pr-3 text-right">Без НДС</th>
-                      <th className="py-2 text-right">С НДС ({ag.vatRate}%)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-ink-100">
-                    {ag.groupedLines.map((line, i) => (
-                      <tr key={i}>
-                        <td className="py-2 pr-3 font-medium text-ink-900">{line.departmentName}</td>
-                        <td className="py-2 pr-3 text-ink-600">{line.serviceName}</td>
-                        <td className="py-2 pr-3 text-right">{line.hours}</td>
-                        <td className="py-2 pr-3 text-right">{formatRub(line.hourlyRate)} ₽</td>
-                        <td className="py-2 pr-3 text-right">{formatRub(Math.round(line.subtotal))} ₽</td>
-                        <td className="py-2 text-right font-semibold">{formatRub(Math.round(line.totalWithVat))} ₽</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t-2 border-ink-200 font-semibold text-ink-900">
-                      <td colSpan={2} className="py-2.5">Итого по агентству</td>
-                      <td className="py-2.5 pr-3 text-right">{ag.totalHours} ч</td>
-                      <td className="py-2.5 pr-3"></td>
-                      <td className="py-2.5 pr-3 text-right">{formatRub(Math.round(ag.subtotal))} ₽</td>
-                      <td className="py-2.5 text-right">{formatRub(Math.round(ag.totalWithVat))} ₽</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+          {/* Сверка входящего УПД (ZIP-архив или XML) от HR-агентства */}
+          <UpdReconciler from={fromStr} to={toStr} />
+        </section>
+      )}
+
+      {/* КОНТУР 2: САМОСТОЯТЕЛЬНЫЕ ИСПОЛНИТЕЛИ — ПРЯМАЯ ОПЛАТА И ЧЕКИ НПД */}
+      {showDirect && (
+        <section className="space-y-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-[#5250F7]" />
+              <h2 className="section-title">Самостоятельные исполнители · оплата и чеки (НПД)</h2>
             </div>
-          ))
-        )}
-      </section>
+            <p className="text-xs text-ink-500 mt-0.5">
+              Исполнители, вышедшие напрямую (не от агентства). Без УПД и НДС — после оплаты исполнитель формирует чек самозанятого («Мой налог» / Jump.Finance).
+            </p>
+          </div>
 
-      {/* Сверка входящего УПД из Диадока */}
-      <UpdReconciler from={fromStr} to={toStr} />
+          {ts.directWorkers.length === 0 ? (
+            <div className="card text-center py-8 text-ink-500 text-sm">
+              За выбранный период нет подтверждённых часов по самостоятельным исполнителям.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {ts.directWorkers.map((w) => (
+                <div key={w.workerId} className="card space-y-3">
+                  <div className="flex items-start justify-between gap-4 flex-wrap">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-bold text-base text-ink-900">{w.workerName}</h3>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA] text-[11px] font-medium">
+                          <UserCheck className="w-3 h-3" />
+                          Самостоятельный · чек НПД
+                        </span>
+                        {w.workerNpdStatus === "ACTIVE" && (
+                          <span className="badge-success">НПД активен</span>
+                        )}
+                      </div>
+                      <div className="text-xs text-ink-500 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+                        {canExportPii && w.workerPhone && <span>{w.workerPhone}</span>}
+                        {w.workerInn ? (
+                          <span>ИНН {w.workerInn}</span>
+                        ) : (
+                          <span className="text-amber-700">ИНН не указан в профиле</span>
+                        )}
+                        <span>· {w.totalHours} ч · без НДС</span>
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <div className="text-lg font-bold text-ink-900 tabular-nums">
+                        {formatRub(Math.round(w.totalAmount))} ₽
+                      </div>
+                      <div className="text-xs text-ink-500">
+                        {w.unpaidCount === 0
+                          ? "Все чеки получены"
+                          : `Ждёт оплаты и чека: ${w.unpaidCount}`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-xs uppercase text-ink-500 border-b border-ink-100">
+                          <th className="py-2 pr-3">Дата</th>
+                          <th className="py-2 pr-3">Подразделение / должность</th>
+                          <th className="py-2 pr-3 text-right">Часы</th>
+                          <th className="py-2 pr-3 text-right">Ставка</th>
+                          <th className="py-2 pr-3 text-right">К выплате</th>
+                          <th className="py-2 text-right">Статус чека</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-ink-100">
+                        {w.shifts.map((sh) => {
+                          const isPaid = sh.payoutStatus === "PAID";
+                          return (
+                            <tr key={sh.applicationId}>
+                              <td className="py-2 pr-3 whitespace-nowrap text-ink-700">
+                                {sh.date.toLocaleDateString("ru-RU", {
+                                  day: "2-digit",
+                                  month: "2-digit",
+                                  year: "numeric",
+                                })}
+                              </td>
+                              <td className="py-2 pr-3">
+                                <span className="font-medium text-ink-900">{sh.positionName}</span>
+                                <span className="text-ink-400"> · {sh.departmentName}</span>
+                              </td>
+                              <td className="py-2 pr-3 text-right tabular-nums">{sh.actualHours} ч</td>
+                              <td className="py-2 pr-3 text-right tabular-nums">{formatRub(sh.hourlyRate)} ₽</td>
+                              <td className="py-2 pr-3 text-right font-semibold tabular-nums">
+                                {formatRub(Math.round(sh.amount))} ₽
+                              </td>
+                              <td className="py-2 text-right">
+                                <form action={markDirectReceiptStatusAction} className="inline-flex items-center gap-2">
+                                  <input type="hidden" name="applicationId" value={sh.applicationId} />
+                                  <input type="hidden" name="status" value={isPaid ? "READY" : "PAID"} />
+                                  {isPaid ? (
+                                    <button
+                                      type="submit"
+                                      title="Нажмите, чтобы вернуть в ожидание чека"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium hover:bg-[#D9F99D] transition-colors"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      Оплачено · чек получен
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="submit"
+                                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#111111] text-white text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+                                    >
+                                      Отметить: оплачено и чек получен
+                                    </button>
+                                  )}
+                                </form>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Импорт и аудит выгрузки из Bruno (.xlsx) */}
       <BrunoImporter />

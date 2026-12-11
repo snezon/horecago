@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
+import zlib from "zlib";
 import {
   generateUpdXml503,
   parseUpdXml,
   decodeDiadocBuffer,
+  extractUpdXmlsFromUpload,
   reconcileUpdWithTimesheet,
   generateTimesheetCsvFor1C,
 } from "@/lib/domain/diadoc-upd";
@@ -166,5 +168,86 @@ describe("diadoc UPD XML 5.03 & 1C export", () => {
     expect(csv).toContain("ИЗЛС.Ресторан Форрест");
     expect(csv).toContain("10,5");
     expect(csv).toContain("214,2");
+  });
+
+  it("распаковывает ZIP-архив из Диадока (с PDF, .sgn и служебными XML) и находит основной УПД", () => {
+    function buildZip(entries: Array<{ name: string; data: Buffer; deflate?: boolean }>): Buffer {
+      const localParts: Buffer[] = [];
+      const centralParts: Buffer[] = [];
+      let offset = 0;
+
+      for (const entry of entries) {
+        const nameBuf = Buffer.from(entry.name, "utf-8");
+        const compMethod = entry.deflate ? 8 : 0;
+        const payload = entry.deflate ? zlib.deflateRawSync(entry.data) : entry.data;
+
+        const lh = Buffer.alloc(30);
+        lh.writeUInt32LE(0x04034b50, 0);
+        lh.writeUInt16LE(20, 4);
+        lh.writeUInt16LE(compMethod, 8);
+        lh.writeUInt32LE(payload.length, 18);
+        lh.writeUInt32LE(entry.data.length, 22);
+        lh.writeUInt16LE(nameBuf.length, 26);
+        localParts.push(lh, nameBuf, payload);
+
+        const ch = Buffer.alloc(46);
+        ch.writeUInt32LE(0x02014b50, 0);
+        ch.writeUInt16LE(20, 4);
+        ch.writeUInt16LE(20, 6);
+        ch.writeUInt16LE(compMethod, 10);
+        ch.writeUInt32LE(payload.length, 20);
+        ch.writeUInt32LE(entry.data.length, 24);
+        ch.writeUInt16LE(nameBuf.length, 28);
+        ch.writeUInt32LE(offset, 42);
+        centralParts.push(ch, nameBuf);
+
+        offset += lh.length + nameBuf.length + payload.length;
+      }
+
+      const centralDir = Buffer.concat(centralParts);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(entries.length, 8);
+      eocd.writeUInt16LE(entries.length, 10);
+      eocd.writeUInt32LE(centralDir.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+
+      return Buffer.concat([...localParts, centralDir, eocd]);
+    }
+
+    const upd = generateUpdXml503({
+      docNumber: "7001",
+      docDate: new Date("2026-12-10T12:00:00Z"),
+      periodFrom: new Date("2026-12-01T00:00:00Z"),
+      periodTo: new Date("2026-12-15T23:59:59Z"),
+      buyer: { legalName: "ООО Отель", inn: "5020087545" },
+      summary: sampleSummary,
+    });
+
+    const zipBuf = buildZip([
+      { name: "print_form.pdf", data: Buffer.from("%PDF-1.4 fake"), deflate: true },
+      { name: "signature.sgn", data: Buffer.from("SIGDATA"), deflate: false },
+      {
+        name: "DP_IZVPOL_receipt.xml",
+        data: Buffer.from('<?xml version="1.0" encoding="utf-8"?><Файл><ИзвПолуч/></Файл>'),
+        deflate: true,
+      },
+      { name: `folder/${upd.filename}`, data: upd.buffer, deflate: true },
+    ]);
+
+    const extracted = extractUpdXmlsFromUpload(zipBuf, "diadoc_pack.zip");
+    expect(extracted.isArchive).toBe(true);
+    // Должны извлечься только XML-файлы, причём ON_NSCHFDOPPR — первым
+    expect(extracted.files).toHaveLength(2);
+    expect(extracted.files[0]!.fileName).toBe(upd.filename);
+
+    const parsedWithLines = extracted.files
+      .map((f) => parseUpdXml(f.xml))
+      .filter((u) => u.lines.length > 0);
+    expect(parsedWithLines).toHaveLength(1);
+
+    const rec = reconcileUpdWithTimesheet(parsedWithLines[0]!, [sampleSummary], "5020087545");
+    expect(rec.status).toBe("EXACT_MATCH");
+    expect(rec.hoursDiff).toBe(0);
   });
 });
