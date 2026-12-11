@@ -178,7 +178,7 @@ export default async function HotelFinancePage({
               Счёт <b>{createdInvoice.invoiceNumber}</b> на{" "}
               <b>{formatRub(createdInvoice.amountRub)} ₽</b> создан (к зачислению на кошелёк:{" "}
               <b>{formatRub(Math.round(calculateDepositInvoiceBreakdown(createdInvoice.amountRub).workerPayoutAmount))} ₽</b>
-              , комиссия 10% удерживается при пополнении).
+              ). После оплаты с р/с или по QR-коду баланс пополняется автоматически в течение 1–5 минут после проведения платежа банком.
             </span>
           </div>
           <a
@@ -242,7 +242,7 @@ export default async function HotelFinancePage({
 
             {isZeroBudget && (
               <p className="text-xs text-black/55">
-                Создайте счёт и оплатите с р/с или по QR-коду Т-Банка — баланс пополнится автоматически, и выплаты самозанятым будут уходить сразу после закрытия смен.
+                Создайте счёт и оплатите с р/с или по QR-коду Т-Банка — мы проверяем выписку каждую минуту, баланс пополняется автоматически в течение 1–5 минут после проведения платежа банком.
               </p>
             )}
           </div>
@@ -309,7 +309,7 @@ export default async function HotelFinancePage({
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium">
                             <Clock className="w-3 h-3" />
-                            Ожидает оплаты с р/с
+                            Ожидает оплаты · проверяем каждую минуту
                           </span>
                         )}
                       </td>

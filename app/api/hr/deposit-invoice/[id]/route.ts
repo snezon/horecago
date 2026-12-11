@@ -173,7 +173,7 @@ export async function GET(
     </div>
 
     <div class="note">
-      <b>Автоматическое зачисление:</b> после поступления оплаты <b>${fmtMoney(invoice.amountRub)} ₽</b> по счёту <b>${escHtml(invoice.invoiceNumber)}</b> на р/с ${escHtml(bankReq.accountNumber)} (${escHtml(bankReq.bankName)}) на кошелёк отеля автоматически зачисляется <b>${fmtMoney(breakdown.workerPayoutAmount)} ₽</b> (агентское вознаграждение 10% — ${fmtMoney(breakdown.commissionAmount)} ₽, в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} ₽, удерживается при пополнении).
+      <b>Автоматическое зачисление (1–5 мин):</b> после проведения оплаты <b>${fmtMoney(invoice.amountRub)} ₽</b> по счёту <b>${escHtml(invoice.invoiceNumber)}</b> на р/с ${escHtml(bankReq.accountNumber)} (${escHtml(bankReq.bankName)}) выписка проверяется каждую минуту — на кошелёк отеля автоматически зачисляется <b>${fmtMoney(breakdown.workerPayoutAmount)} ₽</b> (агентское вознаграждение 10% — ${fmtMoney(breakdown.commissionAmount)} ₽, в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} ₽, удерживается при пополнении).
     </div>
   </div>
 </body>
