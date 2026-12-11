@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { prisma } from "@/lib/db";
 import { formatRub } from "@/lib/datetime";
 import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
+import { dispatchReadyPayoutsForOrg } from "@/lib/domain/jump-payouts";
 import { notify } from "@/lib/domain/notify";
 import { logNonCriticalError } from "@/lib/guards";
 
@@ -306,6 +307,11 @@ export async function reconcileTbankDepositOperations(
             buttonText: "Открыть финансы",
           }).catch((err) => logNonCriticalError("tbank.sync.notify", err)),
         ),
+      );
+
+      // Сразу пытаемся отправить в Jump.Finance все закрытые смены этого отеля, ожидающие оплаты
+      await dispatchReadyPayoutsForOrg(inv.org.id).catch((err) =>
+        logNonCriticalError("tbank.sync.dispatchJump", err),
       );
     }
   }

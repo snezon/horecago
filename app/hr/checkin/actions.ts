@@ -9,6 +9,7 @@ import { plannedHoursOf } from "@/lib/domain/vms";
 import { blindOver } from "@/lib/domain/reviews";
 import { notifyNoShowAlert } from "@/lib/domain/operational-alerts";
 import { releaseHire } from "@/lib/domain/hiring";
+import { dispatchJumpPayoutForApplication } from "@/lib/domain/jump-payouts";
 import { logNonCriticalError } from "@/lib/guards";
 
 async function loadAuthorizedApp(appId: string) {
@@ -262,7 +263,9 @@ export async function confirmCheckoutAndRate(
         supervisorRating,
         supervisorNote,
         payoutStatus:
-          actualMinutes > 0 && app.payoutChannel === "JUMP_DIRECT" ? "READY" : "PENDING",
+          actualMinutes > 0 && (app.agencyId === null || app.payoutChannel === "JUMP_DIRECT")
+            ? "READY"
+            : "PENDING",
       },
     });
     if (updated.count === 0) {
@@ -390,9 +393,17 @@ export async function confirmCheckoutAndRate(
     );
   }
 
+  if (actualMinutes > 0 && app.agencyId === null) {
+    await dispatchJumpPayoutForApplication(appId).catch((err) =>
+      logNonCriticalError("checkin.confirmCheckout.jumpPayout", err),
+    );
+  }
+
   revalidatePath("/hr");
   revalidatePath("/hr/checkin");
   revalidatePath("/hr/timesheet");
+  revalidatePath("/hr/finance");
+  revalidatePath("/finance");
   revalidatePath("/hr/analytics");
   revalidatePath("/hr/security");
   return { ok: true };

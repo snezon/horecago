@@ -9,6 +9,7 @@ import {
   classifyWorkerEarning,
   roundRub,
   type WorkerPayoutMethod,
+  type WorkerTaxStatus,
 } from "@/lib/domain/finance";
 import { PayoutRequisitesForm } from "./PayoutRequisitesForm";
 
@@ -86,6 +87,8 @@ export default async function WorkerFinancePage({
   });
 
   const wp = user.workerProfile;
+  const initialTaxStatus: WorkerTaxStatus =
+    wp?.taxStatus === "IP" ? "IP" : wp?.taxStatus === "IP_NPD" ? "IP_NPD" : "NPD";
   const reqCheck = checkWorkerPayoutRequisites({
     fullName: user.name,
     inn: wp?.inn,
@@ -93,6 +96,7 @@ export default async function WorkerFinancePage({
     passportSeries: wp?.passportSeries,
     passportNumber: wp?.passportNumber,
     npdStatus: wp?.npdStatus,
+    taxStatus: initialTaxStatus,
     payoutMethod: wp?.payoutMethod,
     payoutPhone: wp?.payoutPhone,
     payoutBankName: wp?.payoutBankName,
@@ -101,7 +105,7 @@ export default async function WorkerFinancePage({
   });
 
   const initialMethod: WorkerPayoutMethod =
-    wp?.payoutMethod === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "SBP";
+    initialTaxStatus === "IP" || wp?.payoutMethod === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "SBP";
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 space-y-6">
@@ -186,6 +190,7 @@ export default async function WorkerFinancePage({
           passportSeries: wp?.passportSeries ?? "",
           passportNumber: wp?.passportNumber ?? "",
           npdStatus: wp?.npdStatus ?? null,
+          taxStatus: initialTaxStatus,
           jumpContractorId: wp?.jumpContractorId ?? null,
           payoutMethod: initialMethod,
           payoutPhone: wp?.payoutPhone ?? user.phone ?? "",
@@ -251,16 +256,33 @@ export default async function WorkerFinancePage({
                         <Wallet className="w-3 h-3" />
                         {r.isAgencyShift
                           ? `Выплата через агентство${r.app.agency?.name ? ` «${r.app.agency.name}»` : ""}`
-                          : "Доступно к выводу · выплата Horeca.tech (Jump)"}
+                          : r.app.payoutStatus === "PROCESSING"
+                            ? "В обработке Jump.Finance"
+                            : "Доступно к выводу · выплата Jump.Finance"}
                       </span>
                     )}
                     {r.stage === "PAID" && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
                         <CheckCircle2 className="w-3 h-3" />
-                        Выплачено · чек НПД
+                        Выплачено
                       </span>
                     )}
+                    {r.app.jumpReceiptUrl && (
+                      <a
+                        href={r.app.jumpReceiptUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-medium text-[#4F46E5] hover:underline"
+                      >
+                        Чек / Акт →
+                      </a>
+                    )}
                   </div>
+                  {r.app.payoutError && r.stage !== "PAID" && (
+                    <div className="text-[11px] text-black/55">
+                      Статус выплаты: {r.app.payoutError}
+                    </div>
+                  )}
 
                   <Link
                     href={`/shift/${r.app.shift.id}`}

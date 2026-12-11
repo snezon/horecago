@@ -18,8 +18,12 @@ export async function saveWorkerPayoutRequisitesAction(formData: FormData) {
   const passportSeries = normalizeDigits(String(formData.get("passportSeries") ?? ""), 4) || null;
   const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;
 
+  const rawTaxStatus = String(formData.get("taxStatus") ?? "NPD");
+  const taxStatus: "NPD" | "IP_NPD" | "IP" =
+    rawTaxStatus === "IP" ? "IP" : rawTaxStatus === "IP_NPD" ? "IP_NPD" : "NPD";
   const rawMethod = String(formData.get("payoutMethod") ?? "SBP");
-  const payoutMethod = rawMethod === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "SBP";
+  const payoutMethod =
+    taxStatus === "IP" || rawMethod === "BANK_ACCOUNT" ? "BANK_ACCOUNT" : "SBP";
   const rawPayoutPhone = String(formData.get("payoutPhone") ?? "").trim();
   const payoutPhone = rawPayoutPhone ? normalizePhone(rawPayoutPhone) || rawPayoutPhone : null;
   const payoutBankName = String(formData.get("payoutBankName") ?? "").trim().slice(0, 80) || null;
@@ -49,6 +53,7 @@ export async function saveWorkerPayoutRequisitesAction(formData: FormData) {
       fullName: fullName || user.name || user.email,
       phone: payoutPhone || user.phone || "",
       inn,
+      taxStatus,
       birthDate,
       passportSeries,
       passportNumber,
@@ -74,6 +79,7 @@ export async function saveWorkerPayoutRequisitesAction(formData: FormData) {
       where: { userId: user.id },
       update: {
         inn,
+        taxStatus,
         birthDate,
         passportSeries,
         passportNumber,
@@ -82,12 +88,14 @@ export async function saveWorkerPayoutRequisitesAction(formData: FormData) {
         payoutBankName,
         payoutBankAccount,
         payoutBankBik,
+        jumpRequisiteId: null, // сбрасываем кеш реквизита Jump при обновлении реквизитов
         ...(npdStatus ? { npdStatus } : {}),
         ...(jumpContractorId ? { jumpContractorId } : {}),
       },
       create: {
         userId: user.id,
         inn,
+        taxStatus,
         birthDate,
         passportSeries,
         passportNumber,

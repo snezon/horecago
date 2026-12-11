@@ -15,6 +15,7 @@ export interface JumpContractorPayload {
   fullName: string;
   phone: string;
   inn: string;
+  taxStatus?: "NPD" | "IP_NPD" | "IP" | null;
   birthDate?: string | null;
   passportSeries?: string | null;
   passportNumber?: string | null;
@@ -421,8 +422,17 @@ export async function syncContractorToJump(
     const formattedPhone =
       phoneDigits.length >= 10 ? `+7${phoneDigits.slice(-10)}` : payload.phone;
 
-    // 2 = Самозанятый (НПД), 1 = Физлицо (ГПХ)
-    const legalFormId = fns.status === "INACTIVE" ? 1 : 2;
+    // Jump.Finance legal_form_id: 1 = Физлицо (ГПХ), 2 = Самозанятый (НПД), 3 = ИП
+    const legalFormId =
+      payload.taxStatus === "IP"
+        ? 3
+        : payload.taxStatus === "IP_NPD"
+          ? fns.status === "INACTIVE"
+            ? 3
+            : 2
+          : fns.status === "INACTIVE"
+            ? 1
+            : 2;
 
     const res = await fetch(`${baseUrl}/contractors`, {
       method: "POST",

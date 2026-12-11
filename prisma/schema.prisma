@@ -278,8 +278,10 @@ model WorkerProfile {
   passportNumber   String?  // 6 цифр
   medBookNumber    String?  // номер бланка ЛМК / ЭЛМК
   npdStatus        String?  // "ACTIVE" | "INACTIVE" | "UNKNOWN"
+  taxStatus        String   @default("NPD") // "NPD" (Самозанятый) | "IP_NPD" (ИП на НПД) | "IP" (ИП на УСН/ПСН)
   jumpContractorId String?  // ID исполнителя в Jump.Finance (Т-Банк)
-  // Реквизиты для получения выплат через Jump.Finance (СБП или расчётный счёт физлица)
+  jumpRequisiteId  String?  // ID реквизита в Jump.Finance
+  // Реквизиты для получения выплат через Jump.Finance (СБП или расчётный счёт)
   payoutMethod      String? // "SBP" | "BANK_ACCOUNT"
   payoutPhone       String? // телефон для выплат по СБП
   payoutBankName    String? // банк получателя (СБП или р/с)
@@ -443,9 +445,14 @@ model Application {
   supervisorRating      Int?      // быстрая оценка 1..5 на чекауте
   supervisorNote        String?
 
-  // Канал выплаты: агентство (Фаза 1) или прямой самозанятый через Jump Т-Банк (Фаза 2)
-  payoutChannel String @default("AGENCY")  // "AGENCY" | "JUMP_DIRECT"
-  payoutStatus  String @default("PENDING") // "PENDING" | "READY" | "PAID"
+  // Канал выплаты: агентство или прямой исполнитель (самозанятый/ИП) через Jump Т-Банк
+  payoutChannel         String    @default("AGENCY")  // "AGENCY" | "JUMP_DIRECT"
+  payoutStatus          String    @default("PENDING") // "PENDING" | "READY" | "PROCESSING" | "PAID"
+  jumpPaymentId         String?   // ID выплаты в Jump.Finance
+  jumpReceiptUrl        String?   // Ссылка на чек ФНС НПД / акт Jump.Finance
+  payoutError           String?   // Последняя ошибка автовыплаты (если не хватило баланса/реквизитов)
+  paidAt                DateTime? // Время подтверждения выплаты Jump.Finance
+  hotelWalletChargedRub Int       @default(0) // Сколько списано с кошелька отеля (для идемпотентности и отката)
 
   // Замороженный финансовый снапшот на момент найма (HIRED), защищает исторический биллинг от ретроактивных правок
   snapshotHourlyRate     Int?

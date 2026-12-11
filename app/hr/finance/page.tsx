@@ -535,25 +535,42 @@ export default async function HotelFinancePage({
                                 {formatRub(Math.round(sh.hotelTotal))} ₽
                               </td>
                               <td className="py-2.5 text-right">
-                                {isPaid ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    Выплачено · чек НПД
-                                  </span>
-                                ) : isProcessing ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-medium">
-                                    <RefreshCw className="w-3.5 h-3.5" />
-                                    В обработке Jump.Finance
-                                  </span>
-                                ) : (
-                                  <span
-                                    title="Статус обновится автоматически после пополнения кошелька и проведения выплаты в Jump.Finance"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium"
-                                  >
-                                    <Clock className="w-3.5 h-3.5" />
-                                    Ожидает выплаты · Jump
-                                  </span>
-                                )}
+                                <div className="inline-flex flex-col items-end gap-1">
+                                  {isPaid ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      Выплачено · Jump
+                                    </span>
+                                  ) : isProcessing ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-medium">
+                                      <RefreshCw className="w-3.5 h-3.5" />
+                                      В обработке Jump.Finance
+                                    </span>
+                                  ) : (
+                                    <span
+                                      title="Статус обновится автоматически после пополнения кошелька и проведения выплаты в Jump.Finance"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium"
+                                    >
+                                      <Clock className="w-3.5 h-3.5" />
+                                      Ожидает выплаты · Jump
+                                    </span>
+                                  )}
+                                  {sh.jumpReceiptUrl && (
+                                    <a
+                                      href={sh.jumpReceiptUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[11px] font-medium text-[#4F46E5] hover:underline"
+                                    >
+                                      Чек / Акт →
+                                    </a>
+                                  )}
+                                  {sh.payoutError && !isPaid && (
+                                    <span className="text-[11px] text-black/50 max-w-[240px] text-right leading-tight">
+                                      {sh.payoutError}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );

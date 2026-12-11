@@ -4,7 +4,11 @@ import { useState } from "react";
 import { CheckCircle2, AlertCircle, Smartphone, Building2 } from "lucide-react";
 import { PhoneInput } from "@/app/_components/PhoneInput";
 import { SubmitButton } from "@/app/_components/SubmitButton";
-import { WORKER_PAYOUT_BANKS, type WorkerPayoutMethod } from "@/lib/domain/finance";
+import {
+  WORKER_PAYOUT_BANKS,
+  type WorkerPayoutMethod,
+  type WorkerTaxStatus,
+} from "@/lib/domain/finance";
 import { saveWorkerPayoutRequisitesAction } from "./actions";
 
 interface Props {
@@ -15,6 +19,7 @@ interface Props {
     passportSeries: string;
     passportNumber: string;
     npdStatus: string | null;
+    taxStatus: WorkerTaxStatus;
     jumpContractorId: string | null;
     payoutMethod: WorkerPayoutMethod;
     payoutPhone: string;
@@ -27,12 +32,22 @@ interface Props {
 }
 
 export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
-  const [method, setMethod] = useState<WorkerPayoutMethod>(initial.payoutMethod);
+  const [taxStatus, setTaxStatus] = useState<WorkerTaxStatus>(initial.taxStatus);
+  const [method, setMethod] = useState<WorkerPayoutMethod>(
+    initial.taxStatus === "IP" ? "BANK_ACCOUNT" : initial.payoutMethod,
+  );
   const [inn, setInn] = useState(initial.inn);
   const [passSeries, setPassSeries] = useState(initial.passportSeries);
   const [passNumber, setPassNumber] = useState(initial.passportNumber);
   const [bankAccount, setBankAccount] = useState(initial.payoutBankAccount);
   const [bankBik, setBankBik] = useState(initial.payoutBankBik);
+
+  function selectTaxStatus(next: WorkerTaxStatus) {
+    setTaxStatus(next);
+    if (next === "IP") {
+      setMethod("BANK_ACCOUNT");
+    }
+  }
 
   return (
     <section id="requisites" className="card space-y-5 scroll-mt-24">
@@ -40,7 +55,7 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
         <div>
           <h2 className="section-title">Реквизиты для выплат (Jump.Finance · Т-Банк)</h2>
           <p className="text-xs text-ink-500 mt-1">
-            Эти данные нужны Jump.Finance, чтобы перевести вам деньги за закрытые смены и автоматически сформировать чек самозанятого (НПД).
+            Эти данные нужны Jump.Finance, чтобы автоматически перевести вам деньги за закрытые смены и сформировать чек НПД или акт для ИП.
           </p>
         </div>
 
@@ -79,6 +94,38 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
       )}
 
       <form action={saveWorkerPayoutRequisitesAction} className="space-y-4">
+        <div className="space-y-2">
+          <input type="hidden" name="taxStatus" value={taxStatus} />
+          <div className="label">Налоговый статус</div>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { key: "NPD" as const, label: "Самозанятый (НПД)" },
+                { key: "IP_NPD" as const, label: "ИП на НПД" },
+                { key: "IP" as const, label: "ИП (УСН / ПСН)" },
+              ]
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => selectTaxStatus(opt.key)}
+                className={`px-4 py-2 rounded-full text-xs font-medium border transition-colors ${
+                  taxStatus === opt.key
+                    ? "bg-[#111111] text-white border-[#111111]"
+                    : "bg-white text-black/70 border-black/15 hover:bg-[#F4F4F5]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {taxStatus === "IP" && (
+            <p className="text-[11px] text-ink-500">
+              Для ИП на УСН/ПСН выплата перечисляется на расчётный счёт ИП (начинается с 40802…), акт оказанных услуг формируется и подписывается в Jump.Finance.
+            </p>
+          )}
+        </div>
+
         <div className="grid sm:grid-cols-2 gap-3.5">
           <div className="sm:col-span-2">
             <label className="label">ФИО полностью (как в паспорте и банке) *</label>
@@ -150,18 +197,20 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
           <input type="hidden" name="payoutMethod" value={method} />
           <div className="label">Куда переводить деньги</div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setMethod("SBP")}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium border transition-colors ${
-                method === "SBP"
-                  ? "bg-[#111111] text-white border-[#111111]"
-                  : "bg-white text-black/70 border-black/15 hover:bg-[#F4F4F5]"
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              По СБП (телефон + банк)
-            </button>
+            {taxStatus !== "IP" && (
+              <button
+                type="button"
+                onClick={() => setMethod("SBP")}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium border transition-colors ${
+                  method === "SBP"
+                    ? "bg-[#111111] text-white border-[#111111]"
+                    : "bg-white text-black/70 border-black/15 hover:bg-[#F4F4F5]"
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                По СБП (телефон + банк)
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMethod("BANK_ACCOUNT")}
@@ -172,7 +221,9 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
-              На расчётный счёт (20 цифр + БИК)
+              {taxStatus === "IP"
+                ? "На расчётный счёт ИП (20 цифр + БИК)"
+                : "На расчётный счёт (20 цифр + БИК)"}
             </button>
           </div>
 
@@ -205,14 +256,18 @@ export function PayoutRequisitesForm({ initial, ready, missing }: Props) {
           ) : (
             <div className="grid sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="label">Номер счёта физлица (20 цифр) *</label>
+                <label className="label">
+                  {taxStatus === "IP"
+                    ? "Расчётный счёт ИП (20 цифр) *"
+                    : "Номер счёта физлица (20 цифр) *"}
+                </label>
                 <input
                   name="payoutBankAccount"
                   inputMode="numeric"
                   required
                   value={bankAccount}
                   onChange={(e) => setBankAccount(e.target.value.replace(/\D/g, "").slice(0, 20))}
-                  placeholder="40817810000000000000"
+                  placeholder={taxStatus === "IP" ? "40802810000000000000" : "40817810000000000000"}
                   className="input font-mono"
                 />
               </div>

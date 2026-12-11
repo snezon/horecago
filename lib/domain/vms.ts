@@ -195,7 +195,9 @@ export interface DirectWorkerTimesheetSummary {
     amount: number;
     platformCommission: number;
     hotelTotal: number;
-    payoutStatus: string; // "PENDING" | "READY" | "PAID"
+    payoutStatus: string; // "PENDING" | "READY" | "PROCESSING" | "PAID"
+    payoutError: string | null;
+    jumpReceiptUrl: string | null;
   }>;
 }
 
@@ -471,6 +473,8 @@ export async function buildHotelTimesheet(params: {
         platformCommission: directCommission,
         hotelTotal: directHotelTotal,
         payoutStatus: app.payoutStatus,
+        payoutError: app.payoutError ?? null,
+        jumpReceiptUrl: app.jumpReceiptUrl ?? null,
       });
     }
 

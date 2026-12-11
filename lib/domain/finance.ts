@@ -39,6 +39,7 @@ export function calculateDepositInvoiceBreakdown(
 }
 
 export type WorkerPayoutMethod = "SBP" | "BANK_ACCOUNT";
+export type WorkerTaxStatus = "NPD" | "IP_NPD" | "IP";
 
 export const WORKER_PAYOUT_BANKS = [
   "Т-Банк (Тинькофф)",
@@ -152,6 +153,7 @@ export interface WorkerPayoutRequisitesInput {
   passportSeries?: string | null;
   passportNumber?: string | null;
   npdStatus?: string | null;
+  taxStatus?: string | null;
   payoutMethod?: string | null;
   payoutPhone?: string | null;
   payoutBankName?: string | null;
@@ -189,12 +191,17 @@ export function checkWorkerPayoutRequisites(
     missing.push("серия и номер паспорта");
   }
 
+  const taxStatus: WorkerTaxStatus =
+    input.taxStatus === "IP" ? "IP" : input.taxStatus === "IP_NPD" ? "IP_NPD" : "NPD";
+
   const method: WorkerPayoutMethod | null =
-    input.payoutMethod === "BANK_ACCOUNT"
+    taxStatus === "IP"
       ? "BANK_ACCOUNT"
-      : input.payoutMethod === "SBP"
-        ? "SBP"
-        : null;
+      : input.payoutMethod === "BANK_ACCOUNT"
+        ? "BANK_ACCOUNT"
+        : input.payoutMethod === "SBP"
+          ? "SBP"
+          : null;
 
   let summary: string | null = null;
   if (!method) {
@@ -204,15 +211,17 @@ export function checkWorkerPayoutRequisites(
     if (phoneDigits.length < 10) missing.push("телефон для СБП");
     if (!input.payoutBankName?.trim()) missing.push("банк для СБП");
     if (phoneDigits.length >= 10 && input.payoutBankName?.trim()) {
-      summary = `СБП · ${input.payoutBankName.trim()} (${input.payoutPhone?.trim()})`;
+      summary = `${taxStatus === "IP_NPD" ? "ИП НПД · " : ""}СБП · ${input.payoutBankName.trim()} (${input.payoutPhone?.trim()})`;
     }
   } else {
     const accDigits = (input.payoutBankAccount ?? "").replace(/\D/g, "");
     const bikDigits = (input.payoutBankBik ?? "").replace(/\D/g, "");
-    if (accDigits.length !== 20) missing.push("расчётный счёт (20 цифр)");
+    if (accDigits.length !== 20) {
+      missing.push(taxStatus === "IP" ? "расчётный счёт ИП (20 цифр)" : "расчётный счёт (20 цифр)");
+    }
     if (bikDigits.length !== 9) missing.push("БИК банка (9 цифр)");
     if (accDigits.length === 20 && bikDigits.length === 9) {
-      summary = `Р/с •••• ${accDigits.slice(-4)} · БИК ${bikDigits}${input.payoutBankName?.trim() ? ` (${input.payoutBankName.trim()})` : ""}`;
+      summary = `${taxStatus === "IP" ? "ИП · " : taxStatus === "IP_NPD" ? "ИП НПД · " : ""}Р/с •••• ${accDigits.slice(-4)} · БИК ${bikDigits}${input.payoutBankName?.trim() ? ` (${input.payoutBankName.trim()})` : ""}`;
     }
   }
 
