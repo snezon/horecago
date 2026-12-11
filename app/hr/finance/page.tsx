@@ -26,6 +26,11 @@ import {
   billableHoursOf,
 } from "@/lib/domain/vms";
 import {
+  calculateDepositInvoiceBreakdown,
+  netAfterCommission,
+  PLATFORM_COMMISSION_PCT,
+} from "@/lib/domain/finance";
+import {
   formatRub,
   mskMonthBounds,
   mskYmd,
@@ -88,18 +93,24 @@ export default async function HotelFinancePage({
     }),
   ]);
 
+  // Резерв кошелька считаем по чистой сумме выплат самозанятым (90% ставки),
+  // т.к. агентская комиссия 10% удерживается сразу при пополнении кошелька.
   const directReservedRub = Math.round(
     unpaidDirectApps.reduce((sum, app) => {
       const rate = effectiveHourlyRate(app, app.shift);
       const isClosed = Boolean(app.supervisorConfirmedAt || app.outcome === "SHOWED");
       const hours = isClosed ? billableHoursOf(app, app.shift) : plannedHoursOf(app.shift);
-      return sum + hours * rate;
+      return sum + netAfterCommission(hours * rate, PLATFORM_COMMISSION_PCT);
     }, 0),
   );
   const depositBalanceRub = ctx.org.directBalanceRub;
   const depositFreeRub = Math.max(0, depositBalanceRub - directReservedRub);
   const depositDeficitRub = Math.max(0, directReservedRub - depositBalanceRub);
-  const recommendedTopUpRub = depositDeficitRub > 0 ? depositDeficitRub : 0;
+  // Рекомендуемая сумма счёта (с учётом удержания 10% комиссии при пополнении, чтобы на кошелёк зачислилось ровно depositDeficitRub)
+  const recommendedTopUpRub =
+    depositDeficitRub > 0
+      ? Math.ceil((depositDeficitRub * 100) / (100 - PLATFORM_COMMISSION_PCT))
+      : 0;
   const isZeroBudget = depositBalanceRub <= 0;
 
   const createdInvoice = searchParams?.depositCreated
@@ -165,7 +176,9 @@ export default async function HotelFinancePage({
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
               Счёт <b>{createdInvoice.invoiceNumber}</b> на{" "}
-              <b>{formatRub(createdInvoice.amountRub)} ₽</b> создан. Оплатите с р/с или по QR-коду Т-Банка — баланс пополнится автоматически.
+              <b>{formatRub(createdInvoice.amountRub)} ₽</b> создан (к зачислению на кошелёк:{" "}
+              <b>{formatRub(Math.round(calculateDepositInvoiceBreakdown(createdInvoice.amountRub).workerPayoutAmount))} ₽</b>
+              , комиссия 10% удерживается при пополнении).
             </span>
           </div>
           <a
@@ -259,13 +272,16 @@ export default async function HotelFinancePage({
                   <tr className="text-left text-xs uppercase text-ink-500 border-b border-ink-100">
                     <th className="py-2 pr-3">Счёт</th>
                     <th className="py-2 pr-3">Дата</th>
-                    <th className="py-2 pr-3 text-right">Сумма</th>
+                    <th className="py-2 pr-3 text-right">Сумма счёта</th>
+                    <th className="py-2 pr-3 text-right">На кошелёк (90%)</th>
                     <th className="py-2 pr-3">Статус (Т-Банк API)</th>
                     <th className="py-2 text-right">Документ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-100">
-                  {depositInvoices.map((inv) => (
+                  {depositInvoices.map((inv) => {
+                    const invBreak = calculateDepositInvoiceBreakdown(inv.amountRub);
+                    return (
                     <tr key={inv.id}>
                       <td className="py-2 pr-3 font-medium text-ink-900 tabular-nums">
                         {inv.invoiceNumber}
@@ -280,6 +296,9 @@ export default async function HotelFinancePage({
                       </td>
                       <td className="py-2 pr-3 text-right font-semibold tabular-nums">
                         {formatRub(inv.amountRub)} ₽
+                      </td>
+                      <td className="py-2 pr-3 text-right text-ink-700 tabular-nums">
+                        {formatRub(Math.round(invBreak.workerPayoutAmount))} ₽
                       </td>
                       <td className="py-2 pr-3">
                         {inv.status === "CREDITED" ? (
@@ -323,7 +342,8 @@ export default async function HotelFinancePage({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

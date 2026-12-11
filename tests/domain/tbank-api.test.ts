@@ -114,12 +114,13 @@ describe("T-Bank OpenAPI statement sync & deposit crediting", () => {
 
     const first = await reconcileTbankDepositOperations(ops);
     expect(first.creditedCount).toBe(1);
-    expect(first.creditedTotalRub).toBe(50000);
+    // При пополнении на 50 000 ₽ комиссия 10% (5 000 ₽) удерживается сразу, на кошелёк зачисляется 45 000 ₽
+    expect(first.creditedTotalRub).toBe(45000);
     expect(first.creditedInvoices).toEqual(["DEP-20261211-AA11"]);
     expect(first.skipped).toHaveLength(2);
 
     const refreshedOrg = await prisma.org.findUniqueOrThrow({ where: { id: org.id } });
-    expect(refreshedOrg.directBalanceRub).toBe(60000);
+    expect(refreshedOrg.directBalanceRub).toBe(55000);
 
     const refreshedInv1 = await prisma.hotelDepositInvoice.findUniqueOrThrow({
       where: { id: inv1.id },
@@ -131,7 +132,7 @@ describe("T-Bank OpenAPI statement sync & deposit crediting", () => {
     const second = await reconcileTbankDepositOperations(ops);
     expect(second.creditedCount).toBe(0);
     const afterSecond = await prisma.org.findUniqueOrThrow({ where: { id: org.id } });
-    expect(afterSecond.directBalanceRub).toBe(60000);
+    expect(afterSecond.directBalanceRub).toBe(55000);
   });
 
   it("buildGostPaymentQrPayload и generatePaymentQrSvg формируют валидный QR по ГОСТ Р 56042-2014 (ST00012)", async () => {

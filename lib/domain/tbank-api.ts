@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { prisma } from "@/lib/db";
 import { formatRub } from "@/lib/datetime";
+import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
 import { notify } from "@/lib/domain/notify";
 import { logNonCriticalError } from "@/lib/guards";
 
@@ -257,6 +258,9 @@ export async function reconcileTbankDepositOperations(
       continue;
     }
 
+    const breakdown = calculateDepositInvoiceBreakdown(inv.amountRub);
+    const walletCreditRub = Math.round(breakdown.workerPayoutAmount);
+
     const credited = await prisma.$transaction(async (tx) => {
       const updated = await tx.hotelDepositInvoice.updateMany({
         where: { id: inv.id, status: "AWAITING_BANK" },
@@ -268,10 +272,12 @@ export async function reconcileTbankDepositOperations(
       });
       if (updated.count === 0) return false;
 
-      await tx.org.update({
-        where: { id: inv.org.id },
-        data: { directBalanceRub: { increment: inv.amountRub } },
-      });
+      if (walletCreditRub > 0) {
+        await tx.org.update({
+          where: { id: inv.org.id },
+          data: { directBalanceRub: { increment: walletCreditRub } },
+        });
+      }
       return true;
     });
 
@@ -279,10 +285,10 @@ export async function reconcileTbankDepositOperations(
       usedOpIds.add(op.operationId);
       invoiceByNum.delete(invoiceNumber);
       creditedCount += 1;
-      creditedTotalRub += inv.amountRub;
+      creditedTotalRub += walletCreditRub;
       creditedInvoices.push(invoiceNumber);
 
-      // Уведомляем владельцев/админов отеля о зачислении депозита
+      // Уведомляем владельцев/админов отеля о зачислении кошелька (за вычетом 10% комиссии)
       const admins = await prisma.membership.findMany({
         where: { orgId: inv.org.id, role: { in: ["OWNER", "ADMIN"] } },
         select: { userId: true },
@@ -291,10 +297,10 @@ export async function reconcileTbankDepositOperations(
         admins.map((m) =>
           notify(m.userId, {
             kind: "PAYOUT_SENT",
-            title: `💳 Депозит пополнен: +${formatRub(inv.amountRub)} ₽`,
+            title: `💳 Кошелёк пополнен: +${formatRub(walletCreditRub)} ₽`,
             body: [
-              `Оплата по счёту ${invoiceNumber} для «${inv.org.name}» подтверждена выпиской Т-Банка.`,
-              `Баланс отеля увеличен на ${formatRub(inv.amountRub)} ₽ — выплаты внешним исполнителям после закрытия смен будут проходить автоматически.`,
+              `Оплата ${formatRub(inv.amountRub)} ₽ по счёту ${invoiceNumber} для «${inv.org.name}» подтверждена выпиской Т-Банка.`,
+              `Зачислено на кошелёк: ${formatRub(walletCreditRub)} ₽ (удержана комиссия агента 10% — ${formatRub(Math.round(breakdown.commissionAmount))} ₽, в т.ч. НДС 5%).`,
             ].join("\n"),
             url: "/hr/finance",
             buttonText: "Открыть финансы",
