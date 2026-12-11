@@ -158,7 +158,7 @@ export async function createShift(formData: FormData) {
 
   const rawHourlyRate = Number(formData.get("hourlyRate") ?? 0);
   let hourlyRate =
-    Number.isFinite(rawHourlyRate) && rawHourlyRate >= 100 && rawHourlyRate <= 50_000
+    Number.isFinite(rawHourlyRate) && rawHourlyRate >= 1 && rawHourlyRate <= 50_000
       ? Math.round(rawHourlyRate)
       : null;
   if (!gradeId && gradeName && positionId > 0) {
@@ -459,7 +459,7 @@ export async function updateShift(formData: FormData) {
   const hourlyRate =
     parsedHourlyRate === null
       ? null
-      : Number.isFinite(parsedHourlyRate) && parsedHourlyRate >= 100 && parsedHourlyRate <= 50_000
+      : Number.isFinite(parsedHourlyRate) && parsedHourlyRate >= 1 && parsedHourlyRate <= 50_000
         ? Math.round(parsedHourlyRate)
         : v.hourlyRate;
   const paymentNote = String(formData.get("paymentNote") ?? "").trim() || null;

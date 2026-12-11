@@ -91,7 +91,7 @@ export function ShiftScheduleAndPay({
           <input
             name="payment"
             type="number"
-            min={100}
+            min={1}
             step={1}
             className="input"
             placeholder="Авто из ₽/ч"
