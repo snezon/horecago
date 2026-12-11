@@ -82,8 +82,8 @@ export function PayoutRequisitesForm({ initial, ready, missing, summaryText }: P
             </span>
           )}
           {initial.jumpContractorId ? (
-            <span className="px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA] text-xs font-medium">
-              Jump ID #{initial.jumpContractorId}
+            <span className="px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+              Jump.Finance пройден, можете получать автовыплаты
             </span>
           ) : initial.inn ? (
             <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">

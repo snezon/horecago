@@ -53,7 +53,7 @@ export function WorkerPersonalDataCard({
             {hasJump ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Jump.Finance пройден (ID #{summary.jumpContractorId})
+                Jump.Finance пройден, можете получать автовыплаты
               </span>
             ) : summary.inn ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">

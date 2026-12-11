@@ -502,8 +502,8 @@ export default async function ProfilePage({
         >
           {searchParams.jump === "ok" && user.workerProfile?.jumpContractorId ? (
             <>
-              Профиль сохранён и синхронизирован с <b>Jump.Finance (ID #{user.workerProfile.jumpContractorId})</b>
-              {user.workerProfile.npdStatus === "ACTIVE" ? " · статус НПД активен." : "."}
+              Профиль сохранён · <b>Jump.Finance пройден, можете получать автовыплаты</b>
+              {user.workerProfile.npdStatus === "ACTIVE" ? " (статус НПД активен)." : "."}
             </>
           ) : searchParams.jump === "fail" ? (
             <>
