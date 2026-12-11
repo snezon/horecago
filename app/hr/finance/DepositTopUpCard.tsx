@@ -73,11 +73,11 @@ export function DepositTopUpCard({
         </div>
 
         <SubmitButton
-          pendingLabel="Формируем счёт…"
+          pendingLabel="Создаём счёт…"
           className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
         >
           <FileText className="w-3.5 h-3.5" />
-          Выставить счёт на пополнение с р/с
+          Создать счёт (с QR Т-Банка)
         </SubmitButton>
       </div>
     </form>

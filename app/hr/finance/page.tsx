@@ -9,11 +9,11 @@ import {
   AlertCircle,
   FileCode2,
   ArrowRight,
-  CreditCard,
   Clock,
   RefreshCw,
   Landmark,
   ShieldCheck,
+  QrCode,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -24,7 +24,6 @@ import {
   plannedHoursOf,
   billableHoursOf,
 } from "@/lib/domain/vms";
-import { PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 import {
   formatRub,
   mskMonthBounds,
@@ -100,6 +99,7 @@ export default async function HotelFinancePage({
   const depositDeficitRub = Math.max(0, directReservedRub - depositBalanceRub);
   const recommendedTopUpRub =
     depositDeficitRub > 0 ? Math.max(5_000, Math.ceil(depositDeficitRub / 1_000) * 1_000) : 0;
+  const isZeroBudget = depositBalanceRub <= 0;
 
   const createdInvoice = searchParams?.depositCreated
     ? depositInvoices.find((inv) => inv.id === searchParams.depositCreated)
@@ -135,12 +135,9 @@ export default async function HotelFinancePage({
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">
-            Единый платёжный агент Horeca.tech
-          </div>
           <h1 className="text-3xl font-bold text-ink-900">Финансы отеля</h1>
-          <p className="text-sm text-ink-500 mt-1 max-w-2xl">
-            Внешним исполнителям (НПД) выплаты уходят автоматически с вашего депозитного баланса через Jump.Finance; смены через HR-агентства закрываются по УПД в ЭДО с отсрочкой {ctx.org.agencyPaymentDays} дн. (факторинг Т-Банк / ROWI).
+          <p className="text-sm text-ink-500 mt-1">
+            Кошелёк для автоматических выплат самозанятым (Jump.Finance) и постоплата по УПД для HR-агентств.
           </p>
         </div>
 
@@ -149,14 +146,14 @@ export default async function HotelFinancePage({
             href={`/api/hr/invoice?from=${fromStr}&to=${toStr}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn-secondary !py-2.5 !px-4 text-sm"
+            className="btn-secondary !py-2 !px-3.5 text-xs"
           >
-            <FileText className="w-4 h-4" />
-            Сводный счёт за период
+            <FileText className="w-3.5 h-3.5" />
+            Сводный счёт (QR / PDF)
           </a>
-          <Link href={`/hr/timesheet?from=${fromStr}&to=${toStr}`} className="btn-secondary !py-2.5 !px-4 text-sm">
+          <Link href={`/hr/timesheet?from=${fromStr}&to=${toStr}`} className="btn-secondary !py-2 !px-3.5 text-xs">
             Открыть сверку
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
       </div>
@@ -166,8 +163,8 @@ export default async function HotelFinancePage({
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
-              Счёт на пополнение депозита <b>{createdInvoice.invoiceNumber}</b> на{" "}
-              <b>{formatRub(createdInvoice.amountRub)} ₽</b> сформирован. После оплаты с р/с баланс пополнится автоматически по API банка.
+              Счёт <b>{createdInvoice.invoiceNumber}</b> на{" "}
+              <b>{formatRub(createdInvoice.amountRub)} ₽</b> создан. Оплатите с р/с или по QR-коду Т-Банка — баланс пополнится автоматически.
             </span>
           </div>
           <a
@@ -176,141 +173,78 @@ export default async function HotelFinancePage({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-1.5 text-xs font-medium hover:bg-[#2A2A2A]"
           >
-            <FileText className="w-3.5 h-3.5" />
-            Открыть счёт (PDF / печать)
+            <QrCode className="w-3.5 h-3.5" />
+            Открыть счёт с QR (PDF)
           </a>
         </div>
       )}
 
       {searchParams?.depositError === "amount" && (
         <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
-          Укажите сумму пополнения депозита от 5 000 ₽.
+          Укажите сумму пополнения от 5 000 ₽.
         </div>
       )}
 
-      {/* Фильтр периода */}
-      <form method="get" className="card !p-4 flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2 text-sm flex-wrap">
-          <span className="text-ink-500">Период:</span>
-          <input type="date" name="from" defaultValue={fromStr} className="input !py-1.5 text-sm w-40" />
-          <span className="text-ink-400">—</span>
-          <input type="date" name="to" defaultValue={toStr} className="input !py-1.5 text-sm w-40" />
-          <button className="btn-secondary !py-1.5 !px-3 text-sm">Показать</button>
-        </div>
-        <div className="flex items-center gap-1.5 ml-auto">
-          <a href={`/hr/finance?from=${firstHalfFrom}&to=${firstHalfTo}`} className="chip-default text-xs">
-            1–15 числа
-          </a>
-          <a href={`/hr/finance?from=${secondHalfFrom}&to=${secondHalfTo}`} className="chip-default text-xs">
-            16–конец мес.
-          </a>
-        </div>
-      </form>
-
-      {/* 4 KPI-карточки единого расчёта с Horeca.tech */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="card !p-4 border-[#C7D2FE] bg-[#EEF2FF]/45">
-          <div className="text-xs uppercase text-[#3730A3]">Итого к оплате Horeca.tech</div>
-          <div className="text-2xl font-bold text-[#111111] mt-1 tabular-nums">
-            {formatRub(unifiedHotelTotal)} ₽
-          </div>
-          <div className="text-xs text-[#4338CA] mt-0.5">
-            ровно по ставкам смен · комиссия {PLATFORM_COMMISSION_PCT}% внутри
-          </div>
-        </div>
-
-        <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Ожидает оплаты по счёту</div>
-          <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
-            {formatRub(unifiedUnpaidTotal)} ₽
-          </div>
-          <div className="text-xs text-ink-500 mt-0.5">
-            Оплачено: {formatRub(unifiedPaidTotal)} ₽
-          </div>
-        </div>
-
-        <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Самостоятельные исполнители</div>
-          <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
-            {formatRub(Math.round(ts.directTotals.hotelTotal))} ₽
-          </div>
-          <div className="text-xs text-ink-500 mt-0.5">
-            {ts.directTotals.workersCount} чел. · {ts.directTotals.totalHours} ч
-          </div>
-        </div>
-
-        <div className="card !p-4">
-          <div className="text-xs uppercase text-ink-500">Через HR-агентства</div>
-          <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
-            {formatRub(Math.round(ts.agencyTotals.totalWithVat))} ₽
-          </div>
-          <div className="text-xs text-ink-500 mt-0.5">
-            {ts.agencySummaries.length} агентств · {ts.agencyTotals.totalHours} ч
-          </div>
-        </div>
-      </div>
-
-      {/* КОНТУР 1: ДЕПОЗИТНЫЙ БАЛАНС НА ВНЕШНИХ ИСПОЛНИТЕЛЕЙ (НПД · JUMP.FINANCE) */}
+      {/* 1. КОШЕЛЁК ОТЕЛЯ И СОЗДАНИЕ СЧЁТА НА ПОПОЛНЕНИЕ — ПЕРВЫМ БЛОКОМ */}
       <section className="card space-y-5">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div className="space-y-1">
-            <div className="text-xs uppercase tracking-wide text-[#4338CA] font-medium flex items-center gap-1.5">
-              <Wallet className="w-3.5 h-3.5" />
-              Контур 1 · Предоплата (депозит) для внешних исполнителей НПД
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-black/[0.06]">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs uppercase tracking-wide text-black/50 font-medium flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 text-[#5250F7]" />
+                Кошелёк отеля · Самозанятые
+              </span>
+              {isZeroBudget ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF1F2] border border-[#FECDD3] text-[#9F1239] text-xs font-medium">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Нет бюджета для расчёта с исполнителями
+                </span>
+              ) : depositDeficitRub > 0 ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Не хватает {formatRub(depositDeficitRub)} ₽ под активные смены
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Бюджет покрывает все смены
+                </span>
+              )}
             </div>
-            <h2 className="text-xl font-bold text-ink-900">Баланс отеля на выплаты самозанятым</h2>
-            <p className="text-xs text-ink-500 max-w-2xl">
-              Пополняйте депозит с расчётного счёта заранее — после закрытия смены супервайзером деньги уходят исполнителю через Jump.Finance автоматически в тот же день. Зачисление на баланс происходит строго по API банка.
-            </p>
+
+            <div className="flex items-baseline gap-4 flex-wrap">
+              <div
+                className={`text-3xl sm:text-4xl font-bold tabular-nums tracking-tight ${
+                  isZeroBudget ? "text-[#9F1239]" : "text-[#111111]"
+                }`}
+              >
+                {formatRub(depositBalanceRub)} ₽
+              </div>
+              <div className="text-xs text-black/55 tabular-nums flex flex-wrap gap-x-3 gap-y-1">
+                <span>
+                  В резерве под смены: <b className="text-[#111111]">{formatRub(directReservedRub)} ₽</b> ({unpaidDirectApps.length})
+                </span>
+                {!isZeroBudget && (
+                  <span>
+                    Свободно: <b className="text-[#111111]">{formatRub(depositFreeRub)} ₽</b>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {isZeroBudget && (
+              <p className="text-xs text-[#9F1239]/90">
+                Сейчас на кошельке 0 ₽ — создайте счёт и оплатите с р/с или по QR-коду Т-Банка, чтобы выплаты самозанятым уходили автоматически после закрытия смен.
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-3 gap-3">
-          <div className="rounded-2xl bg-[#EEF2FF]/60 border border-[#C7D2FE] p-4">
-            <div className="text-xs text-[#3730A3]">Баланс депозита (подтверждён банком)</div>
-            <div className="text-2xl font-bold text-[#111111] mt-1 tabular-nums">
-              {formatRub(depositBalanceRub)} ₽
-            </div>
-            <div className="text-[11px] text-[#4338CA] mt-0.5">
-              Свободный остаток: {formatRub(depositFreeRub)} ₽
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-[#F4F4F5] p-4">
-            <div className="text-xs text-black/55">Зарезервировано под смены НПД</div>
-            <div className="text-2xl font-bold text-[#111111] mt-1 tabular-nums">
-              {formatRub(directReservedRub)} ₽
-            </div>
-            <div className="text-[11px] text-black/50 mt-0.5">
-              {unpaidDirectApps.length} активных и неоплаченных смен
-            </div>
-          </div>
-
-          <div
-            className={`rounded-2xl p-4 ${
-              depositDeficitRub > 0
-                ? "bg-[#FEF3C7]/70 border border-[#FDE68A]"
-                : "bg-[#ECFCCB]/60 border border-[#BEF264]"
-            }`}
-          >
-            <div className="text-xs text-black/65">
-              {depositDeficitRub > 0 ? "Рекомендуем пополнить депозит" : "Покрытие активных смен"}
-            </div>
-            <div className="text-2xl font-bold text-[#111111] mt-1 tabular-nums">
-              {depositDeficitRub > 0 ? `${formatRub(depositDeficitRub)} ₽` : "100% покрыто"}
-            </div>
-            <div className="text-[11px] text-black/55 mt-0.5">
-              {depositDeficitRub > 0
-                ? "Чтобы выплаты после закрытия смен уходили без задержек"
-                : "Выплаты уйдут автоматически после чекина"}
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl bg-[#FAFAFB] border border-black/[0.06] p-4 space-y-3">
-          <div className="text-xs font-medium text-[#111111] flex items-center gap-1.5">
-            <CreditCard className="w-3.5 h-3.5 text-[#5250F7]" />
-            Выставить счёт на пополнение баланса с р/с юрлица
+        {/* Форма создания счёта */}
+        <div className="space-y-2.5">
+          <div className="text-sm font-medium text-[#111111] flex items-center gap-1.5">
+            <QrCode className="w-4 h-4 text-[#5250F7]" />
+            Создать счёт на пополнение кошелька
           </div>
           <DepositTopUpCard
             recommendedAmount={recommendedTopUpRub}
@@ -320,9 +254,9 @@ export default async function HotelFinancePage({
         </div>
 
         {depositInvoices.length > 0 && (
-          <div className="space-y-2">
+          <div className="pt-2 border-t border-black/[0.06] space-y-2">
             <div className="text-xs uppercase tracking-wide text-ink-500">
-              Выставленные счета на пополнение депозита
+              Созданные счета на пополнение
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -331,7 +265,7 @@ export default async function HotelFinancePage({
                     <th className="py-2 pr-3">Счёт</th>
                     <th className="py-2 pr-3">Дата</th>
                     <th className="py-2 pr-3 text-right">Сумма</th>
-                    <th className="py-2 pr-3">Статус (Банк API)</th>
+                    <th className="py-2 pr-3">Статус (Т-Банк API)</th>
                     <th className="py-2 text-right">Документ</th>
                   </tr>
                 </thead>
@@ -361,7 +295,7 @@ export default async function HotelFinancePage({
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium">
                             <Clock className="w-3 h-3" />
-                            Ожидает зачисления с р/с
+                            Ожидает оплаты с р/с
                           </span>
                         )}
                       </td>
@@ -372,8 +306,8 @@ export default async function HotelFinancePage({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs font-medium text-[#4F46E5] hover:underline"
                         >
-                          <FileText className="w-3.5 h-3.5" />
-                          PDF / печать
+                          <QrCode className="w-3.5 h-3.5" />
+                          Счёт с QR (PDF)
                         </a>
                       </td>
                     </tr>
@@ -385,16 +319,97 @@ export default async function HotelFinancePage({
         )}
       </section>
 
-      {/* Расшифровка по самостоятельным исполнителям за период */}
+      {/* 2. КОМПАКТНЫЙ ФИЛЬТР ПЕРИОДА + СВОДКА ЗА ПЕРИОД */}
+      <div className="space-y-4">
+        <form method="get" className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-black/50 font-medium">Период:</span>
+            <input
+              type="date"
+              name="from"
+              defaultValue={fromStr}
+              className="rounded-lg border border-black/15 bg-white px-2.5 py-1 text-xs text-[#111111]"
+            />
+            <span className="text-black/35">—</span>
+            <input
+              type="date"
+              name="to"
+              defaultValue={toStr}
+              className="rounded-lg border border-black/15 bg-white px-2.5 py-1 text-xs text-[#111111]"
+            />
+            <button className="rounded-lg bg-black/[0.06] hover:bg-black/[0.1] px-2.5 py-1 text-xs font-medium text-[#111111] transition-colors">
+              Ок
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <a
+              href={`/hr/finance?from=${firstHalfFrom}&to=${firstHalfTo}`}
+              className="rounded-full bg-black/[0.05] hover:bg-black/[0.1] px-2.5 py-1 text-xs text-black/70 transition-colors"
+            >
+              1–15
+            </a>
+            <a
+              href={`/hr/finance?from=${secondHalfFrom}&to=${secondHalfTo}`}
+              className="rounded-full bg-black/[0.05] hover:bg-black/[0.1] px-2.5 py-1 text-xs text-black/70 transition-colors"
+            >
+              16–конец мес.
+            </a>
+          </div>
+        </form>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="card !p-4 border-[#C7D2FE] bg-[#EEF2FF]/45">
+            <div className="text-xs uppercase text-[#3730A3]">К оплате</div>
+            <div className="text-2xl font-bold text-[#111111] mt-1 tabular-nums">
+              {formatRub(unifiedHotelTotal)} ₽
+            </div>
+            <div className="text-xs text-[#4338CA] mt-0.5">
+              за выбранный период
+            </div>
+          </div>
+
+          <div className="card !p-4">
+            <div className="text-xs uppercase text-ink-500">Ожидает оплаты</div>
+            <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
+              {formatRub(unifiedUnpaidTotal)} ₽
+            </div>
+            <div className="text-xs text-ink-500 mt-0.5">
+              Оплачено: {formatRub(unifiedPaidTotal)} ₽
+            </div>
+          </div>
+
+          <div className="card !p-4">
+            <div className="text-xs uppercase text-ink-500">Самозанятые</div>
+            <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
+              {formatRub(Math.round(ts.directTotals.hotelTotal))} ₽
+            </div>
+            <div className="text-xs text-ink-500 mt-0.5">
+              {ts.directTotals.workersCount} чел. · {ts.directTotals.totalHours} ч
+            </div>
+          </div>
+
+          <div className="card !p-4">
+            <div className="text-xs uppercase text-ink-500">HR-агентства</div>
+            <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
+              {formatRub(Math.round(ts.agencyTotals.totalWithVat))} ₽
+            </div>
+            <div className="text-xs text-ink-500 mt-0.5">
+              {ts.agencySummaries.length} агентств · {ts.agencyTotals.totalHours} ч
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. САМОЗАНЯТЫЕ */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Receipt className="w-4 h-4 text-[#5250F7]" />
-          <h2 className="section-title">Внешние исполнители (НПД) · списания с депозита за период</h2>
+          <h2 className="section-title">Самозанятые · начисления за период</h2>
         </div>
 
         {ts.directWorkers.length === 0 ? (
-          <div className="card text-center py-10 text-sm text-ink-500">
-            За выбранный период нет закрытых смен самостоятельных исполнителей к оплате.
+          <div className="card text-center py-8 text-sm text-ink-500">
+            За выбранный период нет закрытых смен самозанятых.
           </div>
         ) : (
           <div className="space-y-4">
@@ -423,7 +438,7 @@ export default async function HotelFinancePage({
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF1F2] text-[#9F1239] text-xs font-medium">
                             <AlertCircle className="w-3 h-3" />
-                            Исполнитель ещё не заполнил реквизиты Jump
+                            Нет реквизитов Jump
                           </span>
                         )}
                       </div>
@@ -435,15 +450,13 @@ export default async function HotelFinancePage({
                     </div>
 
                     <div className="text-right">
-                      <div className="text-xs text-ink-500">
-                        {w.totalHours} ч · без доплат сверху (комиссия агента {PLATFORM_COMMISSION_PCT}% включена)
-                      </div>
+                      <div className="text-xs text-ink-500">К оплате</div>
                       <div className="text-lg font-bold text-ink-900 tabular-nums">
-                        К оплате Horeca.tech: {formatRub(Math.round(w.hotelTotal))} ₽
+                        {formatRub(Math.round(w.hotelTotal))} ₽
                       </div>
                       {unpaidShifts.length > 0 ? (
                         <div className="text-xs text-[#4338CA] mt-0.5 tabular-nums">
-                          В счёте к оплате: {formatRub(Math.round(unpaidHotelSum))} ₽
+                          Ожидает выплаты: {formatRub(Math.round(unpaidHotelSum))} ₽
                         </div>
                       ) : (
                         <div className="text-xs text-[#3F6212] mt-0.5">
@@ -460,9 +473,9 @@ export default async function HotelFinancePage({
                           <th className="py-2 pr-3">Дата</th>
                           <th className="py-2 pr-3">Смена</th>
                           <th className="py-2 pr-3 text-right">Часы</th>
-                          <th className="py-2 pr-3 text-right">Ставка отеля</th>
-                          <th className="py-2 pr-3 text-right">К оплате Horeca.tech</th>
-                          <th className="py-2 text-right">Статус (Jump / Банк)</th>
+                          <th className="py-2 pr-3 text-right">Ставка</th>
+                          <th className="py-2 pr-3 text-right">К оплате</th>
+                          <th className="py-2 text-right">Статус</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-ink-100">
@@ -502,11 +515,11 @@ export default async function HotelFinancePage({
                                   </span>
                                 ) : (
                                   <span
-                                    title="Статус обновится автоматически после оплаты счёта с р/с и подтверждения выплаты в Jump.Finance"
+                                    title="Статус обновится автоматически после пополнения кошелька и проведения выплаты в Jump.Finance"
                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F4F5] text-black/65 text-xs font-medium"
                                   >
                                     <Clock className="w-3.5 h-3.5" />
-                                    Ожидает оплаты · Jump
+                                    Ожидает выплаты · Jump
                                   </span>
                                 )}
                               </td>
@@ -523,12 +536,12 @@ export default async function HotelFinancePage({
         )}
       </section>
 
-      {/* КОНТУР 2: HR-АГЕНТСТВА · ПОСТОПЛАТА И ФАКТОРИНГ Т-БАНК / ROWI */}
+      {/* 4. HR-АГЕНТСТВА · ПОСТОПЛАТА И ФАКТОРИНГ */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-[#5250F7]" />
-            <h2 className="section-title">Контур 2 · HR-агентства (постоплата и факторинг Т-Банк / ROWI)</h2>
+            <h2 className="section-title">HR-агентства · постоплата и факторинг</h2>
           </div>
           <Link
             href={`/hr/timesheet?from=${fromStr}&to=${toStr}&scope=agencies`}
@@ -543,15 +556,17 @@ export default async function HotelFinancePage({
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-medium text-[#111111] flex items-center gap-1.5">
                 <Landmark className="w-4 h-4 text-[#5250F7]" />
-                Постоплата по УПД в ЭДО ({ctx.org.agencyPaymentDays} дн.) · Факторинг Т-Банк / ROWI
+                Постоплата по УПД в ЭДО ({ctx.org.agencyPaymentDays} дн.)
               </span>
-              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${factoringBadge.cls}`}>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium ${factoringBadge.cls}`}
+              >
                 <ShieldCheck className="w-3 h-3" />
                 {factoringBadge.label}
               </span>
             </div>
             <p className="text-xs font-light text-black/65 max-w-2xl leading-relaxed">
-              По сменам HR-агентств отель не вносит предоплату: по итогам недели/периода подписывается УПД в Контур.Диадоке, факторинг Т-Банк / ROWI сразу финансирует выплату агентству, а отель оплачивает УПД в рамках согласованной отсрочки ({ctx.org.agencyPaymentDays} дн.).
+              По сменам HR-агентств предоплата не требуется: по итогам периода подписывается УПД в Контур.Диадоке, агентство может получить финансирование по факторингу Т-Банк / ROWI, а отель оплачивает УПД в рамках отсрочки ({ctx.org.agencyPaymentDays} дн.).
             </p>
           </div>
         </div>
@@ -568,7 +583,7 @@ export default async function HotelFinancePage({
                   <th className="py-2 pr-3">Агентство</th>
                   <th className="py-2 pr-3 text-right">Часы</th>
                   <th className="py-2 pr-3 text-right">Без НДС</th>
-                  <th className="py-2 pr-3 text-right">С НДС</th>
+                  <th className="py-2 pr-3 text-right">К оплате (с НДС)</th>
                   <th className="py-2 text-right">УПД Диадок</th>
                 </tr>
               </thead>

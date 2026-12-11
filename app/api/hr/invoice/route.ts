@@ -5,7 +5,7 @@ import { buildHotelTimesheet } from "@/lib/domain/vms";
 import { PLATFORM_COMMISSION_PCT, splitHotelPayment } from "@/lib/domain/finance";
 import {
   getPlatformBankRequisites,
-  renderBankRequisitesTableHtml,
+  renderTbankInvoiceHeaderHtml,
 } from "@/lib/domain/platform-requisites";
 import {
   formatRub,
@@ -96,7 +96,13 @@ export async function GET(req: Request) {
     .join(", ");
 
   const bankReq = getPlatformBankRequisites();
-  const bankTableHtml = renderBankRequisitesTableHtml(bankReq);
+  const invoicePurpose = `Оплата по счёту № ${invoiceNum} от ${todayRu} за период ${fromStr}—${toStr} по агентской оферте. Без НДС.`;
+  const bankTableHtml = await renderTbankInvoiceHeaderHtml({
+    req: bankReq,
+    amountRub: grandTotal,
+    purpose: invoicePurpose,
+    payerInn: ctx.org.inn,
+  });
 
   const html = `<!doctype html>
 <html lang="ru">

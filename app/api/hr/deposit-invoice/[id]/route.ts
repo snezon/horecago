@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import {
   getPlatformBankRequisites,
-  renderBankRequisitesTableHtml,
+  renderTbankInvoiceHeaderHtml,
 } from "@/lib/domain/platform-requisites";
 
 function escHtml(s: string): string {
@@ -55,34 +55,39 @@ export async function GET(
     .filter(Boolean)
     .join(", ");
 
-  const purposeText = `Авансовое пополнение депозитного баланса по счёту № ${invoice.invoiceNumber} от ${dateRu} по агентской оферте Horeca.tech (расчёты с внешними исполнителями НПД). Без НДС.`;
+  const purposeText = `Пополнение кошелька (депозита) по счёту № ${invoice.invoiceNumber} от ${dateRu} по агентской оферте (расчёты с самозанятыми). Без НДС.`;
   const bankReq = getPlatformBankRequisites();
-  const bankTableHtml = renderBankRequisitesTableHtml(bankReq);
+  const tbankHeaderHtml = await renderTbankInvoiceHeaderHtml({
+    req: bankReq,
+    amountRub: invoice.amountRub,
+    purpose: purposeText,
+    payerInn: ctx.org.inn,
+  });
 
   const html = `<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <title>Счёт на пополнение депозита № ${escHtml(invoice.invoiceNumber)} — Horeca.tech</title>
+  <title>Счёт на оплату № ${escHtml(invoice.invoiceNumber)} от ${escHtml(dateRu)}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Inter", Arial, sans-serif; color: #111; margin: 0; padding: 32px; background: #fff; font-size: 13px; line-height: 1.45; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Inter", Arial, sans-serif; color: #111; margin: 0; padding: 28px; background: #fff; font-size: 13px; line-height: 1.45; }
     .wrap { max-width: 820px; margin: 0 auto; }
-    .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111; padding-bottom: 14px; margin-bottom: 18px; }
-    h1 { margin: 0; font-size: 20px; font-weight: 700; }
-    .brand { font-weight: 700; font-size: 16px; }
-    .brand span { color: #4F46E5; }
-    .meta { margin-bottom: 18px; }
+    .hint { font-size: 11px; color: #555; margin-bottom: 12px; }
+    h1 { margin: 0 0 14px 0; font-size: 19px; font-weight: 700; padding-bottom: 10px; border-bottom: 2px solid #111; }
+    .meta { margin-bottom: 16px; }
     .meta-row { display: flex; gap: 12px; margin-bottom: 6px; }
-    .meta-k { width: 140px; color: #555; flex-shrink: 0; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    th, td { border: 1px solid #d4d4d8; padding: 9px 10px; text-align: left; }
-    th { background: #f4f4f5; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
+    .meta-k { width: 155px; color: #555; flex-shrink: 0; }
+    table.items { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    table.items th, table.items td { border: 1px solid #111; padding: 8px 9px; text-align: left; }
+    table.items th { background: #f4f4f5; font-size: 11px; font-weight: 600; }
     .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .totals { margin-top: 16px; margin-left: auto; width: 340px; }
-    .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
-    .totals .grand { border-top: 2px solid #111; margin-top: 6px; padding-top: 8px; font-weight: 700; font-size: 15px; }
-    .note { margin-top: 20px; padding: 14px 16px; background: #f4f4f5; border-radius: 10px; font-size: 12px; color: #222; }
-    .actions { margin-bottom: 18px; display: flex; gap: 10px; }
+    .totals { margin-top: 14px; margin-left: auto; width: 320px; font-size: 13px; }
+    .totals div { display: flex; justify-content: space-between; padding: 3px 0; }
+    .totals .grand { border-top: 2px solid #111; margin-top: 6px; padding-top: 7px; font-weight: 700; font-size: 15px; }
+    .sign { margin-top: 28px; padding-top: 16px; border-top: 1px solid #d4d4d8; display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+    .sign-line { border-bottom: 1px solid #111; width: 220px; display: inline-block; margin: 0 10px; }
+    .note { margin-top: 20px; padding: 12px 14px; background: #f4f4f5; border-radius: 8px; font-size: 11.5px; color: #333; }
+    .actions { margin-bottom: 16px; display: flex; gap: 10px; }
     .btn { background: #111; color: #fff; border: 0; border-radius: 999px; padding: 9px 18px; font-size: 13px; cursor: pointer; }
     @media print { .actions { display: none; } body { padding: 0; } }
   </style>
@@ -93,55 +98,72 @@ export async function GET(
       <button class="btn" onclick="window.print()">Распечатать / Сохранить в PDF</button>
     </div>
 
-    <div class="top">
-      <div>
-        <h1>Счёт на пополнение депозита № ${escHtml(invoice.invoiceNumber)} от ${escHtml(dateRu)}</h1>
-        <div style="color:#555;margin-top:4px;">Для автоматических выплат внешним исполнителям (НПД · Jump.Finance)</div>
-      </div>
-      <div class="brand">Horeca<span>.tech</span></div>
+    <div class="hint">
+      Внимание! Оплата данного счёта означает согласие с условиями оферты. Для автоматического зачисления укажите номер счёта <b>${escHtml(invoice.invoiceNumber)}</b> в назначении платежа или отсканируйте QR-код в приложении банка.
     </div>
 
-    ${bankTableHtml}
+    ${tbankHeaderHtml}
+
+    <h1>Счёт на оплату № ${escHtml(invoice.invoiceNumber)} от ${escHtml(dateRu)}</h1>
 
     <div class="meta">
       <div class="meta-row">
-        <div class="meta-k">Получатель:</div>
-        <div><b>${escHtml(bankReq.shortName)}</b>, ИНН ${escHtml(bankReq.inn)}, ОГРНИП ${escHtml(bankReq.ogrnip)}, р/с ${escHtml(bankReq.accountNumber)} в ${escHtml(bankReq.bankName)} (БИК ${escHtml(bankReq.bik)})</div>
+        <div class="meta-k">Поставщик (Исполнитель):</div>
+        <div><b>${escHtml(bankReq.shortName)}</b>, ИНН ${escHtml(bankReq.inn)}, ОГРНИП ${escHtml(bankReq.ogrnip)}</div>
       </div>
       <div class="meta-row">
-        <div class="meta-k">Плательщик:</div>
+        <div class="meta-k">Покупатель (Заказчик):</div>
         <div><b>${escHtml(payerDetails)}</b></div>
       </div>
       <div class="meta-row">
         <div class="meta-k">Основание:</div>
-        <div>Агентский договор-оферта Horeca.tech (комиссия агента 10% включена в стоимость смен)</div>
+        <div>Агентская оферта (пополнение кошелька на расчёты с самозанятыми)</div>
       </div>
     </div>
 
-    <table>
+    <table class="items">
       <thead>
         <tr>
-          <th style="width:36px;">№</th>
-          <th>Назначение платежа</th>
-          <th class="num">Сумма, ₽</th>
+          <th style="width:32px;">№</th>
+          <th>Товары (работы, услуги)</th>
+          <th class="num" style="width:62px;">Кол-во</th>
+          <th style="width:46px;">Ед.</th>
+          <th class="num" style="width:110px;">Цена</th>
+          <th class="num" style="width:115px;">Сумма</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td>1</td>
           <td>${escHtml(purposeText)}</td>
+          <td class="num">1</td>
+          <td>усл.</td>
+          <td class="num">${fmtMoney(invoice.amountRub)}</td>
           <td class="num"><b>${fmtMoney(invoice.amountRub)}</b></td>
         </tr>
       </tbody>
     </table>
 
     <div class="totals">
-      <div><span>НДС:</span><b>Без НДС</b></div>
-      <div class="grand"><span>Итого к оплате с р/с:</span><span>${fmtMoney(invoice.amountRub)} ₽</span></div>
+      <div><span>Итого:</span><b>${fmtMoney(invoice.amountRub)} ₽</b></div>
+      <div><span>Без налога (НДС):</span><b>—</b></div>
+      <div class="grand"><span>Всего к оплате:</span><span>${fmtMoney(invoice.amountRub)} ₽</span></div>
+    </div>
+
+    <div style="margin-top:14px;font-size:12px;">
+      Всего наименований 1, на сумму <b>${fmtMoney(invoice.amountRub)} руб.</b>
+    </div>
+
+    <div class="sign">
+      <div>
+        <b>Индивидуальный предприниматель</b>
+        <span class="sign-line"></span>
+        <span>/ ${escHtml(bankReq.signerName)} /</span>
+      </div>
     </div>
 
     <div class="note">
-      <b>Важно для автоматического зачисления:</b> обязательно укажите номер счёта <b>${escHtml(invoice.invoiceNumber)}</b> в поле «Назначение платежа» банковского поручения. Как только Т-Банк подтвердит поступление по API, депозитный баланс отеля в Horeca.tech пополнится автоматически, а выплаты исполнителям после закрытия смен супервайзером будут уходить через Jump.Finance без задержек. Отчёт агента и закрывающие документы формируются по итогам периода в ЭДО (Контур.Диадок).
+      <b>Автоматическое зачисление:</b> после поступления оплаты по счёту <b>${escHtml(invoice.invoiceNumber)}</b> на р/с ${escHtml(bankReq.accountNumber)} (${escHtml(bankReq.bankName)}) баланс кошелька отеля пополняется автоматически в течение 5 минут.
     </div>
   </div>
 </body>

@@ -6,6 +6,11 @@ import {
   normalizeTbankOperation,
   reconcileTbankDepositOperations,
 } from "@/lib/domain/tbank-api";
+import {
+  buildGostPaymentQrPayload,
+  generatePaymentQrSvg,
+  getPlatformBankRequisites,
+} from "@/lib/domain/platform-requisites";
 
 describe("T-Bank OpenAPI statement sync & deposit crediting", () => {
   beforeEach(async () => {
@@ -127,5 +132,26 @@ describe("T-Bank OpenAPI statement sync & deposit crediting", () => {
     expect(second.creditedCount).toBe(0);
     const afterSecond = await prisma.org.findUniqueOrThrow({ where: { id: org.id } });
     expect(afterSecond.directBalanceRub).toBe(60000);
+  });
+
+  it("buildGostPaymentQrPayload и generatePaymentQrSvg формируют валидный QR по ГОСТ Р 56042-2014 (ST00012)", async () => {
+    const req = getPlatformBankRequisites();
+    const payload = buildGostPaymentQrPayload({
+      req,
+      amountRub: 50000,
+      purpose: "Пополнение кошелька по счёту DEP-20261211-AA11",
+      payerInn: "7707083893",
+    });
+    expect(payload).toContain("ST00012|");
+    expect(payload).toContain("PersonalAcc=40802810500004754635");
+    expect(payload).toContain("BIC=044525974");
+    expect(payload).toContain("CorrespAcc=30101810145250000974");
+    expect(payload).toContain("PayeeINN=310259579703");
+    expect(payload).toContain("Sum=5000000");
+    expect(payload).toContain("PayerINN=7707083893");
+
+    const svg = await generatePaymentQrSvg(payload);
+    expect(svg).toContain("<svg");
+    expect(svg).toContain("</svg>");
   });
 });
