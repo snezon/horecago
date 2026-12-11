@@ -6,6 +6,7 @@ import {
   generateCommissionUpdXml503,
   parseUpdXml,
 } from "@/lib/domain/diadoc-upd";
+import { getPlatformSignatureAssets } from "@/lib/domain/platform-requisites";
 
 describe("commission UPD on wallet deposit", () => {
   it("computes 10% commission and 5% VAT (5/105) without rounding drift", () => {
@@ -39,6 +40,8 @@ describe("commission UPD on wallet deposit", () => {
       seller: {
         legalName: "ИП Иванова Снежана Игоревна",
         inn: "310259579703",
+        ogrnip: "315313000011285",
+        ogrnipDate: "30.09.2015",
       },
       buyer: {
         legalName: 'ООО "Отель Жданов"',
@@ -60,6 +63,11 @@ describe("commission UPD on wallet deposit", () => {
     expect(decoded).toContain('<СумНал><СумНал>4.76</СумНал></СумНал>');
     expect(decoded).toContain('СтТовУчНал="100.00"');
     expect(decoded).toContain('НомерПРД="60d3496c-e45c-00ca"');
+    expect(decoded).toContain('<Подписант СпосПодтПолном="1" ОснПолн="ОГРНИП 315313000011285 от 30.09.2015">');
+
+    const assets = getPlatformSignatureAssets();
+    expect(assets.signatureDataUri).toMatch(/^data:image\/png;base64,/);
+    expect(assets.fioDataUri).toMatch(/^data:image\/png;base64,/);
 
     const parsed = parseUpdXml(decoded);
     expect(parsed.docNumber).toBe("УПД-20261211-3F6C");

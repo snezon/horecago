@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import QRCode from "qrcode";
 
 /**
@@ -10,6 +12,7 @@ export interface PlatformBankRequisites {
   signerName: string;
   inn: string;
   ogrnip: string;
+  ogrnipDate: string;
   address: string;
   accountNumber: string;
   bankName: string;
@@ -27,6 +30,7 @@ export function getPlatformBankRequisites(): PlatformBankRequisites {
     signerName: process.env.PLATFORM_SIGNER_NAME?.trim() || "Иванова С. И.",
     inn: process.env.PLATFORM_INN?.trim() || "310259579703",
     ogrnip: process.env.PLATFORM_OGRNIP?.trim() || "315313000011285",
+    ogrnipDate: process.env.PLATFORM_OGRNIP_DATE?.trim() || "30.09.2015",
     address:
       process.env.PLATFORM_ADDRESS?.trim() ||
       "Белгородская обл., Белгородский р-н, пгт Октябрьский",
@@ -37,6 +41,33 @@ export function getPlatformBankRequisites(): PlatformBankRequisites {
     corrAccount:
       process.env.PLATFORM_BANK_CORR_ACCOUNT?.trim() || "30101810145250000974",
   };
+}
+
+let cachedSignatureAssets: { signatureDataUri: string | null; fioDataUri: string | null } | null = null;
+
+/**
+ * Читает PNG-факсимиле подписи и рукописного ФИО ИП из `public/assets/` в data URI
+ * для мгновенной печати / экспорта PDF без внешних запросов.
+ */
+export function getPlatformSignatureAssets(): {
+  signatureDataUri: string | null;
+  fioDataUri: string | null;
+} {
+  if (cachedSignatureAssets) return cachedSignatureAssets;
+  const readPng = (fileName: string): string | null => {
+    try {
+      const fullPath = path.join(process.cwd(), "public", "assets", fileName);
+      const buf = fs.readFileSync(fullPath);
+      return `data:image/png;base64,${buf.toString("base64")}`;
+    } catch {
+      return null;
+    }
+  };
+  cachedSignatureAssets = {
+    signatureDataUri: readPng("platform-signature.png"),
+    fioDataUri: readPng("platform-fio.png"),
+  };
+  return cachedSignatureAssets;
 }
 
 function escHtml(s: string): string {

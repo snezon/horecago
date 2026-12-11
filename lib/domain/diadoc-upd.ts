@@ -383,6 +383,8 @@ export interface GenerateCommissionUpdInput {
     legalName: string;
     inn: string;
     kpp?: string | null;
+    ogrnip?: string | null;
+    ogrnipDate?: string | null;
     edoId?: string | null;
   };
   buyer: {
@@ -454,7 +456,18 @@ export function generateCommissionUpdXml503(input: GenerateCommissionUpdInput): 
         ${sumNalBlock}
       </СведТов>`;
 
-  const xml = `<?xml version="1.0" encoding="windows-1251"?>\r\n<Файл ИдФайл="${escapeXml(idFile)}" ВерсФорм="5.03" ВерсПрог="Horeca.tech VMS 1.0">\r\n  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="${fmtDateRu(now)}" ВремИнфПр="${fmtTimeDot(now)}" НаимЭконСубСост="${escapeXml(sellerComposerLabel)}">\r\n    <СвСчФакт НомерДок="${escapeXml(input.docNumber)}" ДатаДок="${docDateRu}">\r\n      <СвПрод>\r\n        <ИдСв>\r\n          ${sellerPartyXml}\r\n        </ИдСв>\r\n      </СвПрод>${prdXml}\r\n      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${escapeXml(input.docNumber)}" РеквДатаДок="${docDateRu}" />\r\n      <СвПокуп>\r\n        <ИдСв>\r\n          ${buyerPartyXml}\r\n        </ИдСв>\r\n      </СвПокуп>\r\n      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль" />\r\n    </СвСчФакт>\r\n    <ТаблСчФакт>\r\n${rowXml}\r\n      <ВсегоОпл СтТовБезНДСВсего="${fmtDec(input.commissionWithoutVat)}" СтТовУчНалВсего="${fmtDec(input.commissionTotalWithVat)}">\r\n        ${totalVatBlock}\r\n      </ВсегоОпл>\r\n    </ТаблСчФакт>\r\n    <СвПродПер>\r\n      <СвПер СодОпер="Услуги оказаны в полном объёме" ДатаПер="${docDateRu}">\r\n        <ОснПер РеквНаимДок="Агентская оферта Horeca.tech; Счёт на оплату" РеквНомерДок="${escapeXml(input.invoiceNumber)}" РеквДатаДок="${invoiceDateRu}" />\r\n      </СвПер>\r\n    </СвПродПер>\r\n  </Документ>\r\n</Файл>\r\n`;
+  const cleanedSellerName = input.seller.legalName
+    .replace(/^(?:ИП|ИНДИВИДУАЛЬНЫЙ\s+ПРЕДПРИНИМАТЕЛЬ)\s+/i, "")
+    .trim();
+  const [sFam = cleanedSellerName || "ИП", sIm = "-", sOtch] = cleanedSellerName.split(/\s+/);
+  const signerBasis = input.seller.ogrnip
+    ? `ОГРНИП ${input.seller.ogrnip}${input.seller.ogrnipDate ? ` от ${input.seller.ogrnipDate}` : ""}`
+    : "Свидетельство о государственной регистрации ИП";
+  const signerXml = sellerIsIp
+    ? `\r\n    <Подписант СпосПодтПолном="1" ОснПолн="${escapeXml(signerBasis)}">\r\n      <ФИО Фамилия="${escapeXml(sFam)}" Имя="${escapeXml(sIm)}"${sOtch ? ` Отчество="${escapeXml(sOtch)}"` : ""} />\r\n    </Подписант>`
+    : "";
+
+  const xml = `<?xml version="1.0" encoding="windows-1251"?>\r\n<Файл ИдФайл="${escapeXml(idFile)}" ВерсФорм="5.03" ВерсПрог="Horeca.tech VMS 1.0">\r\n  <Документ КНД="1115131" Функция="СЧФДОП" ПоФактХЖ="Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)" НаимДокОпр="Универсальный передаточный документ" ДатаИнфПр="${fmtDateRu(now)}" ВремИнфПр="${fmtTimeDot(now)}" НаимЭконСубСост="${escapeXml(sellerComposerLabel)}">\r\n    <СвСчФакт НомерДок="${escapeXml(input.docNumber)}" ДатаДок="${docDateRu}">\r\n      <СвПрод>\r\n        <ИдСв>\r\n          ${sellerPartyXml}\r\n        </ИдСв>\r\n      </СвПрод>${prdXml}\r\n      <ДокПодтвОтгрНом РеквНаимДок="Универсальный передаточный документ" РеквНомерДок="${escapeXml(input.docNumber)}" РеквДатаДок="${docDateRu}" />\r\n      <СвПокуп>\r\n        <ИдСв>\r\n          ${buyerPartyXml}\r\n        </ИдСв>\r\n      </СвПокуп>\r\n      <ДенИзм КодОКВ="643" НаимОКВ="Российский рубль" />\r\n    </СвСчФакт>\r\n    <ТаблСчФакт>\r\n${rowXml}\r\n      <ВсегоОпл СтТовБезНДСВсего="${fmtDec(input.commissionWithoutVat)}" СтТовУчНалВсего="${fmtDec(input.commissionTotalWithVat)}">\r\n        ${totalVatBlock}\r\n      </ВсегоОпл>\r\n    </ТаблСчФакт>\r\n    <СвПродПер>\r\n      <СвПер СодОпер="Услуги оказаны в полном объёме" ДатаПер="${docDateRu}">\r\n        <ОснПер РеквНаимДок="Агентская оферта Horeca.tech; Счёт на оплату" РеквНомерДок="${escapeXml(input.invoiceNumber)}" РеквДатаДок="${invoiceDateRu}" />\r\n      </СвПер>\r\n    </СвПродПер>${signerXml}\r\n  </Документ>\r\n</Файл>\r\n`;
 
   return {
     filename: `${idFile}.xml`,

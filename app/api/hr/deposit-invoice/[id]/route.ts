@@ -5,6 +5,7 @@ import { getHotelContext } from "@/lib/domain/permissions";
 import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
 import {
   getPlatformBankRequisites,
+  getPlatformSignatureAssets,
   renderTbankInvoiceHeaderHtml,
 } from "@/lib/domain/platform-requisites";
 
@@ -59,6 +60,7 @@ export async function GET(
   const breakdown = calculateDepositInvoiceBreakdown(invoice.amountRub);
   const purposeText = `Пополнение кошелька по счёту № ${invoice.invoiceNumber} от ${dateRu} по агентской оферте (транзит ${fmtMoney(breakdown.workerPayoutAmount)} руб. без НДС; вознаграждение ${fmtMoney(breakdown.commissionAmount)} руб., в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} руб.).`;
   const bankReq = getPlatformBankRequisites();
+  const { signatureDataUri, fioDataUri } = getPlatformSignatureAssets();
   const tbankHeaderHtml = await renderTbankInvoiceHeaderHtml({
     req: bankReq,
     amountRub: invoice.amountRub,
@@ -86,8 +88,11 @@ export async function GET(
     .totals { margin-top: 14px; margin-left: auto; width: 320px; font-size: 13px; }
     .totals div { display: flex; justify-content: space-between; padding: 3px 0; }
     .totals .grand { border-top: 2px solid #111; margin-top: 6px; padding-top: 7px; font-weight: 700; font-size: 15px; }
-    .sign { margin-top: 28px; padding-top: 16px; border-top: 1px solid #d4d4d8; display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
-    .sign-line { border-bottom: 1px solid #111; width: 220px; display: inline-block; margin: 0 10px; }
+    .sign { margin-top: 34px; padding-top: 16px; border-top: 1px solid #d4d4d8; display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+    .sign-line { position: relative; border-bottom: 1px solid #111; width: 150px; display: inline-block; margin: 0 10px; height: 22px; vertical-align: bottom; }
+    .sign-fio-line { position: relative; border-bottom: 1px solid #111; width: 165px; display: inline-block; margin-left: 6px; height: 22px; vertical-align: bottom; }
+    .sign-sig-img { position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%); height: 46px; width: auto; mix-blend-mode: multiply; }
+    .sign-fio-img { position: absolute; bottom: 1px; left: 50%; transform: translateX(-50%); height: 22px; max-width: 155px; width: auto; mix-blend-mode: multiply; }
     .note { margin-top: 20px; padding: 12px 14px; background: #f4f4f5; border-radius: 8px; font-size: 11.5px; color: #333; }
     .actions { margin-bottom: 16px; display: flex; gap: 10px; }
     .btn { background: #111; color: #fff; border: 0; border-radius: 999px; padding: 9px 18px; font-size: 13px; cursor: pointer; }
@@ -165,10 +170,12 @@ export async function GET(
     </div>
 
     <div class="sign">
-      <div>
+      <div style="display:flex;align-items:flex-end;gap:4px;">
         <b>Индивидуальный предприниматель</b>
-        <span class="sign-line"></span>
-        <span>/ ${escHtml(bankReq.signerName)} /</span>
+        <span class="sign-line">${signatureDataUri ? `<img src="${signatureDataUri}" alt="Подпись" class="sign-sig-img" />` : ""}</span>
+        <span>/</span>
+        <span class="sign-fio-line">${fioDataUri ? `<img src="${fioDataUri}" alt="${escHtml(bankReq.signerName)}" class="sign-fio-img" />` : escHtml(bankReq.signerName)}</span>
+        <span>/</span>
       </div>
     </div>
 
