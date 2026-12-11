@@ -149,6 +149,10 @@ export interface HotelContext {
     city: string | null;
     lat: number | null;
     lng: number | null;
+    directBalanceRub: number;
+    agencyFactoringStatus: string;
+    agencyFactoringLimitRub: number;
+    agencyPaymentDays: number;
   };
   membership: {
     userId: string;
@@ -226,6 +230,10 @@ export async function getHotelContext(userId: string): Promise<HotelContext | nu
       city: membership.org.city,
       lat: membership.org.lat,
       lng: membership.org.lng,
+      directBalanceRub: membership.org.directBalanceRub,
+      agencyFactoringStatus: membership.org.agencyFactoringStatus,
+      agencyFactoringLimitRub: membership.org.agencyFactoringLimitRub,
+      agencyPaymentDays: membership.org.agencyPaymentDays,
     },
     membership: {
       userId: membership.userId,

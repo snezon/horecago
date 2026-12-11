@@ -78,6 +78,13 @@ model Org {
   lng       Float?
   joinCode  String?  @unique // короткий код для присоединения сотрудников (напр. COSMOS-742)
   verified  Boolean  @default(false)
+  // Депозитный баланс отеля на выплаты внешним исполнителям (НПД · Jump.Finance),
+  // пополняется строго автоматически по API банка после зачисления с р/с.
+  directBalanceRub        Int      @default(0)
+  // Факторинг по сменам HR-агентств (Т-Банк / ROWI): "NOT_CONNECTED" | "PENDING_LIMIT" | "ACTIVE"
+  agencyFactoringStatus   String   @default("NOT_CONNECTED")
+  agencyFactoringLimitRub Int      @default(0)
+  agencyPaymentDays       Int      @default(14)
   createdAt DateTime @default(now())
 
   memberships          Membership[]
@@ -92,6 +99,26 @@ model Org {
   agencyLinksAsAgency  HotelAgencyLink[]    @relation("AgencyClientLinks")
   workerClearances     WorkerOrgClearance[]
   applicationsAsAgency Application[]        @relation("AgencyApplications")
+  depositInvoices      HotelDepositInvoice[]
+}
+
+/// Счёт на безналичное пополнение депозита отеля (для автоматических выплат внешним исполнителям НПД).
+/// Статус CREDITED проставляется ТОЛЬКО автоматически по API банка при совпадении номера счёта, ИНН и суммы.
+model HotelDepositInvoice {
+  id              String    @id @default(cuid())
+  orgId           String
+  invoiceNumber   String    @unique // "DEP-20261211-XXXX"
+  amountRub       Int
+  status          String    @default("AWAITING_BANK") // "AWAITING_BANK" | "CREDITED" | "CANCELLED"
+  bankOperationId String?
+  creditedAt      DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+
+  org Org @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@index([status])
 }
 
 model Membership {
@@ -153,7 +180,7 @@ model HotelAgencyLink {
   agencyOrgId    String
   contractNumber String?
   contractDate   String?  // Формат ДД.ММ.ГГГГ для УПД
-  commissionPct  Float    @default(3.0)
+  commissionPct  Float    @default(10.0)
   vatRate        Int      @default(22) // 0 | 5 | 7 | 20 | 22
   paymentDays    Int      @default(14)
   priority       Int      @default(1)

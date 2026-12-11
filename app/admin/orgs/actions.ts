@@ -83,3 +83,38 @@ export async function adminToggleAgencyLink(formData: FormData) {
   revalidatePath("/hr/settings");
   revalidatePath("/agency/shifts");
 }
+
+/**
+ * Настройка статуса и одобренного банком/ROWI факторингового лимита по HR-агентствам для отеля.
+ */
+export async function adminUpdateHotelFactoring(formData: FormData) {
+  const user = await requireUser();
+  if (!user.emailVerifiedAt || !isAdmin(user.email)) return;
+
+  const orgId = String(formData.get("orgId") ?? "").trim();
+  const rawStatus = String(formData.get("agencyFactoringStatus") ?? "NOT_CONNECTED");
+  const agencyFactoringStatus = ["NOT_CONNECTED", "PENDING_LIMIT", "ACTIVE"].includes(rawStatus)
+    ? rawStatus
+    : "NOT_CONNECTED";
+  const rawLimit = Number(String(formData.get("agencyFactoringLimitRub") ?? "0").replace(/[^\d]/g, ""));
+  const agencyFactoringLimitRub = Number.isFinite(rawLimit)
+    ? Math.max(0, Math.min(500_000_000, Math.round(rawLimit)))
+    : 0;
+  const rawDays = Number(formData.get("agencyPaymentDays") ?? 14);
+  const agencyPaymentDays = Number.isFinite(rawDays)
+    ? Math.max(1, Math.min(90, Math.round(rawDays)))
+    : 14;
+  if (!orgId) return;
+
+  await prisma.org.updateMany({
+    where: { id: orgId, type: "CLIENT" },
+    data: {
+      agencyFactoringStatus,
+      agencyFactoringLimitRub,
+      agencyPaymentDays,
+    },
+  });
+
+  revalidatePath("/admin/orgs");
+  revalidatePath("/hr/finance");
+}

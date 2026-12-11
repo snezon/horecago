@@ -1,6 +1,11 @@
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/guards";
-import { setOrgVerified, adminLinkAgencyToHotel, adminToggleAgencyLink } from "./actions";
+import {
+  setOrgVerified,
+  adminLinkAgencyToHotel,
+  adminToggleAgencyLink,
+  adminUpdateHotelFactoring,
+} from "./actions";
 
 const TYPE_LABELS: Record<string, string> = {
   CLIENT: "Заказчик",
@@ -50,6 +55,7 @@ export default async function AdminOrgsPage() {
                 <th className="px-4 py-3 font-medium">Тип</th>
                 <th className="px-4 py-3 font-medium">ИНН</th>
                 <th className="px-4 py-3 font-medium">Владелец</th>
+                <th className="px-4 py-3 font-medium">Факторинг (Т-Банк / ROWI)</th>
                 <th className="px-4 py-3 font-medium">Статус</th>
                 <th className="px-4 py-3 font-medium"></th>
               </tr>
@@ -64,6 +70,45 @@ export default async function AdminOrgsPage() {
                     <td className="px-4 py-3 text-ink-700">{org.inn || "—"}</td>
                     <td className="px-4 py-3 text-ink-700">
                       {owner ? (owner.name ? `${owner.name} (${owner.email})` : owner.email) : "—"}
+                    </td>
+                    <td className="px-4 py-3">
+                      {org.type === "CLIENT" ? (
+                        <form action={adminUpdateHotelFactoring} className="flex flex-wrap items-center gap-1.5">
+                          <input type="hidden" name="orgId" value={org.id} />
+                          <select
+                            name="agencyFactoringStatus"
+                            defaultValue={org.agencyFactoringStatus}
+                            className="input !py-1 !px-2 text-xs w-36"
+                          >
+                            <option value="NOT_CONNECTED">Не подключён</option>
+                            <option value="PENDING_LIMIT">На проверке</option>
+                            <option value="ACTIVE">Активен</option>
+                          </select>
+                          <input
+                            name="agencyFactoringLimitRub"
+                            type="number"
+                            min={0}
+                            step={1}
+                            defaultValue={org.agencyFactoringLimitRub}
+                            placeholder="Лимит ₽"
+                            className="input !py-1 !px-2 text-xs w-28"
+                          />
+                          <input
+                            name="agencyPaymentDays"
+                            type="number"
+                            min={1}
+                            max={90}
+                            step={1}
+                            defaultValue={org.agencyPaymentDays}
+                            placeholder="Дн."
+                            title="Отсрочка оплаты, дней"
+                            className="input !py-1 !px-2 text-xs w-16"
+                          />
+                          <button className="btn-secondary !px-2.5 !py-1 text-xs">Ок</button>
+                        </form>
+                      ) : (
+                        <span className="text-xs text-ink-400">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       {org.verified ? (
