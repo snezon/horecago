@@ -519,29 +519,6 @@ export default async function ProfilePage({
         <p className="text-ink-500 text-sm">Эти данные увидит работодатель в вашем отклике</p>
       </div>
 
-      {searchParams.saved === "1" && (
-        <div
-          className={`rounded-2xl px-4 py-3 text-sm ${
-            searchParams.jump === "fail"
-              ? "bg-[#FEF3C7] text-[#92400E]"
-              : "bg-[#ECFCCB] text-[#3F6212]"
-          }`}
-        >
-          {searchParams.jump === "ok" && user.workerProfile?.jumpContractorId ? (
-            <>
-              Профиль сохранён · <b>Jump.Finance пройден, можете получать автовыплаты</b>
-              {user.workerProfile.npdStatus === "ACTIVE" ? " (статус НПД активен)." : "."}
-            </>
-          ) : searchParams.jump === "fail" ? (
-            <>
-              Профиль сохранён, но Jump.Finance не прошёл:{" "}
-              <b>{searchParams.jumpMsg || "проверьте ФИО, ИНН и телефон."}</b>
-            </>
-          ) : (
-            "Профиль сохранён."
-          )}
-        </div>
-      )}
       <VerifyBanner status={searchParams.verify} />
       {searchParams.agency === "accepted" && (
         <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212]">

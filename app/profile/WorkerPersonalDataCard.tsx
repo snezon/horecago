@@ -64,10 +64,7 @@ export function WorkerPersonalDataCard({
       {justSaved && !editing && (
         <div className="rounded-xl bg-[#ECFCCB] border border-[#84CC16]/30 px-3.5 py-2.5 text-xs font-medium text-[#3F6212] flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>
-            Данные профиля и реквизиты сохранены.
-            {hasJump ? " Jump.Finance пройден — автовыплаты готовы." : ""}
-          </span>
+          <span>Данные профиля сохранены.</span>
         </div>
       )}
       <div className="flex items-start justify-between gap-3 flex-wrap">
