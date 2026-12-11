@@ -52,6 +52,8 @@ export default async function HRDashboardPage() {
         initiator: true,
         checkedInAt: true,
         checkedOutAt: true,
+        supervisorConfirmedAt: true,
+        outcome: true,
       },
     },
   } as const;
@@ -93,22 +95,36 @@ export default async function HRDashboardPage() {
     const checkedInCount = s.applications.filter(
       (a) => a.status === "HIRED" && a.checkedInAt && !a.checkedOutAt,
     ).length;
+    const completedWorkersCount = s.applications.filter(
+      (a) =>
+        a.status === "HIRED" &&
+        (Boolean(a.checkedOutAt) ||
+          Boolean(a.supervisorConfirmedAt) ||
+          a.outcome === "SHOWED" ||
+          a.outcome === "NO_SHOW"),
+    ).length;
+    const confirmedWorkersCount = s.applications.filter(
+      (a) => a.status === "HIRED" && Boolean(a.supervisorConfirmedAt),
+    ).length;
 
     const hasStarted = startMs <= nowMs;
     const hasEnded = endMs <= nowMs;
     const isDaily = s.kind === "DAILY";
     const hasPeople = s.hiredCount > 0 || checkedInCount > 0;
     const isFilled = s.status === "CLOSED" || s.hiredCount >= s.headcount;
+    const allWorkersClosed =
+      s.hiredCount > 0 && isFilled && completedWorkersCount >= s.hiredCount;
 
     let bucket: "recruiting" | "staffed" | "ongoing" | "completed";
     if (
       hasEnded ||
+      allWorkersClosed ||
       s.status === "CANCELLED" ||
       (hasStarted && s.status === "REQUESTED") ||
       (hasStarted && !hasPeople && !isDaily)
     ) {
       bucket = "completed";
-    } else if ((hasStarted || checkedInCount > 0) && hasPeople) {
+    } else if ((hasStarted || checkedInCount > 0 || completedWorkersCount > 0) && hasPeople) {
       bucket = "ongoing";
     } else if (isFilled) {
       bucket = "staffed";
@@ -147,6 +163,8 @@ export default async function HRDashboardPage() {
       pendingCount,
       invitedCount,
       checkedInCount,
+      completedWorkersCount,
+      confirmedWorkersCount,
       hasStarted,
       bucket,
       isBurned: isBurned(s, now),

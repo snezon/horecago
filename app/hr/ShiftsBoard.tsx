@@ -45,6 +45,8 @@ export interface ShiftBoardItem {
   pendingCount: number;
   invitedCount: number;
   checkedInCount: number;
+  completedWorkersCount: number;
+  confirmedWorkersCount: number;
   hasStarted: boolean;
   bucket: "recruiting" | "staffed" | "ongoing" | "completed";
   isBurned: boolean;
@@ -85,6 +87,16 @@ function statusPill(s: ShiftBoardItem): {
         barColor: "bg-[#A3D133]",
       };
     }
+    if (s.completedWorkersCount > 0) {
+      return {
+        label:
+          s.hiredCount < s.headcount
+            ? `Закрыто ${s.completedWorkersCount}/${s.hiredCount} · добор`
+            : `Закрыто ${s.completedWorkersCount}/${s.hiredCount}`,
+        className: "bg-[#ECFCCB] text-[#3F6212]",
+        barColor: "bg-[#84CC16]",
+      };
+    }
     if (s.hiredCount < s.headcount) {
       return {
         label: `Идёт · добор ${s.hiredCount}/${s.headcount}`,
@@ -104,6 +116,13 @@ function statusPill(s: ShiftBoardItem): {
         label: `Не состоялась · 0/${s.headcount}`,
         className: "bg-[#FBCFE8] text-[#9D174D]",
         barColor: "bg-[#F43F5E]",
+      };
+    }
+    if (s.confirmedWorkersCount >= s.hiredCount && s.hiredCount >= s.headcount) {
+      return {
+        label: "Завершена · в сверке",
+        className: "bg-[#A3D133] text-[#1A2E05]",
+        barColor: "bg-[#A3D133]",
       };
     }
     if (s.isBurned || s.hiredCount < s.headcount) {
@@ -842,7 +861,9 @@ export function ShiftsBoard({
                                 : s.bucket === "ongoing"
                                   ? s.checkedInCount > 0
                                     ? "На объекте"
-                                    : "Чекин"
+                                    : s.completedWorkersCount > 0
+                                      ? `Закр. ${s.completedWorkersCount}/${s.hiredCount}`
+                                      : "Чекин"
                                   : s.bucket === "completed"
                                     ? s.hiredCount === 0
                                       ? "Не сост."
