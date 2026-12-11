@@ -175,8 +175,12 @@ export function checkWorkerPayoutRequisites(
 ): PayoutRequisitesCheck {
   const missing: string[] = [];
 
-  if (!input.fullName || input.fullName.trim().length < 2) {
-    missing.push("ФИО");
+  const nameWords = (input.fullName ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  if (nameWords.length < 2) {
+    missing.push("Фамилия и Имя (полностью, как в паспорте)");
   }
   const innDigits = (input.inn ?? "").replace(/\D/g, "");
   if (innDigits.length !== 12 || !validateRussianInn(innDigits)) {

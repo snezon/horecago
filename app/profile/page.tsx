@@ -599,8 +599,17 @@ export default async function ProfilePage({
           <input type="hidden" name="fromProfile" value="1" />
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <label className="label">Имя</label>
-              <input name="name" className="input" defaultValue={user.name ?? ""} required />
+              <label className="label">ФИО полностью</label>
+              <input
+                name="name"
+                className="input"
+                defaultValue={user.name ?? ""}
+                placeholder="Иванова Мария Александровна"
+                required
+              />
+              <p className="text-[11px] text-ink-400 mt-1">
+                Как в паспорте — нужно для пропуска на объект и выплат через Jump.Finance
+              </p>
             </div>
             <div>
               <label className="label">Телефон</label>

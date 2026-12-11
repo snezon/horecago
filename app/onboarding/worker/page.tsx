@@ -43,8 +43,14 @@ export default async function WorkerOnboardingPage({
       <form action={saveWorkerOnboarding} className="card space-y-5">
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="label">Имя</label>
-            <input name="name" className="input" defaultValue={user.name ?? ""} required />
+            <label className="label">ФИО полностью</label>
+            <input
+              name="name"
+              className="input"
+              defaultValue={user.name ?? ""}
+              placeholder="Иванова Мария Александровна"
+              required
+            />
           </div>
           <div>
             <label className="label">Телефон</label>
