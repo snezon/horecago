@@ -800,28 +800,45 @@ export default async function ProfilePage({
         )}
 
         {consented ? (
-          <form action="/api/documents" method="post" encType="multipart/form-data" className="flex flex-wrap gap-3 items-end mb-6 p-4 rounded-xl bg-ink-50 border border-ink-200/70">
-            <div className="flex-1 min-w-[160px]">
-              <label className="label">Тип</label>
-              <select name="kind" className="input">
-                <option value="PASSPORT">Паспорт</option>
-                <option value="MED_BOOK">Медкнижка</option>
-                <option value="OTHER">Другое</option>
-              </select>
+          <form
+            action="/api/documents"
+            method="post"
+            encType="multipart/form-data"
+            className="space-y-4 mb-6 p-4 sm:p-5 rounded-2xl bg-[#F4F4F5]/70 border border-black/[0.06]"
+          >
+            <div className="grid sm:grid-cols-2 gap-3.5 items-start">
+              <div>
+                <label className="label">Тип документа</label>
+                <select name="kind" className="input bg-white">
+                  <option value="PASSPORT">Паспорт</option>
+                  <option value="MED_BOOK">Медкнижка</option>
+                  <option value="OTHER">Другое</option>
+                </select>
+              </div>
+              <div>
+                <label className="label">
+                  Действует до{" "}
+                  <span className="font-normal text-black/45">(для медкнижки)</span>
+                </label>
+                <input type="date" name="expiresAt" className="input bg-white" />
+              </div>
             </div>
-            <div className="flex-1 min-w-[160px]">
-              <label className="label">Действует до</label>
-              <input type="date" name="expiresAt" className="input" />
-              <p className="text-xs text-ink-500 mt-1">Обязательно для медкнижки</p>
+
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="flex-1 min-w-0">
+                <label className="label">Файл (фото или PDF)</label>
+                <input
+                  type="file"
+                  name="file"
+                  required
+                  className="input bg-white !py-2 text-xs file:mr-3 file:py-1 file:px-3 file:rounded-full file:border-0 file:bg-black/[0.07] file:text-[#111111] file:text-xs file:font-medium hover:file:bg-black/[0.12] cursor-pointer"
+                />
+              </div>
+              <button className="btn-primary !py-2.5 !px-5 shrink-0">
+                <Upload className="w-4 h-4" />
+                Загрузить
+              </button>
             </div>
-            <div className="flex-1 min-w-[180px]">
-              <label className="label">Файл</label>
-              <input type="file" name="file" required className="input file:mr-3 file:py-1 file:px-2 file:rounded file:border-0 file:bg-ink-100 file:text-ink-700 file:text-xs" />
-            </div>
-            <button className="btn-primary">
-              <Upload className="w-4 h-4" />
-              Загрузить
-            </button>
           </form>
         ) : (
           <div className="flex items-start gap-3 mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200">
