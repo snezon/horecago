@@ -15,12 +15,10 @@ import {
   X,
   Zap,
   CheckCircle2,
-  AlertTriangle,
   MapPin,
   Star,
   Loader2,
   Check,
-  Landmark,
   ArrowRight,
 } from "lucide-react";
 import {
@@ -232,7 +230,15 @@ export function AgencyShiftsBoard({
   bannerOk,
   bannerError,
 }: Props) {
-  const [tab, setTab] = useState<TabKey>("active");
+  const [tab, setTab] = useState<TabKey>(() => {
+    if (initialShiftId) {
+      const target = shifts.find((s) => s.id === initialShiftId);
+      if (target) return target.bucket;
+    }
+    if (shifts.some((s) => s.bucket === "active")) return "active";
+    if (shifts.some((s) => s.bucket === "in_progress")) return "in_progress";
+    return "active";
+  });
   const [view, setView] = useState<ViewMode>("table");
   const [hotelFilter, setHotelFilter] = useState<string>("ALL");
   const [weekOffset, setWeekOffset] = useState<number>(0);
@@ -491,19 +497,16 @@ export function AgencyShiftsBoard({
         )}
       </div>
 
-      {/* Предупреждение о незаполненных реквизитах (Т-Банк Бизнес API) */}
+      {/* Незаполненные реквизиты (нейтральная плашка) */}
       {!requisitesStatus.ready && (
-        <div className="rounded-[20px] bg-[#FEF3C7]/75 border border-[#F59E0B]/30 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <Landmark className="w-4 h-4 text-[#92400E] shrink-0 mt-0.5" />
-            <div className="text-xs sm:text-sm text-[#92400E] leading-relaxed">
-              <div className="font-medium">
-                Заполните реквизиты агентства для автоматических выплат (Т-Банк API)
-              </div>
-              <div className="font-light mt-0.5">
-                Без реквизитов нельзя предложить сотрудника на смену отеля. Не хватает:{" "}
-                <span className="font-normal">{requisitesStatus.missing.join(", ")}</span>.
-              </div>
+        <div className="rounded-2xl bg-[#F4F4F5] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 text-xs sm:text-sm leading-relaxed">
+            <div className="font-medium text-[#111111]">
+              Заполните реквизиты агентства для выплат
+            </div>
+            <div className="font-light text-black/55 mt-0.5">
+              Чтобы предлагать сотрудников на смены, укажите:{" "}
+              {requisitesStatus.missing.join(", ")}.
             </div>
           </div>
           <Link
@@ -518,15 +521,15 @@ export function AgencyShiftsBoard({
 
       {/* Выбранный сотрудник из раздела «Сотрудники» */}
       {pinnedWorker && (
-        <div className="rounded-[18px] bg-[#EEF2FF] border border-[#4F46E5]/15 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-[#3730A3]">
+        <div className="rounded-2xl bg-[#F4F4F5] px-5 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-black/75">
           <span>
-            Выбран сотрудник <b className="font-medium">{pinnedWorker.name}</b> — нажмите{" "}
-            <b className="font-medium">«Предложить сотрудника»</b> на нужной смене ниже.
+            Выбран сотрудник <b className="font-medium text-[#111111]">{pinnedWorker.name}</b> — нажмите{" "}
+            <b className="font-medium text-[#111111]">«Предложить сотрудника»</b> на нужной смене ниже.
           </span>
           <button
             type="button"
             onClick={() => setPinnedWorkerId(null)}
-            className="p-1 rounded-full hover:bg-black/[0.06] shrink-0"
+            className="p-1 rounded-full text-black/45 hover:text-[#111111] hover:bg-black/[0.06] shrink-0"
             aria-label="Сбросить выбор сотрудника"
           >
             <X className="w-3.5 h-3.5" />
@@ -536,14 +539,14 @@ export function AgencyShiftsBoard({
 
       {/* Уведомления после действий */}
       {bannerOk && (
-        <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-[#111111] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-[#3F6212]" />
           <span>{bannerOk}</span>
         </div>
       )}
       {bannerError && (
-        <div className="rounded-[18px] bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239] flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
+        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-black/80 flex items-center gap-2.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#111111] shrink-0" aria-hidden="true" />
           <span>{bannerError}</span>
         </div>
       )}
@@ -715,7 +718,7 @@ export function AgencyShiftsBoard({
                 {tableRows.map((s) => {
                   const meta = shiftStatusMeta(s);
                   const remaining = Math.max(0, s.headcount - s.hiredCount);
-                  const canSubmit = s.bucket === "active" && s.status === "OPEN" && remaining > 0;
+                  const canSubmit = s.bucket !== "completed" && s.status === "OPEN" && remaining > 0;
                   const myHired = s.myApplications.filter((a) => a.status === "HIRED");
 
                   return (
@@ -830,7 +833,7 @@ export function AgencyShiftsBoard({
               {tableRows.map((s) => {
                 const meta = shiftStatusMeta(s);
                 const remaining = Math.max(0, s.headcount - s.hiredCount);
-                const canSubmit = s.bucket === "active" && s.status === "OPEN" && remaining > 0;
+                const canSubmit = s.bucket !== "completed" && s.status === "OPEN" && remaining > 0;
                 return (
                   <div
                     key={s.id}
@@ -1063,7 +1066,7 @@ export function AgencyShiftsBoard({
                           onClick={() => openAssignModal(s)}
                           className="w-full inline-flex items-center justify-center rounded-full bg-[#111111] text-white py-2 text-xs font-medium"
                         >
-                          {s.bucket === "active" && s.status === "OPEN"
+                          {s.bucket !== "completed" && s.status === "OPEN" && s.hiredCount < s.headcount
                             ? "Предложить сотрудника"
                             : "Состав смены"}
                         </button>
@@ -1151,24 +1154,20 @@ export function AgencyShiftsBoard({
                 </div>
               )}
 
-              {/* Форма подачи кандидата (только если смена открыта) */}
-              {assignShift.bucket === "active" &&
+              {/* Форма подачи кандидата (если смена открыта и не завершена) */}
+              {assignShift.bucket !== "completed" &&
                 assignShift.status === "OPEN" &&
                 assignShift.hiredCount < assignShift.headcount &&
                 (!requisitesStatus.ready ? (
-                  <div className="rounded-2xl bg-[#FEF3C7]/75 border border-[#F59E0B]/30 p-4 space-y-3">
-                    <div className="flex items-start gap-2.5">
-                      <Landmark className="w-4 h-4 text-[#92400E] shrink-0 mt-0.5" />
-                      <div className="space-y-1 text-xs text-[#92400E] leading-relaxed">
-                        <div className="text-sm font-medium">
-                          Предложение сотрудников закрыто до заполнения реквизитов
-                        </div>
-                        <p>
-                          Для автоматических выплат по сменам через API Т-Банка заполните реквизиты
-                          HR-агентства. Осталось указать:{" "}
-                          <span className="font-medium">{requisitesStatus.missing.join(", ")}</span>.
-                        </p>
+                  <div className="rounded-2xl bg-[#F4F4F5] p-4 space-y-3">
+                    <div className="space-y-1 text-xs text-black/65 leading-relaxed">
+                      <div className="text-sm font-medium text-[#111111]">
+                        Заполните реквизиты агентства
                       </div>
+                      <p>
+                        Для автоматических выплат по сменам через API Т-Банка и подачи сотрудников
+                        укажите: <span className="text-[#111111]">{requisitesStatus.missing.join(", ")}</span>.
+                      </p>
                     </div>
                     <Link
                       href="/agency/settings#requisites"
@@ -1188,7 +1187,7 @@ export function AgencyShiftsBoard({
                     className="space-y-4"
                   >
                     {bannerError && errorSourceModal === "assign" && (
-                      <div className="rounded-2xl bg-[#FFF1F2] px-3.5 py-2.5 text-xs text-[#9F1239]">
+                      <div className="rounded-2xl bg-[#F4F4F5] px-3.5 py-2.5 text-xs text-[#111111]">
                         {bannerError}
                       </div>
                     )}

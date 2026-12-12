@@ -204,7 +204,7 @@ export function WorkerEditorModal({
       }
     >
       {modalError && (
-        <div className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-3.5 py-2.5 text-xs text-[#9F1239]">
+        <div className="rounded-2xl bg-[#F4F4F5] px-3.5 py-2.5 text-xs text-[#111111] leading-relaxed">
           {modalError}
         </div>
       )}

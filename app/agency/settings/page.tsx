@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, Building2, CheckCircle2, Crown, Landmark, Trash2, Users } from "lucide-react";
+import { Building2, CheckCircle2, Crown, Landmark, Trash2, Users } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
@@ -128,8 +128,8 @@ export default async function AgencySettingsPage({
         </div>
       )}
       {pageError && (
-        <div className="rounded-[18px] bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239] flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
+        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-[#111111] flex items-center gap-2.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#111111] shrink-0" aria-hidden="true" />
           <span>{pageError}</span>
         </div>
       )}
@@ -152,17 +152,16 @@ export default async function AgencySettingsPage({
               Готово к выплатам
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
-              <AlertTriangle className="w-3.5 h-3.5" />
-              Не заполнено — подача на смены закрыта
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#F4F4F5] text-black/60 text-xs font-medium">
+              Не заполнены
             </span>
           )}
         </div>
 
         {!requisitesStatus.ready && (
-          <div className="rounded-2xl bg-[#FEF3C7]/60 border border-[#F59E0B]/25 px-4 py-3 text-xs text-[#92400E] leading-relaxed">
+          <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-xs text-black/65 leading-relaxed">
             Чтобы предлагать сотрудников на смены отелей и получать автоматические выплаты по API Т-Банка,
-            укажите: <span className="font-medium">{requisitesStatus.missing.join(", ")}</span>.
+            укажите: <span className="font-medium text-[#111111]">{requisitesStatus.missing.join(", ")}</span>.
           </div>
         )}
 
