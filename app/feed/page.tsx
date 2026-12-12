@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { MapPin } from "lucide-react";
 import { prisma } from "@/lib/db";
@@ -16,6 +17,13 @@ import { relativeDate, parseLocalDateInput } from "@/lib/datetime";
 import { checkGradeEligibility } from "@/lib/domain/grades";
 import { overlaps } from "@/lib/domain/availability";
 import { netRateForProvider, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
+
+export const metadata: Metadata = {
+  title: "Открытые смены в отелях и ресторанах — поиск подработки",
+  description:
+    "Актуальные свободные смены в отелях и ресторанах для самозанятых и ИП: горничные, официанты, повара, стюарды, ресепшн. Прозрачная чистая оплата на руки и автовыплата по СБП сразу после смены.",
+  alternates: { canonical: "https://horecago.tech/feed" },
+};
 
 export const dynamic = "force-dynamic";
 

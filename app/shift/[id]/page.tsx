@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -19,6 +20,36 @@ import { shiftLabel } from "@/lib/datetime";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { ReviewForm } from "@/app/_components/ReviewForm";
+import { buildJobPostingJsonLd, safeJsonLd } from "@/lib/seo";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: { id: string };
+}): Promise<Metadata> {
+  const shift = await prisma.shift.findUnique({
+    where: { id: params.id },
+    include: {
+      position: { select: { name: true } },
+      org: { select: { name: true } },
+    },
+  });
+  if (!shift || shift.visibility !== "PUBLIC") {
+    return {
+      title: "Смена в отеле",
+      robots: { index: false, follow: false },
+    };
+  }
+  const netPay = netRateForProvider(shift.payment);
+  const employer = shift.org?.name || "Отель";
+  const cityPart = shift.city ? ` (${shift.city})` : "";
+  return {
+    title: `${shift.title} — ${shift.position.name}${cityPart}, ${netPay.toLocaleString("ru-RU")} ₽`,
+    description: `Свободная смена ${shift.position.name} в ${employer}${cityPart}. Чистая оплата на руки ${netPay.toLocaleString("ru-RU")} ₽, автовыплата по СБП через Jump.Finance с чеком НПД.`,
+    alternates: { canonical: `https://horecago.tech/shift/${shift.id}` },
+    ...(shift.status !== "OPEN" ? { robots: { index: false, follow: true } } : {}),
+  };
+}
 
 
 /** Условия смены человеческой строкой — работник должен понимать, за что борется. */
@@ -125,9 +156,31 @@ export default async function ShiftPage({
       : { allowed: true as const, reason: "OK" as const, required: reqGrade, current: null };
   const employerName = shift.org?.name || shift.hr.hrProfile?.hotelName || "Работодатель";
   const reqs = requirementsLine(shift);
+  const showJobPostingJsonLd = shift.visibility === "PUBLIC" && shift.status === "OPEN";
+  const jobPostingJsonLd = showJobPostingJsonLd
+    ? buildJobPostingJsonLd({
+        id: shift.id,
+        title: shift.title,
+        description: shift.description,
+        positionName: shift.position.name,
+        employerName,
+        city: shift.city,
+        address: shift.address,
+        netPaymentRub: netRateForProvider(shift.payment),
+        shiftStart: shift.shiftStart,
+        shiftEnd: shift.shiftEnd,
+        createdAt: shift.createdAt,
+      })
+    : null;
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
+      {jobPostingJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: safeJsonLd(jobPostingJsonLd) }}
+        />
+      )}
       <Link href="/feed" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
         <ArrowLeft className="w-4 h-4" /> К ленте
       </Link>

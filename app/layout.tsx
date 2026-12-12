@@ -23,8 +23,36 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Horeca.tech — управление сменами, агентствами и табелем отеля",
-  description: "Единая платформа для отелей: заявки по грейдам, чекин с геозоной, СБ/медкнижки, аналитика и УПД Диадок 5.03.",
+  metadataBase: new URL("https://horecago.tech"),
+  title: {
+    default: "Horeca.tech — сменный персонал для отелей и ресторанов (HoReCa)",
+    template: "%s — Horeca.tech",
+  },
+  description:
+    "Платформа управления сменным персоналом для отелей и ресторанов: самозанятые НПД, ИП и аккредитованные HR-агентства, чекин, допуски СБ, автовыплаты по СБП с чеками ФНС, УПД Диадок 5.03 и табель 1С.",
+  keywords: [
+    "сменный персонал для отелей",
+    "подработка в отеле и ресторане",
+    "самозанятые НПД HoReCa",
+    "экстрастафф отель",
+    "горничные на смену",
+    "официанты на смену",
+    "VMS для отелей",
+    "УПД 5.03 Диадок",
+    "Horeca.tech",
+  ],
+  alternates: {
+    canonical: "https://horecago.tech",
+  },
+  openGraph: {
+    type: "website",
+    locale: "ru_RU",
+    url: "https://horecago.tech",
+    siteName: "Horeca.tech",
+    title: "Horeca.tech — сменный персонал для отелей и ресторанов (HoReCa)",
+    description:
+      "Официальный найм сменного персонала для отелей и ресторанов и свободная подработка с автовыплатами по СБП и чеками НПД.",
+  },
   manifest: "/manifest.json",
 };
 
@@ -110,9 +138,10 @@ export default async function RootLayout({
 
                   {!user && (
                     <>
-                      <PillLink href="/#modules">Возможности</PillLink>
-                      <PillLink href="/#operations">Аналитика и УПД</PillLink>
-                      <PillLink href="/#consultation">Внедрение</PillLink>
+                      <PillLink href="/for-hotels">Для отелей</PillLink>
+                      <PillLink href="/for-workers">Для исполнителей</PillLink>
+                      <PillLink href="/feed">Смены</PillLink>
+                      <PillLink href="/#consultation">Консультация</PillLink>
                     </>
                   )}
                 </nav>
@@ -242,6 +271,15 @@ export default async function RootLayout({
                     Horeca<span className="text-[#4F46E5]">.tech</span>
                   </Link>
                   <div className="flex items-center gap-5 flex-wrap text-xs text-black/50">
+                    <Link href="/for-hotels" className="hover:text-[#111111] transition-colors">
+                      Для отелей и ресторанов
+                    </Link>
+                    <Link href="/for-workers" className="hover:text-[#111111] transition-colors">
+                      Для исполнителей
+                    </Link>
+                    <Link href="/feed" className="hover:text-[#111111] transition-colors">
+                      Открытые смены
+                    </Link>
                     <a
                       href="mailto:noreply@horecago.tech"
                       className="hover:text-[#111111] transition-colors"
