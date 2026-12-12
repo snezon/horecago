@@ -53,6 +53,9 @@ export const metadata: Metadata = {
     description:
       "Официальный найм сменного персонала для отелей и ресторанов и свободная подработка с автовыплатами по СБП и чеками НПД.",
   },
+  verification: {
+    yandex: "8437016d50feff8c",
+  },
   manifest: "/manifest.json",
 };
 
