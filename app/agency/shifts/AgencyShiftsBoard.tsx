@@ -19,6 +19,9 @@ import {
   MapPin,
   Star,
   Loader2,
+  Check,
+  Landmark,
+  ArrowRight,
 } from "lucide-react";
 import {
   DAY_NAMES_SHORT,
@@ -58,6 +61,7 @@ export interface AgencyShiftItem {
   isPartner: boolean;
   address: string;
   city: string;
+  positionId: number;
   positionName: string;
   gradeName: string | null;
   departmentName: string | null;
@@ -74,6 +78,7 @@ export interface AgencyShiftItem {
   commissionPct: number;
   paymentDays: number;
   bucket: "active" | "in_progress" | "completed";
+  matchingWorkersCount: number;
   myApplications: AgencyShiftAppItem[];
 }
 
@@ -88,11 +93,23 @@ export interface AgencyWorkerOption {
   id: string;
   name: string;
   phone: string | null;
+  city: string | null;
+  homeAddress: string | null;
+  hasMedBook: boolean;
+  hasInn: boolean;
+  positionIds: number[];
+  positions: string[];
 }
 
 export interface PositionOption {
   id: number;
   name: string;
+}
+
+export interface RequisitesStatusProp {
+  ready: boolean;
+  missing: string[];
+  summary: string | null;
 }
 
 interface Props {
@@ -102,6 +119,9 @@ interface Props {
   partnerHotels: AgencyHotelOption[];
   workers: AgencyWorkerOption[];
   positions: PositionOption[];
+  requisitesStatus: RequisitesStatusProp;
+  initialShiftId?: string;
+  preselectWorkerId?: string;
   nowIso: string;
   renderedAt?: number;
   bannerOk?: string;
@@ -204,6 +224,9 @@ export function AgencyShiftsBoard({
   partnerHotels,
   workers,
   positions,
+  requisitesStatus,
+  initialShiftId,
+  preselectWorkerId,
   nowIso,
   renderedAt,
   bannerOk,
@@ -215,7 +238,17 @@ export function AgencyShiftsBoard({
   const [weekOffset, setWeekOffset] = useState<number>(0);
 
   // Модалки: подача кандидата / просмотр состава / создание смены
-  const [assignShiftId, setAssignShiftId] = useState<string | null>(null);
+  const [assignShiftId, setAssignShiftId] = useState<string | null>(() => {
+    if (initialShiftId && shifts.some((s) => s.id === initialShiftId)) {
+      return initialShiftId;
+    }
+    return null;
+  });
+  const [pinnedWorkerId, setPinnedWorkerId] = useState<string | null>(preselectWorkerId ?? null);
+  const pinnedWorker = useMemo(
+    () => (pinnedWorkerId ? workers.find((w) => w.id === pinnedWorkerId) ?? null : null),
+    [pinnedWorkerId, workers],
+  );
   const assignShift = useMemo(
     () => (assignShiftId ? shifts.find((s) => s.id === assignShiftId) ?? null : null),
     [shifts, assignShiftId],
@@ -223,7 +256,7 @@ export function AgencyShiftsBoard({
   const submittingRef = useRef(false);
   const [errorSourceModal, setErrorSourceModal] = useState<"assign" | "create" | null>(null);
   const [candidateMode, setCandidateMode] = useState<"agency" | "self_reg" | "quick">("agency");
-  const [selectedCandidateId, setSelectedCandidateId] = useState<string>("");
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
   const [recsLoading, setRecsLoading] = useState(false);
   const [agencyRecs, setAgencyRecs] = useState<RecommendedCandidate[]>([]);
   const [selfRegRecs, setSelfRegRecs] = useState<RecommendedCandidate[]>([]);
@@ -250,7 +283,7 @@ export function AgencyShiftsBoard({
     setErrorSourceModal(null);
     setAssignShiftId(shift.id);
     setCandidateMode("agency");
-    setSelectedCandidateId("");
+    setSelectedCandidateIds([]);
     setCandidateSearch("");
     setAgencyRecs([]);
     setSelfRegRecs([]);
@@ -266,6 +299,12 @@ export function AgencyShiftsBoard({
     setQuickHomeLng(null);
     setQuickNpdStatus("");
     setQuickJumpId("");
+  };
+
+  const toggleCandidateId = (id: string) => {
+    setSelectedCandidateIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
   };
 
   useEffect(() => {
@@ -290,14 +329,30 @@ export function AgencyShiftsBoard({
         const sr = (data.selfRegisteredCandidates ?? []) as RecommendedCandidate[];
         setAgencyRecs(ag);
         setSelfRegRecs(sr);
-        const firstAvailable = ag.find((c) => !c.alreadyApplied);
-        if (firstAvailable) {
-          setSelectedCandidateId(firstAvailable.id);
+        const appliedSet = new Set(
+          assignShift.myApplications
+            .filter((a) => a.status === "PENDING" || a.status === "HIRED")
+            .map((a) => a.workerId),
+        );
+        if (pinnedWorkerId && !appliedSet.has(pinnedWorkerId) && workers.some((w) => w.id === pinnedWorkerId)) {
+          setCandidateMode("agency");
+          setSelectedCandidateIds([pinnedWorkerId]);
+          return;
+        }
+        const availableAgency = ag.filter((c) => !c.alreadyApplied);
+        if (availableAgency.length > 0) {
+          // Автоматически подсвечиваем лучшего (или до remaining лучших, макс. 3) из базы
+          const seatsLeft = Math.max(1, assignShift.headcount - assignShift.hiredCount);
+          const autoCount = Math.min(availableAgency.length, seatsLeft, 3);
+          setSelectedCandidateIds(availableAgency.slice(0, autoCount).map((c) => c.id));
+        } else if (workers.some((w) => !appliedSet.has(w.id))) {
+          const firstExtra = workers.find((w) => !appliedSet.has(w.id));
+          if (firstExtra) setSelectedCandidateIds([firstExtra.id]);
         } else if (sr.some((c) => !c.alreadyApplied)) {
           const firstSelf = sr.find((c) => !c.alreadyApplied);
           if (firstSelf) {
             setCandidateMode("self_reg");
-            setSelectedCandidateId(firstSelf.id);
+            setSelectedCandidateIds([firstSelf.id]);
           }
         }
       })
@@ -308,7 +363,7 @@ export function AgencyShiftsBoard({
     return () => {
       active = false;
     };
-  }, [assignShift]);
+  }, [assignShift, pinnedWorkerId, workers]);
 
   const applyQuickLookup = (res: WorkerLookupResult) => {
     const f = res.fields;
@@ -435,6 +490,49 @@ export function AgencyShiftsBoard({
           </button>
         )}
       </div>
+
+      {/* Предупреждение о незаполненных реквизитах (Т-Банк Бизнес API) */}
+      {!requisitesStatus.ready && (
+        <div className="rounded-[20px] bg-[#FEF3C7]/75 border border-[#F59E0B]/30 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Landmark className="w-4 h-4 text-[#92400E] shrink-0 mt-0.5" />
+            <div className="text-xs sm:text-sm text-[#92400E] leading-relaxed">
+              <div className="font-medium">
+                Заполните реквизиты агентства для автоматических выплат (Т-Банк API)
+              </div>
+              <div className="font-light mt-0.5">
+                Без реквизитов нельзя предложить сотрудника на смену отеля. Не хватает:{" "}
+                <span className="font-normal">{requisitesStatus.missing.join(", ")}</span>.
+              </div>
+            </div>
+          </div>
+          <Link
+            href="/agency/settings#requisites"
+            className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors shrink-0 self-start sm:self-auto"
+          >
+            Заполнить реквизиты
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      )}
+
+      {/* Выбранный сотрудник из раздела «Сотрудники» */}
+      {pinnedWorker && (
+        <div className="rounded-[18px] bg-[#EEF2FF] border border-[#4F46E5]/15 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-[#3730A3]">
+          <span>
+            Выбран сотрудник <b className="font-medium">{pinnedWorker.name}</b> — нажмите{" "}
+            <b className="font-medium">«Предложить сотрудника»</b> на нужной смене ниже.
+          </span>
+          <button
+            type="button"
+            onClick={() => setPinnedWorkerId(null)}
+            className="p-1 rounded-full hover:bg-black/[0.06] shrink-0"
+            aria-label="Сбросить выбор сотрудника"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Уведомления после действий */}
       {bannerOk && (
@@ -643,6 +741,13 @@ export function AgencyShiftsBoard({
                             Наши: {s.myApplications.map((a) => a.workerName).join(", ")}
                           </div>
                         )}
+                        {canSubmit && s.matchingWorkersCount > 0 && (
+                          <div className="mt-1">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-[10px] font-medium">
+                              Подходят из вашей базы: {s.matchingWorkersCount}
+                            </span>
+                          </div>
+                        )}
                         {s.isUrgent && s.bucket === "active" && (
                           <span className="inline-flex items-center gap-1 mt-1 text-[11px] font-medium text-[#9D174D]">
                             <Zap className="w-3 h-3" />
@@ -693,7 +798,7 @@ export function AgencyShiftsBoard({
                             className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2C2C2E] transition-colors whitespace-nowrap"
                           >
                             <Send className="w-3 h-3" />
-                            Подать
+                            {s.myApplications.length > 0 ? "Предложить ещё" : "Предложить сотрудника"}
                           </button>
                         ) : s.bucket === "completed" && s.status !== "CANCELLED" ? (
                           <Link
@@ -768,6 +873,12 @@ export function AgencyShiftsBoard({
                       </span>
                     </div>
 
+                    {canSubmit && s.matchingWorkersCount > 0 && (
+                      <div className="text-[11px] font-medium text-[#3F6212] bg-[#ECFCCB]/70 rounded-xl px-3 py-1.5 inline-block">
+                        Подходят из вашей базы: {s.matchingWorkersCount}
+                      </div>
+                    )}
+
                     {canSubmit ? (
                       <button
                         type="button"
@@ -775,7 +886,7 @@ export function AgencyShiftsBoard({
                         className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#111111] text-white py-2.5 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        Подать кандидата
+                        {s.myApplications.length > 0 ? "Предложить ещё" : "Предложить сотрудника"}
                       </button>
                     ) : s.status === "CANCELLED" ? (
                       <div className="w-full text-center py-2 text-xs text-black/45">
@@ -953,7 +1064,7 @@ export function AgencyShiftsBoard({
                           className="w-full inline-flex items-center justify-center rounded-full bg-[#111111] text-white py-2 text-xs font-medium"
                         >
                           {s.bucket === "active" && s.status === "OPEN"
-                            ? "Подать кандидата"
+                            ? "Предложить сотрудника"
                             : "Состав смены"}
                         </button>
                       </div>
@@ -1043,7 +1154,31 @@ export function AgencyShiftsBoard({
               {/* Форма подачи кандидата (только если смена открыта) */}
               {assignShift.bucket === "active" &&
                 assignShift.status === "OPEN" &&
-                assignShift.hiredCount < assignShift.headcount && (
+                assignShift.hiredCount < assignShift.headcount &&
+                (!requisitesStatus.ready ? (
+                  <div className="rounded-2xl bg-[#FEF3C7]/75 border border-[#F59E0B]/30 p-4 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <Landmark className="w-4 h-4 text-[#92400E] shrink-0 mt-0.5" />
+                      <div className="space-y-1 text-xs text-[#92400E] leading-relaxed">
+                        <div className="text-sm font-medium">
+                          Предложение сотрудников закрыто до заполнения реквизитов
+                        </div>
+                        <p>
+                          Для автоматических выплат по сменам через API Т-Банка заполните реквизиты
+                          HR-агентства. Осталось указать:{" "}
+                          <span className="font-medium">{requisitesStatus.missing.join(", ")}</span>.
+                        </p>
+                      </div>
+                    </div>
+                    <Link
+                      href="/agency/settings#requisites"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+                    >
+                      Заполнить реквизиты агентства
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  </div>
+                ) : (
                   <form
                     action={submitAgencyCandidate}
                     onSubmit={() => {
@@ -1064,8 +1199,8 @@ export function AgencyShiftsBoard({
                         type="button"
                         onClick={() => {
                           setCandidateMode("agency");
-                          const first = agencyRecs.find((c) => !c.alreadyApplied);
-                          setSelectedCandidateId(first?.id ?? "");
+                          const available = agencyRecs.filter((c) => !c.alreadyApplied);
+                          setSelectedCandidateIds(available.length > 0 ? [available[0].id] : []);
                         }}
                         className={`inline-flex items-center gap-1.5 pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors whitespace-nowrap ${
                           candidateMode === "agency"
@@ -1073,7 +1208,7 @@ export function AgencyShiftsBoard({
                             : "border-transparent text-black/45 hover:text-[#111111]"
                         }`}
                       >
-                        <span>Из агентства</span>
+                        <span>Из вашей базы</span>
                         <span className="text-[11px] tabular-nums text-black/40">
                           {Math.max(agencyRecs.length, workers.length)}
                         </span>
@@ -1083,7 +1218,7 @@ export function AgencyShiftsBoard({
                         onClick={() => {
                           setCandidateMode("self_reg");
                           const first = selfRegRecs.find((c) => !c.alreadyApplied);
-                          setSelectedCandidateId(first?.id ?? "");
+                          setSelectedCandidateIds(first ? [first.id] : []);
                         }}
                         className={`inline-flex items-center gap-1.5 pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors whitespace-nowrap ${
                           candidateMode === "self_reg"
@@ -1100,7 +1235,7 @@ export function AgencyShiftsBoard({
                         type="button"
                         onClick={() => {
                           setCandidateMode("quick");
-                          setSelectedCandidateId("");
+                          setSelectedCandidateIds([]);
                         }}
                         className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors whitespace-nowrap ${
                           candidateMode === "quick"
@@ -1114,25 +1249,27 @@ export function AgencyShiftsBoard({
 
                     {candidateMode === "agency" || candidateMode === "self_reg" ? (
                       <div className="space-y-2.5">
-                        <input type="hidden" name="workerId" value={selectedCandidateId} />
+                        {selectedCandidateIds.map((id) => (
+                          <input key={id} type="hidden" name="workerIds" value={id} />
+                        ))}
                         {candidateMode === "agency" && workers.length > 5 && (
                           <input
                             type="search"
                             value={candidateSearch}
                             onChange={(e) => setCandidateSearch(e.target.value)}
-                            placeholder="Поиск по ФИО или телефону в базе агентства…"
+                            placeholder="Поиск по ФИО, должности или телефону в базе агентства…"
                             className="input !py-2 !text-xs"
                           />
                         )}
                         {recsLoading ? (
                           <div className="flex items-center justify-center gap-2 py-8 text-xs text-black/50">
                             <Loader2 className="w-4 h-4 animate-spin text-[#5250F7]" />
-                            Подбираем ближайших сотрудников по адресу объекта…
+                            Подбираем подходящих сотрудников из вашей базы…
                           </div>
                         ) : (
                           (() => {
-                            // В «Из агентства» объединяем гео-рекомендации (топ-20) и всю остальную базу `workers`,
-                            // чтобы агентство могло найти и подать любого сотрудника #21+ (и при ошибке API рекомендаций).
+                            // В «Из вашей базы» объединяем гео-рекомендации (топ-20) и всю остальную базу `workers`,
+                            // чтобы агентство могло найти и массово предложить любых подходящих сотрудников.
                             let list: RecommendedCandidate[];
                             if (candidateMode === "agency") {
                               const recById = new Set(agencyRecs.map((r) => r.id));
@@ -1149,17 +1286,22 @@ export function AgencyShiftsBoard({
                                     parts.length >= 2
                                       ? (parts[0][0] + parts[1][0]).toUpperCase()
                                       : (w.name.slice(0, 2) || "??").toUpperCase();
+                                  const posMatch = w.positionIds.includes(assignShift.positionId);
+                                  const reasons: string[] = [];
+                                  if (posMatch) reasons.push(assignShift.positionName);
+                                  else if (w.positions.length > 0) reasons.push(w.positions[0]);
+                                  else reasons.push("База агентства");
                                   return {
                                     id: w.id,
                                     name: w.name,
                                     initials,
                                     phone: w.phone,
-                                    city: null,
+                                    city: w.city,
                                     metro: null,
-                                    homeAddress: null,
-                                    positions: [],
-                                    hasMedBook: false,
-                                    hasInn: false,
+                                    homeAddress: w.homeAddress,
+                                    positions: w.positions,
+                                    hasMedBook: w.hasMedBook,
+                                    hasInn: w.hasInn,
                                     npdStatus: null,
                                     hasJump: false,
                                     sbStatus: "NONE",
@@ -1170,8 +1312,8 @@ export function AgencyShiftsBoard({
                                     noShows: 0,
                                     distanceKm: null,
                                     distanceLabel: null,
-                                    matchScore: 0,
-                                    reasons: ["База агентства"],
+                                    matchScore: posMatch ? 20 : 0,
+                                    reasons,
                                     source: "AGENCY",
                                     agencyName: agencyName,
                                     alreadyApplied: activeAppliedIds.has(w.id),
@@ -1183,107 +1325,195 @@ export function AgencyShiftsBoard({
                                 ? merged.filter(
                                     (c) =>
                                       c.name.toLowerCase().includes(q) ||
-                                      (c.phone ?? "").toLowerCase().includes(q),
+                                      (c.phone ?? "").toLowerCase().includes(q) ||
+                                      c.positions.some((p) => p.toLowerCase().includes(q)),
                                   )
                                 : merged;
                             } else {
                               list = selfRegRecs;
                             }
+
                             if (list.length === 0) {
                               return (
-                                <div className="rounded-2xl bg-[#F4F4F5] p-5 text-center space-y-1">
+                                <div className="rounded-2xl bg-[#F4F4F5] p-5 text-center space-y-2">
                                   <p className="text-xs font-medium text-[#111111]">
                                     {candidateMode === "agency"
-                                      ? "Подходящих свободных сотрудников в базе агентства нет"
+                                      ? "Свободных сотрудников в вашей базе пока нет"
                                       : "Свободных самостоятельных сотрудников рядом пока нет"}
                                   </p>
                                   <p className="text-[11px] font-light text-black/50">
-                                    Переключитесь на соседнюю вкладку или добавьте нового кандидата через Jump/ФНС.
+                                    {candidateMode === "agency"
+                                      ? "Добавьте сотрудника в разделе «Сотрудники» или на вкладке «Новый + Jump/БД» (приглашённые по email появятся в базе после их подтверждения)."
+                                      : "Переключитесь на соседнюю вкладку или добавьте нового кандидата через Jump/ФНС."}
                                   </p>
                                 </div>
                               );
                             }
 
+                            const availableList = list.filter((c) => !c.alreadyApplied);
+                            const selectTopN = (n: number) => {
+                              setSelectedCandidateIds(availableList.slice(0, n).map((c) => c.id));
+                            };
+
                             return (
-                              <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
-                                {list.map((c) => {
-                                  const selected = selectedCandidateId === c.id;
-                                  return (
-                                    <button
-                                      key={c.id}
-                                      type="button"
-                                      disabled={c.alreadyApplied}
-                                      onClick={() => setSelectedCandidateId(c.id)}
-                                      className={`w-full text-left rounded-2xl border p-3 transition-all ${
-                                        c.alreadyApplied
-                                          ? "border-black/[0.05] bg-[#FAFAFB] opacity-55 cursor-not-allowed"
-                                          : selected
-                                            ? "border-[#5250F7] bg-[#EEF2FF]/45 ring-1 ring-[#5250F7]"
-                                            : "border-black/[0.08] bg-white hover:border-black/20"
-                                      }`}
-                                    >
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div className="flex items-center gap-2.5 min-w-0">
-                                          <div
-                                            className={`w-8 h-8 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 ${
-                                              candidateMode === "self_reg"
-                                                ? "bg-[#ECFCCB] text-[#3F6212]"
-                                                : "bg-[#EEF2FF] text-[#4338CA]"
-                                            }`}
-                                          >
-                                            {c.initials}
-                                          </div>
-                                          <div className="min-w-0">
-                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                              <span className="text-xs font-medium text-[#111111] truncate">
-                                                {c.name}
+                              <div className="space-y-2.5">
+                                {/* Панель массового выбора наиболее подходящих */}
+                                {candidateMode === "agency" && availableList.length > 0 && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F4F4F5]/80 px-3 py-2 text-[11px]">
+                                    <span className="text-black/65 font-medium">
+                                      Подборка по совпадению · выбрано{" "}
+                                      <span className="text-[#5250F7] tabular-nums">
+                                        {selectedCandidateIds.length}
+                                      </span>
+                                    </span>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      {availableList.length >= 2 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => selectTopN(2)}
+                                          className="rounded-full bg-white border border-black/10 px-2.5 py-1 font-medium text-[#111111] hover:border-[#5250F7] hover:text-[#5250F7] transition-colors"
+                                        >
+                                          Топ-2
+                                        </button>
+                                      )}
+                                      {availableList.length >= 3 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => selectTopN(3)}
+                                          className="rounded-full bg-white border border-black/10 px-2.5 py-1 font-medium text-[#111111] hover:border-[#5250F7] hover:text-[#5250F7] transition-colors"
+                                        >
+                                          Топ-3
+                                        </button>
+                                      )}
+                                      {availableList.length >= 4 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => selectTopN(Math.min(availableList.length, 5))}
+                                          className="rounded-full bg-white border border-black/10 px-2.5 py-1 font-medium text-[#111111] hover:border-[#5250F7] hover:text-[#5250F7] transition-colors"
+                                        >
+                                          Топ-{Math.min(availableList.length, 5)}
+                                        </button>
+                                      )}
+                                      {selectedCandidateIds.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setSelectedCandidateIds([])}
+                                          className="px-2 py-1 text-black/45 hover:text-[#111111] transition-colors"
+                                        >
+                                          Сбросить
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+
+                                <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                                  {list.map((c, idx) => {
+                                    const selected = selectedCandidateIds.includes(c.id);
+                                    const isRecommended =
+                                      candidateMode === "agency" &&
+                                      !c.alreadyApplied &&
+                                      idx < 3 &&
+                                      c.matchScore > 0;
+                                    return (
+                                      <button
+                                        key={c.id}
+                                        type="button"
+                                        disabled={c.alreadyApplied}
+                                        onClick={() =>
+                                          candidateMode === "agency"
+                                            ? toggleCandidateId(c.id)
+                                            : setSelectedCandidateIds([c.id])
+                                        }
+                                        className={`w-full text-left rounded-2xl border p-3 transition-all ${
+                                          c.alreadyApplied
+                                            ? "border-black/[0.05] bg-[#FAFAFB] opacity-55 cursor-not-allowed"
+                                            : selected
+                                              ? "border-[#5250F7] bg-[#EEF2FF]/45 ring-1 ring-[#5250F7]"
+                                              : "border-black/[0.08] bg-white hover:border-black/20"
+                                        }`}
+                                      >
+                                        <div className="flex items-start justify-between gap-2">
+                                          <div className="flex items-center gap-2.5 min-w-0">
+                                            {candidateMode === "agency" && (
+                                              <span
+                                                className={`w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 transition-colors ${
+                                                  c.alreadyApplied
+                                                    ? "border-black/15 bg-black/[0.04]"
+                                                    : selected
+                                                      ? "border-[#5250F7] bg-[#5250F7] text-white"
+                                                      : "border-black/25 bg-white"
+                                                }`}
+                                              >
+                                                {selected && <Check className="w-3 h-3 stroke-[2.5]" />}
                                               </span>
-                                              {c.avgRating !== null && (
-                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#ECFCCB] text-[#3F6212]">
-                                                  <Star className="w-2.5 h-2.5 fill-current" />
-                                                  {c.avgRating.toFixed(1)}
-                                                </span>
-                                              )}
-                                              {c.alreadyApplied && (
-                                                <span className="text-[10px] text-black/45">
-                                                  уже подан
-                                                </span>
-                                              )}
+                                            )}
+                                            <div
+                                              className={`w-8 h-8 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+                                                candidateMode === "self_reg"
+                                                  ? "bg-[#ECFCCB] text-[#3F6212]"
+                                                  : "bg-[#EEF2FF] text-[#4338CA]"
+                                              }`}
+                                            >
+                                              {c.initials}
                                             </div>
-                                            <div className="flex items-center gap-1 text-[11px] font-light text-black/55 truncate mt-0.5">
-                                              <MapPin className="w-3 h-3 text-[#5250F7] shrink-0" />
-                                              <span className="truncate">
-                                                {c.homeAddress || c.city || "Адрес не указан"}
-                                              </span>
+                                            <div className="min-w-0">
+                                              <div className="flex items-center gap-1.5 flex-wrap">
+                                                <span className="text-xs font-medium text-[#111111] truncate">
+                                                  {c.name}
+                                                </span>
+                                                {isRecommended && (
+                                                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#EEF2FF] text-[#4338CA]">
+                                                    Подходит #{idx + 1}
+                                                  </span>
+                                                )}
+                                                {c.avgRating !== null && (
+                                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#ECFCCB] text-[#3F6212]">
+                                                    <Star className="w-2.5 h-2.5 fill-current" />
+                                                    {c.avgRating.toFixed(1)}
+                                                  </span>
+                                                )}
+                                                {c.alreadyApplied && (
+                                                  <span className="text-[10px] text-black/45">
+                                                    уже подан
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <div className="flex items-center gap-1 text-[11px] font-light text-black/55 truncate mt-0.5">
+                                                <MapPin className="w-3 h-3 text-[#5250F7] shrink-0" />
+                                                <span className="truncate">
+                                                  {c.homeAddress || c.city || "Адрес не указан"}
+                                                </span>
+                                              </div>
                                             </div>
                                           </div>
+
+                                          {c.distanceLabel && (
+                                            <span className="px-2 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA] text-[10px] font-semibold shrink-0 tabular-nums">
+                                              {c.distanceLabel}
+                                            </span>
+                                          )}
                                         </div>
 
-                                        {c.distanceLabel && (
-                                          <span className="px-2 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA] text-[10px] font-semibold shrink-0 tabular-nums">
-                                            {c.distanceLabel}
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                                        {c.reasons.map((r) => (
-                                          <span
-                                            key={r}
-                                            className="px-2 py-0.5 rounded-full bg-black/[0.05] text-black/65 text-[10px] font-medium"
-                                          >
-                                            {r}
-                                          </span>
-                                        ))}
-                                        {c.hasMedBook && (
-                                          <span className="px-2 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-[10px] font-medium">
-                                            ЛМК
-                                          </span>
-                                        )}
-                                      </div>
-                                    </button>
-                                  );
-                                })}
+                                        <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                                          {c.reasons.map((r) => (
+                                            <span
+                                              key={r}
+                                              className="px-2 py-0.5 rounded-full bg-black/[0.05] text-black/65 text-[10px] font-medium"
+                                            >
+                                              {r}
+                                            </span>
+                                          ))}
+                                          {c.hasMedBook && (
+                                            <span className="px-2 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-[10px] font-medium">
+                                              ЛМК
+                                            </span>
+                                          )}
+                                        </div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               </div>
                             );
                           })()
@@ -1416,17 +1646,23 @@ export function AgencyShiftsBoard({
                     </div>
 
                     <SubmitButton
-                      disabled={candidateMode !== "quick" && !selectedCandidateId}
+                      disabled={candidateMode !== "quick" && selectedCandidateIds.length === 0}
                       pendingLabel="Отправляем…"
                       className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Send className="w-3.5 h-3.5" />
                       {candidateMode === "self_reg"
                         ? "Отправить запрос сотруднику (152-ФЗ)"
-                        : "Отправить кандидата в отель"}
+                        : candidateMode === "quick"
+                          ? "Предложить сотрудника в отель"
+                          : selectedCandidateIds.length === 0
+                            ? "Выберите сотрудников"
+                            : selectedCandidateIds.length === 1
+                              ? "Предложить 1 сотрудника в отель"
+                              : `Предложить сотрудников (${selectedCandidateIds.length}) в отель`}
                     </SubmitButton>
                   </form>
-                )}
+                ))}
             </div>
           </div>,
           document.body,

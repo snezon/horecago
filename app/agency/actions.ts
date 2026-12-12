@@ -24,7 +24,7 @@ export async function sendWorkerInvites(formData: FormData) {
 
   // Защита от SMTP-спама с неподтверждённых самозарегистрированных агентств (M-1)
   if (!(await canAccessSensitiveWorkerPii(user.id, agencyId))) {
-    redirect("/agency/workers?tab=invited&error=validation");
+    redirect("/agency/workers?tab=invited&error=unverified_email");
   }
 
   const rl = checkRateLimit({
@@ -33,7 +33,7 @@ export async function sendWorkerInvites(formData: FormData) {
     max: 3,
   });
   if (!rl.allowed) {
-    redirect("/agency/workers?tab=invited&error=cooldown");
+    redirect("/agency/workers?tab=invited&error=rate_limit");
   }
 
   const { emails, invalid } = parseEmailList(String(formData.get("emails") ?? ""));

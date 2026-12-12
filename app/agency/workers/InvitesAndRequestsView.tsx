@@ -116,15 +116,30 @@ export function InvitesAndRequestsView({
                 <span className="font-medium text-[#111111] truncate">{inv.email}</span>
                 <span className="text-xs font-light text-black/50">{inv.createdAtLabel}</span>
                 <div>
-                  <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FEF3C7] text-[#92400E]">
-                    {inv.status === "ACCEPTED"
-                      ? "Принято"
-                      : inv.status === "EXPIRED"
-                        ? "Просрочено"
-                        : inv.status === "CANCELLED"
-                          ? "Отклонено"
-                          : "Ожидает"}
-                  </span>
+                  {inv.status !== "ACCEPTED" && inv.deliveryStatus === "FAILED" ? (
+                    <span
+                      className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FFF1F2] text-[#9F1239]"
+                      title={inv.deliveryError ?? undefined}
+                    >
+                      Ошибка отправки
+                    </span>
+                  ) : (
+                    <span
+                      className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-medium ${
+                        inv.status === "ACCEPTED"
+                          ? "bg-[#ECFCCB] text-[#3F6212]"
+                          : "bg-[#FEF3C7] text-[#92400E]"
+                      }`}
+                    >
+                      {inv.status === "ACCEPTED"
+                        ? "Принято"
+                        : inv.status === "EXPIRED"
+                          ? "Просрочено"
+                          : inv.status === "CANCELLED"
+                            ? "Отклонено"
+                            : "Ожидает"}
+                    </span>
+                  )}
                 </div>
                 <div className="text-right">
                   <ConfirmForm

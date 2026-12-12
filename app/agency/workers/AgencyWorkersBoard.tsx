@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Pencil, Search, Star, Trash2, UserPlus } from "lucide-react";
+import Link from "next/link";
+import { MapPin, Pencil, Search, Send, Star, Trash2, UserPlus } from "lucide-react";
 import { Banner } from "@/components/ui/Banner";
 import { ConfirmForm } from "@/components/ui/ConfirmForm";
 import { SbStatusBadge, ratingBadgeClass } from "@/components/ui/StatusBadge";
@@ -30,6 +31,9 @@ interface Props {
   pendingRequests: PendingRepresentationRow[];
   invites: AgencyInviteRow[];
   positions: { id: number; name: string }[];
+  canSendInvites: boolean;
+  userEmail: string;
+  hasSyntheticEmail: boolean;
   initialTab?: "all" | "invited";
   renderedAt?: number;
   bannerOk?: string;
@@ -45,6 +49,9 @@ export function AgencyWorkersBoard({
   pendingRequests,
   invites,
   positions,
+  canSendInvites,
+  userEmail,
+  hasSyntheticEmail,
   initialTab,
   renderedAt,
   bannerOk,
@@ -58,6 +65,7 @@ export function AgencyWorkersBoard({
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [selectedWorker, setSelectedWorker] = useState<AgencyWorkerRow | null>(null);
   const [selectedPending, setSelectedPending] = useState<PendingRepresentationRow | null>(null);
+  const [modalError, setModalError] = useState<string | undefined>(undefined);
   const submittingRef = useRef(false);
 
   const markSubmitting = () => {
@@ -73,6 +81,9 @@ export function AgencyWorkersBoard({
         setEditorOpen(false);
         setEditingWorkerId(null);
         setSelectedPending(null);
+        setModalError(undefined);
+      } else {
+        setModalError(bannerError);
       }
     }
     if (initialTab && initialTab !== prevInitialTabRef.current) {
@@ -99,6 +110,7 @@ export function AgencyWorkersBoard({
   );
 
   const openEditWorker = (w: AgencyWorkerRow) => {
+    setModalError(undefined);
     setEditingWorkerId(w.id);
     setEditorOpen(true);
   };
@@ -147,6 +159,7 @@ export function AgencyWorkersBoard({
         <button
           type="button"
           onClick={() => {
+            setModalError(undefined);
             setEditingWorkerId(null);
             setEditorOpen(true);
           }}
@@ -344,6 +357,14 @@ export function AgencyWorkersBoard({
                     <span className="tabular-nums text-sm font-medium text-[#111111] mr-1">
                       {w.shiftsCount}
                     </span>
+                    <Link
+                      href={`/agency/shifts?workerId=${w.id}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FF] text-[#4338CA] hover:bg-[#E0E7FF] px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap"
+                      title="Предложить сотрудника на смену отеля"
+                    >
+                      <Send className="w-3 h-3" />
+                      На смену
+                    </Link>
                     <button
                       type="button"
                       onClick={() => openEditWorker(w)}
@@ -442,6 +463,13 @@ export function AgencyWorkersBoard({
                     <span className="text-xs font-medium text-[#111111] tabular-nums">
                       {w.shiftsCount} смен
                     </span>
+                    <Link
+                      href={`/agency/shifts?workerId=${w.id}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FF] text-[#4338CA] px-2.5 py-1 text-[11px] font-medium"
+                    >
+                      <Send className="w-3 h-3" />
+                      На смену
+                    </Link>
                     <button
                       type="button"
                       onClick={() => openEditWorker(w)}
@@ -483,8 +511,13 @@ export function AgencyWorkersBoard({
         open={editorOpen}
         editingWorker={editingWorker}
         positions={positions}
-        bannerError={bannerError}
+        canSendInvites={canSendInvites}
+        userEmail={userEmail}
+        hasSyntheticEmail={hasSyntheticEmail}
+        modalError={modalError}
+        onClearModalError={() => setModalError(undefined)}
         onClose={() => {
+          setModalError(undefined);
           setEditorOpen(false);
           setEditingWorkerId(null);
         }}

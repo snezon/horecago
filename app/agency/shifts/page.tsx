@@ -6,6 +6,8 @@ import { shiftLabel } from "@/lib/datetime";
 import { plannedHoursOf } from "@/lib/domain/vms";
 import { gradeMeta } from "@/lib/domain/grades";
 import { netRateForProvider, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
+import { assessAgencyPayoutRequisites } from "@/lib/domain/agency-requisites";
+import { cityKeyOf } from "@/lib/domain/city";
 import { AgencyShiftsBoard, type AgencyShiftItem } from "./AgencyShiftsBoard";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +15,15 @@ export const dynamic = "force-dynamic";
 export default async function AgencyShiftsPage({
   searchParams,
 }: {
-  searchParams: { ok?: string; error?: string; msg?: string };
+  searchParams: {
+    ok?: string;
+    error?: string;
+    msg?: string;
+    count?: string;
+    skipped?: string;
+    shiftId?: string;
+    workerId?: string;
+  };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
@@ -62,7 +72,17 @@ export default async function AgencyShiftsPage({
         worker: {
           include: {
             workerProfile: {
-              select: { homeAddress: true, hasMedBook: true, medBookNumber: true, inn: true },
+              select: {
+                city: true,
+                cityKey: true,
+                homeAddress: true,
+                hasMedBook: true,
+                medBookNumber: true,
+                inn: true,
+                skills: {
+                  include: { position: { select: { id: true, name: true } } },
+                },
+              },
             },
           },
         },
@@ -124,6 +144,25 @@ export default async function AgencyShiftsPage({
     }
   }
 
+  const requisitesStatus = assessAgencyPayoutRequisites(agencyOrg);
+
+  const workerMetaList = reps.map((r) => {
+    const wp = r.worker.workerProfile;
+    const skills = wp?.skills ?? [];
+    return {
+      id: r.workerId,
+      name: r.worker.name || r.worker.email,
+      phone: r.worker.phone,
+      city: wp?.city ?? null,
+      cityKey: wp?.cityKey ?? cityKeyOf(wp?.city),
+      homeAddress: wp?.homeAddress ?? null,
+      hasMedBook: Boolean(wp?.hasMedBook || wp?.medBookNumber),
+      hasInn: Boolean(wp?.inn),
+      positionIds: skills.map((sk) => sk.position.id),
+      positions: skills.map((sk) => sk.position.name),
+    };
+  });
+
   const items: AgencyShiftItem[] = shifts.map((s) => {
     const startMs = s.shiftStart.getTime();
     const endMs = s.shiftEnd.getTime();
@@ -150,6 +189,22 @@ export default async function AgencyShiftsPage({
       }),
     );
 
+    const activeAppliedIds = new Set(
+      s.applications
+        .filter((a) => a.status === "PENDING" || a.status === "HIRED")
+        .map((a) => a.workerId),
+    );
+    const shiftCityKey = s.cityKey ?? s.org?.cityKey ?? cityKeyOf(s.city ?? s.org?.city);
+    let matchingWorkersCount = 0;
+    for (const w of workerMetaList) {
+      if (activeAppliedIds.has(w.id)) continue;
+      const matchesPosition = w.positionIds.includes(s.positionId);
+      const matchesCity = Boolean(shiftCityKey && w.cityKey && shiftCityKey === w.cityKey);
+      if (matchesPosition || (w.positionIds.length === 0 && matchesCity)) {
+        matchingWorkersCount += 1;
+      }
+    }
+
     return {
       id: s.id,
       title: s.title,
@@ -158,6 +213,7 @@ export default async function AgencyShiftsPage({
       isPartner: Boolean(link),
       address: s.address,
       city: s.city ?? s.org?.city ?? "Москва",
+      positionId: s.positionId,
       positionName: s.position.name,
       gradeName: gradeMeta(s.requiredGrade)?.label ?? s.grade?.name ?? null,
       departmentName: s.department?.name ?? null,
@@ -174,6 +230,7 @@ export default async function AgencyShiftsPage({
       commissionPct: PLATFORM_COMMISSION_PCT,
       paymentDays: link?.paymentDays ?? 14,
       bucket,
+      matchingWorkersCount,
       myApplications: s.applications.map((a) => ({
         id: a.id,
         workerId: a.workerId,
@@ -209,16 +266,25 @@ export default async function AgencyShiftsPage({
       ),
   ];
 
+  const submittedCount = Number(searchParams.count ?? 1);
+  const skippedCount = Number(searchParams.skipped ?? 0);
+
   const bannerOk =
     searchParams.ok === "submitted"
-      ? "Кандидат отправлен заказчику и поставлен в очередь СБ."
+      ? submittedCount > 1
+        ? `Предложено сотрудников: ${submittedCount}${skippedCount > 0 ? ` (пропущено: ${skippedCount})` : ""} — заявки отправлены отелю и поставлены в очередь СБ.`
+        : "Сотрудник предложен отелю и поставлен в очередь СБ."
       : searchParams.ok === "worker_invited"
-        ? "Исполнителю отправлен запрос на сотрудничество — после его согласия в профиле вы сможете подавать его на смены."
+        ? submittedCount > 1
+          ? `Отправлено запросов на сотрудничество: ${submittedCount} — после согласия в профиле вы сможете подавать этих сотрудников на смены.`
+          : "Исполнителю отправлен запрос на сотрудничество — после его согласия в профиле вы сможете подавать его на смены."
         : searchParams.ok === "shift_created"
           ? "Новая смена создана — теперь вы можете назначить на неё сотрудников."
           : undefined;
 
   const errorMap: Record<string, string> = {
+    missing_requisites:
+      "Нельзя предложить сотрудника на смену, пока не заполнены реквизиты HR-агентства для автоматических выплат по API Т-Банка (раздел «Настройки»).",
     already_hired: "Этот сотрудник уже утверждён на данную смену.",
     already_applied: "У этого сотрудника уже есть активная заявка на эту смену (напрямую или от другого агентства).",
     blocked: "Служба безопасности отеля не допустила этого кандидата на объект.",
@@ -245,12 +311,21 @@ export default async function AgencyShiftsPage({
           name: l.clientOrg.name,
           departments: l.clientOrg.departments.map((d) => ({ id: d.id, name: d.name })),
         }))}
-        workers={reps.map((r) => ({
-          id: r.workerId,
-          name: r.worker.name || r.worker.email,
-          phone: r.worker.phone,
+        workers={workerMetaList.map((w) => ({
+          id: w.id,
+          name: w.name,
+          phone: w.phone,
+          city: w.city,
+          homeAddress: w.homeAddress,
+          hasMedBook: w.hasMedBook,
+          hasInn: w.hasInn,
+          positionIds: w.positionIds,
+          positions: w.positions,
         }))}
         positions={positions.map((p) => ({ id: p.id, name: p.name }))}
+        requisitesStatus={requisitesStatus}
+        initialShiftId={searchParams.shiftId}
+        preselectWorkerId={searchParams.workerId}
         nowIso={now.toISOString()}
         renderedAt={Date.now()}
         bannerOk={bannerOk}

@@ -69,6 +69,12 @@ model Org {
   contactPhone String?  // Телефон для соискателей
   contactEmail String?  // Email для соискателей
   edoId        String?  // ID участника ЭДО (Диадок) для генерации/сверки УПД
+  // Банковские реквизиты организации для автоматических выплат по API Т-Банк Бизнес (POST /api/v1/payment/ruble-transfer/pay)
+  bankAccount     String? // Расчётный счёт (20 цифр, to.accountNumber)
+  bankBik         String? // БИК банка (9 цифр, to.bik)
+  bankName        String? // Наименование банка получателя (to.bankName)
+  bankCorrAccount String? // Корреспондентский счёт банка (20 цифр, to.corrAccountNumber)
+  vatRate         Int?    // Режим НДС для назначения платежа и УПД: 0 | 5 | 7 | 20 | 22
   plan      String   @default("FREE") // "FREE" | "PREMIUM"
   // Город организации: показываем как выбрали, ищем по ключу — сравнение
   // городов во всём продукте идёт только по ключу.

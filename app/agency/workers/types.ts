@@ -74,5 +74,7 @@ export interface AgencyInviteRow {
   id: string;
   email: string;
   status: string;
+  deliveryStatus: string;
+  deliveryError: string | null;
   createdAtLabel: string;
 }

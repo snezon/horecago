@@ -301,6 +301,19 @@ export default async function ShiftPage({
         >
           Войти и взять смену
         </Link>
+      ) : user.role === "AGENCY" ? (
+        isClosed || isPast ? (
+          <div className="card text-sm text-ink-500 text-center">
+            {isClosed ? "Смена закрыта" : "Смена уже началась — подача закрыта"}
+          </div>
+        ) : (
+          <Link
+            href={`/agency/shifts?shiftId=${shift.id}`}
+            className="btn-primary w-full !py-3.5 text-base text-center"
+          >
+            Предложить сотрудников агентства
+          </Link>
+        )
       ) : user.role !== "WORKER" ? (
         <div className="card text-sm text-ink-500 text-center">
           Брать смены могут только соискатели

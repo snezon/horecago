@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
-import { Building2, CheckCircle2, Crown, Trash2, Users } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Building2, CheckCircle2, Crown, Landmark, Trash2, Users } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { agencyIdsOf } from "@/lib/domain/access";
+import { assessAgencyPayoutRequisites } from "@/lib/domain/agency-requisites";
 import { ensureOrgJoinCode } from "@/lib/domain/workspace";
 import { PasswordSection } from "@/app/_components/PasswordSection";
 import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
@@ -54,6 +56,17 @@ export default async function AgencySettingsPage({
   const isOwner = myMembership?.role === "OWNER";
   const canManage = isOwner || myMembership?.role === "ADMIN";
   const invites = rawInvites.filter((i) => i.usedCount < i.maxUses);
+  const requisitesStatus = assessAgencyPayoutRequisites(org);
+
+  const errorMessages: Record<string, string> = {
+    owner_only: "Это действие доступно только владельцу или администратору агентства.",
+    invalid_inn: "Проверьте ИНН — он должен содержать 10 цифр (ООО/юрлицо) или 12 цифр (ИП) с корректной контрольной суммой ФНС.",
+    invalid_kpp: "Проверьте КПП — он должен содержать ровно 9 цифр (для ИП поле оставьте пустым).",
+    invalid_bank_account: "Проверьте расчётный счёт — он должен содержать ровно 20 цифр.",
+    invalid_bik: "Проверьте БИК банка — он должен содержать ровно 9 цифр и начинаться с 04.",
+    invalid_corr_account: "Проверьте корреспондентский счёт — он должен содержать ровно 20 цифр и начинаться с 30101.",
+  };
+  const pageError = searchParams.error ? errorMessages[searchParams.error] : undefined;
 
   const appUrl = process.env.APP_URL || "https://horecago.tech";
 
@@ -67,7 +80,7 @@ export default async function AgencySettingsPage({
           Настройки агентства
         </h1>
         <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-          Реквизиты для выставления УПД 5.03 (Диадок), код доступа для коллег-рекрутеров и безопасность аккаунта.
+          Юридические и банковские реквизиты для автоматических выплат через API Т-Банка и УПД 5.03, команда и безопасность аккаунта.
         </p>
       </div>
 
@@ -83,9 +96,23 @@ export default async function AgencySettingsPage({
       )}
 
       {searchParams.saved === "1" && (
-        <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>Реквизиты агентства сохранены и будут подставляться в УПД.</span>
+        <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex flex-wrap items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              {requisitesStatus.ready
+                ? "Реквизиты сохранены — автоматические выплаты по API Т-Банка и подача сотрудников на смены открыты."
+                : "Реквизиты сохранены. Заполните оставшиеся обязательные поля ниже, чтобы открыть подачу сотрудников на смены."}
+            </span>
+          </span>
+          {requisitesStatus.ready && (
+            <Link
+              href="/agency/shifts"
+              className="inline-flex items-center rounded-full bg-[#111111] text-white px-4 py-1.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+            >
+              Перейти к сменам
+            </Link>
+          )}
         </div>
       )}
       {searchParams.saved === "team" && (
@@ -100,88 +127,217 @@ export default async function AgencySettingsPage({
           <span>Права владельца переданы. Вы переведены в роль Администратора с полным доступом к команде.</span>
         </div>
       )}
-      {searchParams.error === "owner_only" && (
-        <div className="rounded-[18px] bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
-          Это действие доступно только владельцу или администратору агентства.
+      {pageError && (
+        <div className="rounded-[18px] bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239] flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{pageError}</span>
         </div>
       )}
 
-      {/* Реквизиты для УПД и 1С */}
-      <section className="rounded-[24px] bg-white border border-black/[0.08] p-5 sm:p-6 shadow-[0_8px_28px_rgba(0,0,0,0.04)] space-y-4">
-        <div className="flex items-center gap-2">
-          <Building2 className="w-5 h-5 text-[#5250F7]" />
-          <h2 className="text-lg font-medium text-[#111111]">Реквизиты для УПД 5.03 и Диадока</h2>
+      {/* Реквизиты для автоматических выплат (Т-Банк Бизнес API) и УПД */}
+      <section
+        id="requisites"
+        className="rounded-[24px] bg-white border border-black/[0.08] p-5 sm:p-6 shadow-[0_8px_28px_rgba(0,0,0,0.04)] space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-[#5250F7]" />
+            <h2 className="text-lg font-medium text-[#111111]">
+              Реквизиты для выплат (Т-Банк API) и УПД 5.03
+            </h2>
+          </div>
+          {requisitesStatus.ready ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Готово к выплатам
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Не заполнено — подача на смены закрыта
+            </span>
+          )}
         </div>
 
-        <form action={updateAgencyRequisites} className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block text-xs font-medium text-black/65 mb-1.5">
-                Название агентства (видят отели) *
-              </label>
-              <input name="name" defaultValue={org.name} required className="input !text-sm" />
+        {!requisitesStatus.ready && (
+          <div className="rounded-2xl bg-[#FEF3C7]/60 border border-[#F59E0B]/25 px-4 py-3 text-xs text-[#92400E] leading-relaxed">
+            Чтобы предлагать сотрудников на смены отелей и получать автоматические выплаты по API Т-Банка,
+            укажите: <span className="font-medium">{requisitesStatus.missing.join(", ")}</span>.
+          </div>
+        )}
+
+        <form action={updateAgencyRequisites} className="space-y-5">
+          <div className="space-y-3.5">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-black/45">
+              1. Юридическое лицо или ИП
             </div>
-            <div>
-              <label className="block text-xs font-medium text-black/65 mb-1.5">
-                Полное юридическое наименование (для УПД)
-              </label>
-              <input
-                name="legalName"
-                defaultValue={org.legalName ?? ""}
-                placeholder="ООО «ПрофСтафф» или ИП Иванов И.И."
-                className="input !text-sm"
-              />
+
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  Название агентства (видят отели) *
+                </label>
+                <input name="name" defaultValue={org.name} required className="input !text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  Полное юридическое наименование *
+                </label>
+                <input
+                  name="legalName"
+                  defaultValue={org.legalName ?? ""}
+                  required
+                  placeholder="ООО «ПрофСтафф» или ИП Иванов Иван Иванович"
+                  className="input !text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  ИНН (10 цифр ООО / 12 ИП) *
+                </label>
+                <input
+                  name="inn"
+                  inputMode="numeric"
+                  maxLength={12}
+                  required
+                  defaultValue={org.inn ?? ""}
+                  placeholder="7701234567"
+                  className="input !text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  КПП (9 цифр, для ООО обязательно)
+                </label>
+                <input
+                  name="kpp"
+                  inputMode="numeric"
+                  maxLength={9}
+                  defaultValue={org.kpp ?? ""}
+                  placeholder="770101001 (для ИП пусто)"
+                  className="input !text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  Режим НДС (для назначения платежа) *
+                </label>
+                <select
+                  name="vatRate"
+                  defaultValue={String(org.vatRate ?? 0)}
+                  className="input !text-sm"
+                >
+                  <option value="0">Без НДС (УСН)</option>
+                  <option value="5">НДС 5% (УСН)</option>
+                  <option value="7">НДС 7% (УСН)</option>
+                  <option value="20">НДС 20% (ОСНО)</option>
+                  <option value="22">НДС 22% (ОСНО)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  ID ЭДО (Диадок / СБИС)
+                </label>
+                <input
+                  name="edoId"
+                  defaultValue={org.edoId ?? ""}
+                  placeholder="2BM-..."
+                  className="input !text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">Город</label>
+                <input
+                  name="city"
+                  defaultValue={org.city ?? "Москва"}
+                  placeholder="Москва"
+                  className="input !text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  Юридический / офисный адрес
+                </label>
+                <input
+                  name="address"
+                  defaultValue={org.address ?? ""}
+                  placeholder="г. Москва, ул. Тверская, д. 1"
+                  className="input !text-sm"
+                />
+              </div>
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3.5">
-            <div>
-              <label className="block text-xs font-medium text-black/65 mb-1.5">ИНН</label>
-              <input
-                name="inn"
-                defaultValue={org.inn ?? ""}
-                placeholder="10 или 12 цифр"
-                className="input !text-sm"
-              />
+          <div className="space-y-3.5 pt-4 border-t border-black/[0.06]">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-black/45">
+              <Landmark className="w-3.5 h-3.5 text-[#5250F7]" />
+              <span>2. Банковский счёт для автоматических выплат (Т-Банк Бизнес API)</span>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-black/65 mb-1.5">КПП</label>
-              <input
-                name="kpp"
-                defaultValue={org.kpp ?? ""}
-                placeholder="9 цифр (для ООО)"
-                className="input !text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-black/65 mb-1.5">ID ЭДО (Диадок / СБИС)</label>
-              <input
-                name="edoId"
-                defaultValue={org.edoId ?? ""}
-                placeholder="2BM-..."
-                className="input !text-sm"
-              />
-            </div>
-          </div>
 
-          <div className="grid sm:grid-cols-[0.4fr_0.6fr] gap-3.5">
-            <div>
-              <label className="block text-xs font-medium text-black/65 mb-1.5">Город</label>
-              <input
-                name="city"
-                defaultValue={org.city ?? "Москва"}
-                placeholder="Москва"
-                className="input !text-sm"
-              />
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  Расчётный счёт (20 цифр) *
+                </label>
+                <input
+                  name="bankAccount"
+                  inputMode="numeric"
+                  maxLength={20}
+                  required
+                  defaultValue={org.bankAccount ?? ""}
+                  placeholder="40702810000000000000"
+                  className="input !text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  БИК банка (9 цифр) *
+                </label>
+                <input
+                  name="bankBik"
+                  inputMode="numeric"
+                  maxLength={9}
+                  required
+                  defaultValue={org.bankBik ?? ""}
+                  placeholder="044525974"
+                  className="input !text-sm font-mono"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-black/65 mb-1.5">Юридический / офисный адрес</label>
-              <input
-                name="address"
-                defaultValue={org.address ?? ""}
-                placeholder="г. Москва, ул. Тверская, д. 1"
-                className="input !text-sm"
-              />
+
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  Корреспондентский счёт (20 цифр) *
+                </label>
+                <input
+                  name="bankCorrAccount"
+                  inputMode="numeric"
+                  maxLength={20}
+                  required
+                  defaultValue={org.bankCorrAccount ?? ""}
+                  placeholder="30101810145250000974"
+                  className="input !text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-black/65 mb-1.5">
+                  Наименование банка *
+                </label>
+                <input
+                  name="bankName"
+                  required
+                  defaultValue={org.bankName ?? ""}
+                  placeholder="АО «ТБанк»"
+                  className="input !text-sm"
+                />
+              </div>
             </div>
           </div>
 

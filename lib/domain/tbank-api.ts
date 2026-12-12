@@ -3,6 +3,13 @@ import { prisma } from "@/lib/db";
 import { formatRub } from "@/lib/datetime";
 import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
 import { dispatchReadyPayoutsForOrg } from "@/lib/domain/jump-payouts";
+import {
+  assessAgencyPayoutRequisites,
+  formatVatPurposeSuffix,
+  normalizeAgencyVatRate,
+  type AgencyRequisitesInput,
+} from "@/lib/domain/agency-requisites";
+import { normalizeDigits } from "@/lib/domain/verification";
 import { notify } from "@/lib/domain/notify";
 import { logNonCriticalError } from "@/lib/guards";
 
@@ -393,5 +400,77 @@ export async function runTbankStatementSync(now: Date = new Date()): Promise<Tba
     accountLast4: acc.slice(-4),
     fetchedOps: ops.length,
     ...result,
+  };
+}
+
+export interface TbankRubleTransferPayload {
+  id: string;
+  from: {
+    accountNumber: string;
+  };
+  to: {
+    name: string;
+    inn: string;
+    kpp?: string;
+    bik: string;
+    bankName: string;
+    corrAccountNumber: string;
+    accountNumber: string;
+  };
+  purpose: string;
+  amount: number;
+}
+
+/**
+ * Формирует валидный payload для автоматической выплаты HR-агентству
+ * по Т-Банк Бизнес OpenAPI (`POST https://secured-openapi.tbank.ru/api/v1/payment/ruble-transfer/pay`).
+ */
+export function buildTbankAgencyPayoutPayload(params: {
+  id: string;
+  fromAccountNumber: string;
+  agency: AgencyRequisitesInput;
+  amountRub: number;
+  basePurpose: string;
+}):
+  | { ok: true; payload: TbankRubleTransferPayload }
+  | { ok: false; missing: string[] } {
+  const assessment = assessAgencyPayoutRequisites(params.agency);
+  if (!assessment.ready) {
+    return { ok: false, missing: assessment.missing };
+  }
+
+  const fromAcc = normalizeDigits(params.fromAccountNumber, 20);
+  if (fromAcc.length !== 20) {
+    return { ok: false, missing: ["расчётный счёт отправителя (TBANK_ACCOUNT_NUMBER)"] };
+  }
+
+  const amount = Math.round(params.amountRub * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, missing: ["сумма выплаты > 0"] };
+  }
+
+  const inn = normalizeDigits(params.agency.inn, 12);
+  const kpp = normalizeDigits(params.agency.kpp, 9);
+  const vatRate = normalizeAgencyVatRate(params.agency.vatRate) ?? 0;
+  const vatSuffix = formatVatPurposeSuffix(vatRate, amount);
+  const cleanPurpose = `${params.basePurpose.trim().replace(/\.$/, "")}. ${vatSuffix}`.slice(0, 210);
+
+  return {
+    ok: true,
+    payload: {
+      id: params.id.slice(0, 64),
+      from: { accountNumber: fromAcc },
+      to: {
+        name: (params.agency.legalName ?? "").trim().slice(0, 160),
+        inn,
+        ...(inn.length === 10 && kpp.length === 9 ? { kpp } : {}),
+        bik: normalizeDigits(params.agency.bankBik, 9),
+        bankName: (params.agency.bankName ?? "").trim().slice(0, 160),
+        corrAccountNumber: normalizeDigits(params.agency.bankCorrAccount, 20),
+        accountNumber: normalizeDigits(params.agency.bankAccount, 20),
+      },
+      purpose: cleanPurpose,
+      amount,
+    },
   };
 }

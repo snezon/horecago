@@ -54,7 +54,7 @@ export async function addAgencyWorker(formData: FormData) {
     max: 30,
   });
   if (!rl.allowed) {
-    redirect("/agency/workers?error=validation");
+    redirect("/agency/workers?error=rate_limit");
   }
 
   const parsed = parseWorkerFormData(formData);
@@ -124,7 +124,7 @@ export async function addAgencyWorker(formData: FormData) {
       select: { name: true, verified: true },
     });
     if (!agencyOrg?.verified) {
-      redirect("/agency/workers?error=validation");
+      redirect("/agency/workers?error=verification_required");
     }
     // Если работник ранее явно отозвал согласие (<7 дней назад), не спамим повторным запросом
     const sevenDaysMs = 7 * 86_400_000;

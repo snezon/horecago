@@ -19,9 +19,159 @@ import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { isAgencyPlaceholderEmail, normalizePhone, parseCoord } from "@/lib/format";
 import { grossRateFromProviderNet, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
+import { assessAgencyPayoutRequisites } from "@/lib/domain/agency-requisites";
 
 const rateSchema = boundedIntSchema(100, 50_000, 550);
 const headcountSchema = boundedIntSchema(1, 50, 1);
+const MAX_BATCH_CANDIDATES = 15;
+
+async function submitExistingWorkerToShift(params: {
+  agencyId: string;
+  agencyName: string;
+  shift: {
+    id: string;
+    orgId: string | null;
+    positionId: number;
+    title: string;
+  };
+  workerId: string;
+  quotedHourlyRate: number;
+  note: string | null;
+}): Promise<
+  | { outcome: "submitted" }
+  | { outcome: "invited" }
+  | { outcome: "error"; code: "missing_worker" | "cooldown" | "blocked" | "already_hired" | "already_applied" }
+> {
+  const { agencyId, agencyName, shift, workerId, quotedHourlyRate, note } = params;
+
+  const existingUser = await prisma.user.findFirst({
+    where: { id: workerId, role: "WORKER" },
+    include: {
+      representations: { where: { agencyId, status: "ACTIVE" }, select: { agencyId: true } },
+    },
+  });
+  if (!existingUser) {
+    return { outcome: "error", code: "missing_worker" };
+  }
+
+  if (existingUser.representations.length === 0) {
+    const priorRep = await prisma.representation.findUnique({
+      where: { workerId_agencyId: { workerId: existingUser.id, agencyId } },
+      select: { status: true, revokedAt: true },
+    });
+    if (
+      priorRep?.status === "REVOKED" &&
+      priorRep.revokedAt &&
+      Date.now() - priorRep.revokedAt.getTime() < 7 * 86_400_000
+    ) {
+      return { outcome: "error", code: "cooldown" };
+    }
+    await prisma.representation.upsert({
+      where: { workerId_agencyId: { workerId: existingUser.id, agencyId } },
+      update: { status: "PENDING" },
+      create: { workerId: existingUser.id, agencyId, status: "PENDING" },
+    });
+    await notify(existingUser.id, {
+      kind: "AGENCY_INVITE",
+      title: `Запрос от HR-агентства «${agencyName}»`,
+      body: `Агентство хочет предложить вам смену «${shift.title}». Подтвердите сотрудничество в разделе «Профиль».`,
+      url: "/profile",
+      buttonText: "Открыть профиль",
+    }).catch((err) => logNonCriticalError("agency.submitCandidate.notifyInvite", err));
+    return { outcome: "invited" };
+  }
+
+  if (shift.orgId) {
+    const eligibility = await checkWorkerEligibility(shift.orgId, workerId);
+    if (!eligibility.allowed) {
+      return { outcome: "error", code: "blocked" };
+    }
+  }
+
+  await prisma.workerSkill.upsert({
+    where: { workerId_positionId: { workerId, positionId: shift.positionId } },
+    update: {},
+    create: { workerId, positionId: shift.positionId },
+  });
+
+  // Атомарная подача без TOCTOU-сброса параллельного HIRED обратно в PENDING (C-2)
+  const submitTx = await prisma.$transaction(
+    async (tx): Promise<
+      | { ok: true; appId: string }
+      | { ok: false; error: "already_hired" | "already_applied" }
+    > => {
+      const existing = await tx.application.findUnique({
+        where: { shiftId_workerId: { shiftId: shift.id, workerId } },
+        select: { id: true, status: true, agencyId: true },
+      });
+      if (existing) {
+        if (existing.status === "HIRED") return { ok: false, error: "already_hired" };
+        // FIN-1: запрещаем перезапись quotedHourlyRate in-place у уже поданной PENDING-заявки
+        if (existing.status === "PENDING") {
+          return { ok: false, error: "already_applied" };
+        }
+        const updated = await tx.application.updateMany({
+          where: { id: existing.id, status: "REJECTED" },
+          data: {
+            agencyId,
+            quotedHourlyRate,
+            message: note,
+            initiator: "AGENCY",
+            status: "PENDING",
+            payoutChannel: "AGENCY",
+          },
+        });
+        if (updated.count === 0) return { ok: false, error: "already_hired" };
+        return { ok: true, appId: existing.id };
+      }
+
+      try {
+        const created = await tx.application.create({
+          data: {
+            shiftId: shift.id,
+            workerId,
+            agencyId,
+            quotedHourlyRate,
+            message: note,
+            initiator: "AGENCY",
+            status: "PENDING",
+            payoutChannel: "AGENCY",
+          },
+          select: { id: true },
+        });
+        return { ok: true, appId: created.id };
+      } catch (err) {
+        const code = (err as { code?: string } | null)?.code;
+        if (code === "P2002") return { ok: false, error: "already_applied" };
+        throw err;
+      }
+    },
+  );
+
+  if (!submitTx.ok) {
+    return { outcome: "error", code: submitTx.error };
+  }
+
+  if (shift.orgId) {
+    await ensurePendingClearance(shift.orgId, workerId);
+  }
+
+  // Если на смене включён авто-найм и окно сбора уже прошло — запускаем добор (H-6)
+  await autoHireOnApplication(submitTx.appId).catch(() => false);
+
+  await notifyNewApplication(submitTx.appId).catch((err) =>
+    logNonCriticalError("agency.submitCandidate.notifyNewApp", err),
+  );
+  if (shift.orgId) {
+    await notifySecurityPending({
+      orgId: shift.orgId,
+      workerId,
+      shiftTitle: shift.title,
+    }).catch((err) => logNonCriticalError("agency.submitCandidate.notifySecurity", err));
+  }
+
+  return { outcome: "submitted" };
+}
 
 /**
  * Подача кандидата от HR-агентства на смену отеля:
@@ -34,8 +184,39 @@ const headcountSchema = boundedIntSchema(1, 50, 1);
 export async function submitAgencyCandidate(formData: FormData) {
   const { agencyId } = await requireAgencyContext();
 
+  // Жёсткий гейт: без заполненных реквизитов для автоматических выплат по API Т-Банка
+  // HR-агентство не может предлагать сотрудников на смены отелей.
+  const agencyOrg = await prisma.org.findUnique({
+    where: { id: agencyId },
+    select: {
+      name: true,
+      verified: true,
+      legalName: true,
+      inn: true,
+      kpp: true,
+      bankAccount: true,
+      bankBik: true,
+      bankName: true,
+      bankCorrAccount: true,
+      vatRate: true,
+    },
+  });
+  if (!assessAgencyPayoutRequisites(agencyOrg).ready) {
+    redirect("/agency/shifts?error=missing_requisites");
+  }
+
   const shiftId = String(formData.get("shiftId") ?? "");
-  const existingWorkerId = String(formData.get("workerId") ?? "").trim();
+  const batchWorkerIds = Array.from(
+    new Set(
+      formData
+        .getAll("workerIds")
+        .map((v) => String(v ?? "").trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, MAX_BATCH_CANDIDATES);
+  const singleWorkerId = String(formData.get("workerId") ?? "").trim();
+  const targetWorkerIds =
+    batchWorkerIds.length > 0 ? batchWorkerIds : singleWorkerId ? [singleWorkerId] : [];
   const quickName = String(formData.get("quickName") ?? "").trim();
   const quickPhone = normalizePhone(String(formData.get("quickPhone") ?? ""));
   const birthDate = String(formData.get("birthDate") ?? "").trim().slice(0, 10) || null;
@@ -82,7 +263,58 @@ export async function submitAgencyCandidate(formData: FormData) {
     }
   }
 
-  let workerId = existingWorkerId;
+  // Массовая или одиночная подача выбранных сотрудников из базы / самозарегистрированных
+  if (targetWorkerIds.length > 0) {
+    let submittedCount = 0;
+    let invitedCount = 0;
+    let skippedCount = 0;
+    let firstError: "missing_worker" | "cooldown" | "blocked" | "already_hired" | "already_applied" | null = null;
+
+    for (const candidateId of targetWorkerIds) {
+      const res = await submitExistingWorkerToShift({
+        agencyId,
+        agencyName: agencyOrg?.name || "Агентство",
+        shift: {
+          id: shift.id,
+          orgId: shift.orgId,
+          positionId: shift.positionId,
+          title: shift.title,
+        },
+        workerId: candidateId,
+        quotedHourlyRate,
+        note,
+      });
+      if (res.outcome === "submitted") {
+        submittedCount += 1;
+      } else if (res.outcome === "invited") {
+        invitedCount += 1;
+      } else {
+        skippedCount += 1;
+        if (!firstError) firstError = res.code;
+      }
+    }
+
+    revalidatePath("/agency/shifts");
+    revalidatePath("/agency/workers");
+    revalidatePath(`/hr/shifts/${shift.id}`);
+    revalidatePath("/hr/security");
+
+    if (submittedCount > 0) {
+      redirect(
+        `/agency/shifts?ok=submitted&count=${submittedCount}${skippedCount > 0 ? `&skipped=${skippedCount}` : ""}`,
+      );
+    }
+    if (invitedCount > 0) {
+      redirect(`/agency/shifts?ok=worker_invited&count=${invitedCount}`);
+    }
+    if (firstError === "blocked") {
+      const msg = encodeURIComponent("Кандидат не допущен на этот объект");
+      redirect(`/agency/shifts?error=blocked&msg=${msg}`);
+    }
+    redirect(`/agency/shifts?error=${firstError ?? "missing_worker"}`);
+  }
+
+  let workerId = "";
   let resolvedName = quickName;
   let resolvedPhone = quickPhone;
   let isNewQuickWorker = false;
@@ -184,49 +416,6 @@ export async function submitAgencyCandidate(formData: FormData) {
       resolvedName = created.name || quickName;
       resolvedPhone = created.phone || quickPhone;
     }
-  } else {
-    const existingUser = await prisma.user.findFirst({
-      where: { id: workerId, role: "WORKER" },
-      include: {
-        representations: { where: { agencyId, status: "ACTIVE" }, select: { agencyId: true } },
-      },
-    });
-    if (!existingUser) {
-      redirect("/agency/shifts?error=missing_worker");
-    }
-    if (existingUser.representations.length === 0) {
-      const priorRep = await prisma.representation.findUnique({
-        where: { workerId_agencyId: { workerId: existingUser.id, agencyId } },
-        select: { status: true, revokedAt: true },
-      });
-      if (
-        priorRep?.status === "REVOKED" &&
-        priorRep.revokedAt &&
-        Date.now() - priorRep.revokedAt.getTime() < 7 * 86_400_000
-      ) {
-        redirect("/agency/shifts?error=cooldown");
-      }
-      const agencyOrg = await prisma.org.findUnique({
-        where: { id: agencyId },
-        select: { name: true },
-      });
-      await prisma.representation.upsert({
-        where: { workerId_agencyId: { workerId: existingUser.id, agencyId } },
-        update: { status: "PENDING" },
-        create: { workerId: existingUser.id, agencyId, status: "PENDING" },
-      });
-      await notify(existingUser.id, {
-        kind: "AGENCY_INVITE",
-        title: `Запрос от HR-агентства «${agencyOrg?.name || "Агентство"}»`,
-        body: `Агентство хочет предложить вам смену «${shift.title}». Подтвердите сотрудничество в разделе «Профиль».`,
-        url: "/profile",
-        buttonText: "Открыть профиль",
-      }).catch((err) => logNonCriticalError("agency.submitCandidate.notifyInvite", err));
-      revalidatePath("/agency/workers");
-      redirect("/agency/shifts?ok=worker_invited");
-    }
-    resolvedName = existingUser.name || "";
-    resolvedPhone = existingUser.phone || "";
   }
 
   if (shift.orgId) {

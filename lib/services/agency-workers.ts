@@ -262,6 +262,8 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
     id: inv.id,
     email: inv.email,
     status: inv.status,
+    deliveryStatus: inv.deliveryStatus,
+    deliveryError: inv.deliveryError ?? null,
     createdAtLabel: inv.createdAt.toLocaleDateString("ru-RU", {
       day: "numeric",
       month: "short",

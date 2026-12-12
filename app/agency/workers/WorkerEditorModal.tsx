@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { FileText, Mail, Paperclip, Trash2, Upload, UserPlus } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { SbStatusBadge, sbStateFromClearance } from "@/components/ui/StatusBadge";
@@ -8,6 +9,7 @@ import { ConfirmForm } from "@/components/ui/ConfirmForm";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
 import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
+import { ResendVerification } from "@/app/_components/ResendVerification";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { formatRuPhone, nextRuPhoneValue } from "@/app/_components/PhoneInput";
 import { formatPassportFull, isSyntheticEmail } from "@/lib/format";
@@ -26,7 +28,11 @@ interface Props {
   open: boolean;
   editingWorker: AgencyWorkerRow | null;
   positions: { id: number; name: string }[];
-  bannerError?: string;
+  canSendInvites: boolean;
+  userEmail: string;
+  hasSyntheticEmail: boolean;
+  modalError?: string;
+  onClearModalError: () => void;
   onClose: () => void;
   onSubmitting: () => void;
 }
@@ -35,7 +41,11 @@ export function WorkerEditorModal({
   open,
   editingWorker,
   positions,
-  bannerError,
+  canSendInvites,
+  userEmail,
+  hasSyntheticEmail,
+  modalError,
+  onClearModalError,
   onClose,
   onSubmitting,
 }: Props) {
@@ -193,16 +203,19 @@ export function WorkerEditorModal({
           : "Добавьте сотрудника в базу по фото паспорта/медкнижки или отправьте приглашение на email."
       }
     >
-      {bannerError && (
+      {modalError && (
         <div className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-3.5 py-2.5 text-xs text-[#9F1239]">
-          {bannerError}
+          {modalError}
         </div>
       )}
       {!editingWorkerId && (
         <div className="flex items-center gap-5 border-b border-black/[0.08]">
           <button
             type="button"
-            onClick={() => setAddMode("quick")}
+            onClick={() => {
+              onClearModalError();
+              setAddMode("quick");
+            }}
             className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors ${
               addMode === "quick"
                 ? "border-[#111111] text-[#111111] font-medium"
@@ -213,7 +226,10 @@ export function WorkerEditorModal({
           </button>
           <button
             type="button"
-            onClick={() => setAddMode("invite")}
+            onClick={() => {
+              onClearModalError();
+              setAddMode("invite");
+            }}
             className={`pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors ${
               addMode === "invite"
                 ? "border-[#111111] text-[#111111] font-medium"
@@ -624,6 +640,35 @@ export function WorkerEditorModal({
             />
           )}
         </>
+      ) : !canSendInvites ? (
+        <div className="rounded-2xl bg-[#F4F4F5] p-4 space-y-3 text-sm">
+          <div className="font-medium text-[#111111]">
+            Сначала подтвердите почту агентства
+          </div>
+          {hasSyntheticEmail ? (
+            <>
+              <p className="text-xs font-light text-black/65 leading-relaxed">
+                Чтобы отправлять приглашения сотрудникам по email, укажите и подтвердите рабочую
+                электронную почту в разделе «Профиль».
+              </p>
+              <Link
+                href="/profile#email-section"
+                className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+              >
+                Указать рабочую почту
+              </Link>
+            </>
+          ) : (
+            <>
+              <p className="text-xs font-light text-black/65 leading-relaxed">
+                Мы отправляем письма сотрудникам только с подтверждённых аккаунтов. Перейдите по
+                ссылке из письма, отправленного на <b className="font-medium text-[#111111]">{userEmail}</b>,
+                или запросите письмо ещё раз.
+              </p>
+              <ResendVerification compact />
+            </>
+          )}
+        </div>
       ) : (
         <form action={sendWorkerInvites} onSubmit={onSubmitting} className="space-y-4">
           <div className="rounded-2xl bg-[#EEF2FF]/70 border border-[#4F46E5]/15 px-3.5 py-3 text-xs text-[#111111] leading-relaxed">

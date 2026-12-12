@@ -11,6 +11,14 @@ import { cityKeyOf } from "@/lib/domain/city";
 import { createNotification } from "@/lib/domain/notifications";
 import { notify } from "@/lib/domain/notify";
 import { normalizeDigits } from "@/lib/domain/verification";
+import {
+  normalizeAgencyVatRate,
+  validateRussianBankAccount,
+  validateRussianBik,
+  validateRussianCorrAccount,
+  validateRussianKpp,
+  validateRussianOrgInn,
+} from "@/lib/domain/agency-requisites";
 
 async function requireAgencyAdmin() {
   const user = await requireUser();
@@ -34,12 +42,33 @@ export async function updateAgencyRequisites(formData: FormData) {
   const { agencyId, org } = await requireAgencyAdmin();
 
   const name = String(formData.get("name") ?? "").trim() || org.name;
-  const legalName = String(formData.get("legalName") ?? "").trim() || null;
+  const legalName = String(formData.get("legalName") ?? "").trim().slice(0, 160) || null;
   const inn = normalizeDigits(String(formData.get("inn") ?? ""), 12) || null;
   const kpp = normalizeDigits(String(formData.get("kpp") ?? ""), 9) || null;
   const edoId = String(formData.get("edoId") ?? "").trim().slice(0, 80) || null;
+  const bankAccount = normalizeDigits(String(formData.get("bankAccount") ?? ""), 20) || null;
+  const bankBik = normalizeDigits(String(formData.get("bankBik") ?? ""), 9) || null;
+  const bankName = String(formData.get("bankName") ?? "").trim().slice(0, 160) || null;
+  const bankCorrAccount = normalizeDigits(String(formData.get("bankCorrAccount") ?? ""), 20) || null;
+  const vatRate = normalizeAgencyVatRate(formData.get("vatRate"));
   const cityInput = String(formData.get("city") ?? "").trim() || org.city || "Москва";
   const address = String(formData.get("address") ?? "").trim() || null;
+
+  if (inn && !validateRussianOrgInn(inn)) {
+    redirect("/agency/settings?error=invalid_inn#requisites");
+  }
+  if (kpp && !validateRussianKpp(kpp)) {
+    redirect("/agency/settings?error=invalid_kpp#requisites");
+  }
+  if (bankAccount && !validateRussianBankAccount(bankAccount)) {
+    redirect("/agency/settings?error=invalid_bank_account#requisites");
+  }
+  if (bankBik && !validateRussianBik(bankBik)) {
+    redirect("/agency/settings?error=invalid_bik#requisites");
+  }
+  if (bankCorrAccount && !validateRussianCorrAccount(bankCorrAccount)) {
+    redirect("/agency/settings?error=invalid_corr_account#requisites");
+  }
 
   let lat: number | undefined;
   let lng: number | undefined;
@@ -59,8 +88,13 @@ export async function updateAgencyRequisites(formData: FormData) {
       name,
       legalName,
       inn,
-      kpp,
+      kpp: inn && inn.length === 12 ? null : kpp,
       edoId,
+      bankAccount,
+      bankBik,
+      bankName,
+      bankCorrAccount,
+      vatRate: vatRate ?? 0,
       address,
       city,
       cityKey: cityKeyOf(city),
@@ -72,7 +106,7 @@ export async function updateAgencyRequisites(formData: FormData) {
   revalidatePath("/agency/settings");
   revalidatePath("/agency/shifts");
   revalidatePath("/agency/finance");
-  redirect("/agency/settings?saved=1");
+  redirect("/agency/settings?saved=1#requisites");
 }
 
 export async function regenerateAgencyJoinCode() {
