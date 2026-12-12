@@ -96,13 +96,18 @@ export async function hireApplication(
         return "NO_SEATS";
       }
 
-      // Инвариант СБ: заблокированного СБ (REJECTED) или в ЧС (BLACKLIST) нанимать нельзя ни вручную, ни автонаймом
+      // Инвариант СБ: заблокированного СБ (REJECTED), отправленного на доработку (REVISION)
+      // или находящегося в ЧС (BLACKLIST) нанимать нельзя ни вручную, ни автонаймом
       if (shift.orgId) {
         const clearance = await tx.workerOrgClearance.findUnique({
           where: { orgId_workerId: { orgId: shift.orgId, workerId: application.workerId } },
           select: { sbStatus: true, listStatus: true },
         });
-        if (clearance?.listStatus === "BLACKLIST" || clearance?.sbStatus === "REJECTED") {
+        if (
+          clearance?.listStatus === "BLACKLIST" ||
+          clearance?.sbStatus === "REJECTED" ||
+          clearance?.sbStatus === "REVISION"
+        ) {
           return "BLOCKED";
         }
       }

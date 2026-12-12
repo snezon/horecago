@@ -415,7 +415,7 @@ export function AgencyWorkersBoard({
                       </div>
                     </div>
                   </div>
-                  {w.avgRating !== null ? (
+                  {w.avgRating !== null && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -427,8 +427,6 @@ export function AgencyWorkersBoard({
                       <Star className="w-3 h-3 fill-current" />
                       {w.avgRating.toFixed(1)}
                     </button>
-                  ) : (
-                    <SbStatusBadge state={w.sbState} />
                   )}
                 </div>
 

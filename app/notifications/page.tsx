@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
 import { listNotifications } from "@/lib/domain/notifications";
 import { PushToggle } from "@/app/_components/PushToggle";
@@ -36,8 +37,17 @@ export default async function NotificationsPage() {
       ) : null}
 
       {items.length === 0 ? (
-        <div className="card text-center text-ink-500 py-12">
-          Пока ничего не происходило
+        <div className="rounded-[20px] bg-[#F4F4F5] text-center py-12 px-6 space-y-3">
+          <p className="text-sm font-medium text-[#111111]">Новых уведомлений пока нет</p>
+          <p className="text-xs font-light text-black/55">
+            Здесь появятся отклики, подтверждения на смены, статусы СБ и ежемесячные отчёты.
+          </p>
+          <Link
+            href={user.role === "HR" ? "/hr" : user.role === "AGENCY" ? "/agency/shifts" : "/feed"}
+            className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-5 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+          >
+            Открыть смены
+          </Link>
         </div>
       ) : (
         <ul className="space-y-3">

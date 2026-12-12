@@ -132,7 +132,15 @@ export function WorkerPersonalDataCard({
             <div>
               <div className="text-[11px] uppercase text-black/45">Город и адрес</div>
               <div className="text-[#111111]">
-                {[summary.city, summary.homeAddress].filter(Boolean).join(" · ") || "—"}
+                {(() => {
+                  const city = (summary.city ?? "").trim();
+                  const addr = (summary.homeAddress ?? "").trim();
+                  if (!city && !addr) return "—";
+                  if (!addr) return city;
+                  if (!city) return addr;
+                  if (addr.toLowerCase().includes(city.toLowerCase())) return addr;
+                  return `${city} · ${addr}`;
+                })()}
               </div>
             </div>
             <div>

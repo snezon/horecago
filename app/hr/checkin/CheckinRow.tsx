@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Star, AlertCircle, Clock, Wallet } from "lucide-react";
-import { netAfterCommission, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
+import { netAfterCommission, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance-shared";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { checkInWorker, markWorkerNoShow, confirmCheckoutAndRate } from "./actions";
 

@@ -730,14 +730,16 @@ export function AgencyShiftsBoard({
                         <div className="font-medium text-[14px] text-[#111111] truncate">
                           {s.title}
                         </div>
-                        <div className="text-[12px] font-light text-black/50 mt-0.5 truncate flex items-center gap-1.5">
-                          <span className="font-normal text-[#4F46E5]">{s.hotelName}</span>
+                        <div className="text-[12px] font-light text-black/50 mt-0.5 flex items-center gap-1.5 min-w-0">
+                          <span className="font-normal text-[#4F46E5] shrink-0">{s.hotelName}</span>
                           {!s.isPartner && (
                             <span className="px-1.5 py-0.5 rounded bg-black/[0.05] text-black/55 text-[10px] font-medium shrink-0">
                               Открытая
                             </span>
                           )}
-                          <span>· {s.positionName}{s.departmentName ? ` · ${s.departmentName}` : ""}</span>
+                          <span className="truncate min-w-0">
+                            · {s.positionName}{s.departmentName ? ` · ${s.departmentName}` : ""}
+                          </span>
                         </div>
                         {s.myApplications.length > 0 && (
                           <div className="text-[11px] font-light text-black/55 mt-1 truncate">
@@ -1020,62 +1022,80 @@ export function AgencyShiftsBoard({
 
           {/* Mobile лента по дням */}
           <div className="lg:hidden space-y-3">
-            {weekDays.map((day) => {
-              if (day.shifts.length === 0 && !day.isToday) return null;
-              return (
-                <div key={day.key} className="space-y-2">
-                  <div className="flex items-center justify-between px-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-[#111111]">
-                        {day.dayName}, {day.dayNum} {day.monthShort}
-                      </span>
-                      {day.isToday && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#5250F7] text-white text-[10px] font-medium">
-                          Сегодня
+            {!weekDays.some((d) => d.shifts.length > 0 || d.isToday) ? (
+              <div className="rounded-[20px] bg-[#F4F4F5] py-12 px-6 text-center space-y-3">
+                <p className="text-sm font-medium text-[#111111]">На этой неделе смен нет</p>
+                <p className="text-xs font-light text-black/50">
+                  Перейдите на текущую неделю или откройте таблицу активных смен.
+                </p>
+                {weekOffset !== 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setWeekOffset(0)}
+                    className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+                  >
+                    Вернуться к текущей неделе
+                  </button>
+                )}
+              </div>
+            ) : (
+              weekDays.map((day) => {
+                if (day.shifts.length === 0 && !day.isToday) return null;
+                return (
+                  <div key={day.key} className="space-y-2">
+                    <div className="flex items-center justify-between px-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-[#111111]">
+                          {day.dayName}, {day.dayNum} {day.monthShort}
                         </span>
-                      )}
-                    </div>
-                    <span className="text-xs font-light text-black/45">
-                      {day.shifts.length === 0 ? "Нет смен" : `${day.shifts.length} смен`}
-                    </span>
-                  </div>
-                  {day.shifts.map((s) => {
-                    const meta = shiftStatusMeta(s);
-                    return (
-                      <div
-                        key={s.id}
-                        className="rounded-[20px] bg-white border border-black/[0.08] p-4 shadow-[0_4px_14px_rgba(0,0,0,0.03)] space-y-2.5"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-medium text-[#5250F7] tabular-nums">
-                              {timeRangeShort(s.shiftStartIso, s.shiftEndIso)} · {s.hotelName}
-                            </div>
-                            <div className="text-sm font-medium text-[#111111] mt-0.5">
-                              {s.title}
-                            </div>
-                          </div>
-                          <span
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 ${meta.className}`}
-                          >
-                            {meta.label}
+                        {day.isToday && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#5250F7] text-white text-[10px] font-medium">
+                            Сегодня
                           </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openAssignModal(s)}
-                          className="w-full inline-flex items-center justify-center rounded-full bg-[#111111] text-white py-2 text-xs font-medium"
-                        >
-                          {s.bucket !== "completed" && s.status === "OPEN" && s.hiredCount < s.headcount
-                            ? "Предложить сотрудника"
-                            : "Состав смены"}
-                        </button>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
+                      <span className="text-xs font-light text-black/45">
+                        {day.shifts.length === 0 ? "Нет смен" : `${day.shifts.length} смен`}
+                      </span>
+                    </div>
+                    {day.shifts.map((s) => {
+                      const meta = shiftStatusMeta(s);
+                      return (
+                        <div
+                          key={s.id}
+                          className="rounded-[20px] bg-white border border-black/[0.08] p-4 shadow-[0_4px_14px_rgba(0,0,0,0.03)] space-y-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-medium text-[#5250F7] tabular-nums">
+                                {timeRangeShort(s.shiftStartIso, s.shiftEndIso)} · {s.hotelName}
+                              </div>
+                              <div className="text-sm font-medium text-[#111111] mt-0.5">
+                                {s.title}
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 ${meta.className}`}
+                            >
+                              {meta.label}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openAssignModal(s)}
+                            className="w-full inline-flex items-center justify-center rounded-full bg-[#111111] text-white py-2 text-xs font-medium"
+                          >
+                            {s.bucket !== "completed" && s.status === "OPEN" && s.hiredCount < s.headcount
+                              ? "Предложить сотрудника"
+                              : "Состав смены"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       )}
@@ -1198,8 +1218,16 @@ export function AgencyShiftsBoard({
                         type="button"
                         onClick={() => {
                           setCandidateMode("agency");
-                          const available = agencyRecs.filter((c) => !c.alreadyApplied);
-                          setSelectedCandidateIds(available.length > 0 ? [available[0].id] : []);
+                          setSelectedCandidateIds((prev) => {
+                            const agencyIdSet = new Set([
+                              ...agencyRecs.filter((c) => !c.alreadyApplied).map((c) => c.id),
+                              ...workers.map((w) => w.id),
+                            ]);
+                            const kept = prev.filter((id) => agencyIdSet.has(id));
+                            if (kept.length > 0) return kept;
+                            const available = agencyRecs.filter((c) => !c.alreadyApplied);
+                            return available.length > 0 ? [available[0].id] : [];
+                          });
                         }}
                         className={`inline-flex items-center gap-1.5 pb-2.5 text-xs sm:text-sm -mb-px border-b-2 transition-colors whitespace-nowrap ${
                           candidateMode === "agency"

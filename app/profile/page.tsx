@@ -531,8 +531,13 @@ export default async function ProfilePage({
         </div>
       )}
       {searchParams.error === "consent" && (
-        <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-sm text-[#9F1239]">
+        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-[#111111]">
           Чтобы сохранить профиль, отметьте согласие на обработку персональных данных ниже.
+        </div>
+      )}
+      {searchParams.error === "invalid_inn" && (
+        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-[#111111]">
+          Проверьте ИНН — он должен содержать 12 цифр и корректную контрольную сумму ФНС.
         </div>
       )}
 
@@ -608,7 +613,7 @@ export default async function ProfilePage({
             encType="multipart/form-data"
             className="flex flex-wrap items-center gap-3"
           >
-            <input type="file" name="file" accept="image/*" required className="text-sm" />
+            <input type="file" name="file" accept="image/jpeg,image/png,image/webp" required className="text-sm" />
             <button className="btn-secondary">
               {user.workerProfile?.photoUrl ? "Заменить фото" : "Загрузить фото"}
             </button>

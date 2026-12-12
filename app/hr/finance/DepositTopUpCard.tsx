@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FileText } from "lucide-react";
 import { formatRub } from "@/lib/datetime";
-import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
+import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance-shared";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { createDepositInvoiceAction } from "./actions";
 

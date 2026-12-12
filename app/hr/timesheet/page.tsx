@@ -144,10 +144,10 @@ export default async function TimesheetPage({
         {scope !== "all" && <input type="hidden" name="scope" value={scope} />}
         <div className="flex items-center gap-2 text-sm flex-wrap">
           <span className="text-ink-500">Период:</span>
-          <input type="date" name="from" defaultValue={fromStr} className="input !py-1.5 text-sm w-40" />
+          <input type="date" name="from" defaultValue={fromStr} className="input !py-1.5 text-sm !w-36 sm:!w-40" />
           <span className="text-ink-400">—</span>
-          <input type="date" name="to" defaultValue={toStr} className="input !py-1.5 text-sm w-40" />
-          <button className="btn-secondary !py-1.5 !px-3 text-sm">Показать</button>
+          <input type="date" name="to" defaultValue={toStr} className="input !py-1.5 text-sm !w-36 sm:!w-40" />
+          <button className="btn-secondary !py-1.5 !px-3 text-sm shrink-0">Показать</button>
         </div>
         <div className="flex items-center gap-1.5 ml-auto">
           <a

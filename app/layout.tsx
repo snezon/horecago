@@ -87,8 +87,8 @@ export default async function RootLayout({
           <div className="min-h-screen flex flex-col">
             {/* Чистая плавающая шапка-пилюля */}
           <header className="sticky top-2.5 sm:top-4 z-30 px-2.5 sm:px-6 lg:px-10 pointer-events-none">
-            <div className="pointer-events-auto max-w-[1160px] w-full mx-auto py-1.5 sm:py-2 px-3 sm:px-4 rounded-full bg-white/95 backdrop-blur-md border border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.05)] flex items-center justify-between gap-1.5 sm:gap-5 overflow-hidden">
-              <div className="flex items-center gap-1.5 sm:gap-4 min-w-0 flex-1 overflow-hidden">
+            <div className="pointer-events-auto max-w-[1320px] w-full mx-auto py-1.5 sm:py-2 px-3 sm:px-4 rounded-full bg-white/95 backdrop-blur-md border border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.05)] flex items-center justify-between gap-1.5 sm:gap-3 overflow-hidden">
+              <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
                 <Link
                   href="/"
                   className="miniapp-hide-brand pl-0.5 sm:pl-2 text-[13px] sm:text-[15px] font-semibold tracking-tight text-[#111111] shrink-0 hover:opacity-75 transition-opacity"
@@ -103,7 +103,7 @@ export default async function RootLayout({
                   />
                 )}
 
-                <nav className="hidden md:flex items-center gap-1 text-[13px] font-normal text-black/60 overflow-x-auto">
+                <nav className="hidden md:flex items-center gap-0.5 text-[13px] font-normal text-black/60 overflow-x-auto no-scrollbar">
                   {user?.role === "WORKER" && (
                     <>
                       <PillLink href="/feed">Поиск смен</PillLink>
@@ -199,7 +199,7 @@ export default async function RootLayout({
 
             {/* Компактная навигация для мобильных и Mini Apps */}
             {user && (
-              <nav className="pointer-events-auto md:hidden mt-1.5 max-w-[1160px] mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5 py-0.5 text-[12px] font-medium text-black/65">
+              <nav className="pointer-events-auto md:hidden mt-1.5 max-w-[1320px] mx-auto flex flex-wrap items-center gap-1.5 px-0.5 py-0.5 text-[11.5px] font-medium text-black/65">
                 {user.role === "WORKER" && (
                   <>
                     <MobileNavLink href="/feed">Поиск смен</MobileNavLink>

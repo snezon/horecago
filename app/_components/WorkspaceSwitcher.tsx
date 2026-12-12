@@ -211,7 +211,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
         ref={btnRef}
         type="button"
         onClick={() => setMenuOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#F4F4F5] hover:bg-black/[0.07] text-[#111111] text-[12px] font-medium transition-colors min-w-0 max-w-[126px] sm:max-w-[210px]"
+        className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#F4F4F5] hover:bg-black/[0.07] text-[#111111] text-[12px] font-medium transition-colors min-w-0 max-w-[164px] sm:max-w-[185px]"
         title="Переключить или создать организацию"
       >
         {active && iconFor(active.orgType)}
@@ -520,7 +520,7 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                     required
-                    placeholder="Например: COSMOS-4821"
+                    placeholder="Например: HORECA-4821"
                     className="input !text-sm uppercase"
                   />
                 </div>

@@ -495,20 +495,27 @@ export default async function HotelSettingsPage({
             }))}
             invites={activeInvites
               .filter((i) => i.usedCount < i.maxUses)
-              .map((i) => ({
-                id: i.id,
-                token: i.token,
-                roleLabel: roleLabels[i.role] ?? i.role,
-                department: i.department,
-                usedCount: i.usedCount,
-                maxUses: i.maxUses,
-                expiresAtLabel: i.expiresAt.toLocaleDateString("ru-RU", {
-                  day: "numeric",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
-              }))}
+              .map((i) => {
+                const iPerms = parsePermissions(i.permissions);
+                const label =
+                  i.role === "MANAGER" && iPerms.length === 1 && iPerms[0] === "SECURITY"
+                    ? "Служба безопасности (СБ)"
+                    : roleLabels[i.role] ?? i.role;
+                return {
+                  id: i.id,
+                  token: i.token,
+                  roleLabel: label,
+                  department: i.department,
+                  usedCount: i.usedCount,
+                  maxUses: i.maxUses,
+                  expiresAtLabel: i.expiresAt.toLocaleDateString("ru-RU", {
+                    day: "numeric",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
+                };
+              })}
             rolePresets={Object.entries(ROLE_PRESETS).map(([key, p]) => ({
               key,
               label: p.label,
@@ -753,25 +760,36 @@ export default async function HotelSettingsPage({
                   placeholder="Услуга для УПД (напр. Услуги по приготовлению пищи)"
                   className="input !py-2 text-sm"
                 />
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    name="baseHourlyRate"
-                    type="number"
-                    min={100}
-                    defaultValue={550}
-                    required
-                    placeholder="₽/час"
-                    className="input !py-2 text-sm"
-                  />
-                  <input
-                    name="urgentMultiplier"
-                    type="number"
-                    step="0.1"
-                    min={1}
-                    defaultValue={2.5}
-                    placeholder="Коэф. срочн."
-                    className="input !py-2 text-sm"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                  <div>
+                    <label className="block text-[11px] font-medium text-black/60 mb-1">
+                      Базовая ставка, ₽/час
+                    </label>
+                    <input
+                      name="baseHourlyRate"
+                      type="number"
+                      min={100}
+                      step={1}
+                      defaultValue={550}
+                      required
+                      placeholder="₽/час"
+                      className="input !py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-black/60 mb-1">
+                      Коэф. срочности
+                    </label>
+                    <input
+                      name="urgentMultiplier"
+                      type="number"
+                      step="0.1"
+                      min={1}
+                      defaultValue={2.5}
+                      placeholder="2.5"
+                      className="input !py-2 text-sm"
+                    />
+                  </div>
                   <button className="btn-primary !py-2 text-sm">Сохранить</button>
                 </div>
               </form>

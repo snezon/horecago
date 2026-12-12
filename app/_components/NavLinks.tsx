@@ -44,7 +44,7 @@ export function PillLink({
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`px-3.5 py-1.5 rounded-full transition-colors whitespace-nowrap shrink-0 ${
+      className={`px-2.5 xl:px-3 py-1.5 rounded-full transition-colors whitespace-nowrap shrink-0 ${
         active
           ? "bg-[#EEF2FF] text-[#4338CA] font-medium"
           : "text-black/60 hover:bg-black/[0.05] hover:text-black"
@@ -87,7 +87,7 @@ export function MobileNavLink({
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`px-3 py-1 rounded-full whitespace-nowrap transition-colors shrink-0 ${
+      className={`px-2.5 py-1 rounded-full whitespace-nowrap transition-colors shrink-0 ${
         active
           ? "bg-[#EEF2FF] border border-[#C7D2FE] text-[#4338CA] font-semibold shadow-[0_2px_10px_rgba(79,70,229,0.1)]"
           : "bg-white/95 border border-black/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.04)] text-[#111111]/75 hover:text-[#111111]"

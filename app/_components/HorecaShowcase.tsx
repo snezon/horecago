@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ConsultationForm } from "./ConsultationForm";
-import { MapPin, ArrowUp, FileText, Sparkles, Check } from "lucide-react";
+import { MapPin, ArrowUp, FileText, Users, Check } from "lucide-react";
 
 export function HorecaShowcase() {
   return (
@@ -52,7 +52,7 @@ export function HorecaShowcase() {
             <div className="absolute left-[88px] top-[52px] w-[144px] bg-gradient-to-br from-[#4B49F7] to-[#2F2CE0] text-white rounded-2xl p-3.5 shadow-[0_16px_36px_rgba(63,61,245,0.32)] transition-transform duration-300 group-hover:-translate-y-2 z-10">
               <div className="flex justify-end mb-2">
                 <span className="w-6 h-6 rounded-full bg-white text-[#3F3DF5] flex items-center justify-center">
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Users className="w-3.5 h-3.5" />
                 </span>
               </div>
               <div className="text-[10px] text-white/70">#2</div>

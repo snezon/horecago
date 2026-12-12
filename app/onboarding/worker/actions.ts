@@ -42,6 +42,13 @@ export async function saveWorkerOnboarding(formData: FormData) {
     }
   }
   const inn = normalizeDigits(String(formData.get("inn") ?? ""), 12) || null;
+  if (inn && !validateRussianInn(inn)) {
+    redirect(
+      fromProfile
+        ? "/profile?edit=1&error=invalid_inn#payout-requisites"
+        : "/onboarding/worker?error=invalid_inn",
+    );
+  }
   const birthDate = String(formData.get("birthDate") ?? "").trim().slice(0, 10) || null;
   const passportSeries = normalizeDigits(String(formData.get("passportSeries") ?? ""), 4) || null;
   const passportNumber = normalizeDigits(String(formData.get("passportNumber") ?? ""), 6) || null;

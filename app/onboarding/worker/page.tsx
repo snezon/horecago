@@ -35,8 +35,13 @@ export default async function WorkerOnboardingPage({
       </div>
 
       {searchParams.error === "consent" && (
-        <div className="mb-4 text-sm text-red-600">
+        <div className="mb-4 rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-[#111111]">
           Без согласия на обработку персональных данных профиль сохранить нельзя.
+        </div>
+      )}
+      {searchParams.error === "invalid_inn" && (
+        <div className="mb-4 rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-[#111111]">
+          Проверьте ИНН — он должен содержать 12 цифр и корректную контрольную сумму ФНС.
         </div>
       )}
 

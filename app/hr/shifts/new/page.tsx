@@ -133,7 +133,7 @@ export default async function NewShiftPage({
           ))}
         </datalist>
 
-        <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-ink-100">
+        <div className="grid sm:grid-cols-3 gap-4 pt-2 border-t border-ink-100">
           <div>
             <label className="label">Подразделение / ЦФО (для 1С и УПД)</label>
             <input
@@ -148,7 +148,24 @@ export default async function NewShiftPage({
             </p>
           </div>
           <div>
-            <label className="label">Требуемый грейд исполнителя *</label>
+            <label className="label">Тарифный грейд (для УПД / 1С)</label>
+            <input
+              name="gradeName"
+              list="shift-grades-list"
+              defaultValue={
+                source?.gradeId
+                  ? (grades.find((g) => g.id === source.gradeId)?.name ?? "")
+                  : ""
+              }
+              placeholder="Выберите или введите (напр. G2 Опытный)"
+              className="input"
+            />
+            <p className="text-[11px] text-ink-400 mt-1">
+              Опционально: можно выбрать из справочника или вписать новый грейд вручную.
+            </p>
+          </div>
+          <div>
+            <label className="label">Требуемый уровень опыта *</label>
             <select
               name="requiredGrade"
               defaultValue={defaults?.requiredGrade ?? "NOVICE"}
@@ -162,7 +179,7 @@ export default async function NewShiftPage({
               ))}
             </select>
             <p className="text-[11px] text-ink-400 mt-1">
-              Откликнуться смогут исполнители с выбранным уровнем опыта по этой специальности или выше.
+              Откликнуться смогут исполнители с выбранным уровнем опыта или выше.
             </p>
           </div>
         </div>

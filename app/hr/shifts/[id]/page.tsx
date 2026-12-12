@@ -564,7 +564,7 @@ export default async function HRShiftPage({
               <label className="label">Описание *</label>
               <textarea name="description" required defaultValue={shift.description} className="input min-h-[100px]" />
             </div>
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className="grid sm:grid-cols-3 gap-3">
               <div>
                 <label className="label">Подразделение / ЦФО</label>
                 <input
@@ -576,7 +576,17 @@ export default async function HRShiftPage({
                 />
               </div>
               <div>
-                <label className="label">Требуемый грейд</label>
+                <label className="label">Тарифный грейд (УПД / 1С)</label>
+                <input
+                  name="gradeName"
+                  list="edit-shift-grades"
+                  defaultValue={shift.grade?.name ?? ""}
+                  placeholder="Выберите или введите новый грейд"
+                  className="input"
+                />
+              </div>
+              <div>
+                <label className="label">Требуемый уровень опыта</label>
                 <select
                   name="requiredGrade"
                   defaultValue={shift.requiredGrade ?? ""}
@@ -730,6 +740,11 @@ export default async function HRShiftPage({
                                 <ShieldCheck className="w-3 h-3" /> Допущен СБ
                               </span>
                             )}
+                            {(!clearance || clearance.sbStatus === "PENDING") && (
+                              <span className="badge-warning inline-flex items-center gap-1">
+                                На проверке СБ
+                              </span>
+                            )}
                             {clearance?.sbStatus === "REVISION" && (
                               <span
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900"
@@ -812,25 +827,42 @@ export default async function HRShiftPage({
                       )}
                     </div>
                     {canManageAgencies && (
-                      <div className="flex gap-2 shrink-0">
-                        <form action={hireApplicant}>
-                          <input type="hidden" name="appId" value={a.id} />
-                          <input
-                            type="hidden"
-                            name="expectedQuotedHourlyRate"
-                            value={a.quotedHourlyRate ?? ""}
-                          />
-                          <button className="btn-accent">
-                            <CheckCircle2 className="w-4 h-4" />
-                            Подтвердить
-                          </button>
-                        </form>
-                        <form action={rejectApplicant}>
-                          <input type="hidden" name="appId" value={a.id} />
-                          <button className="btn-secondary" title="Отклонить">
-                            <X className="w-4 h-4" />
-                          </button>
-                        </form>
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <div className="flex gap-2">
+                          <form action={hireApplicant}>
+                            <input type="hidden" name="appId" value={a.id} />
+                            <input
+                              type="hidden"
+                              name="expectedQuotedHourlyRate"
+                              value={a.quotedHourlyRate ?? ""}
+                            />
+                            <button
+                              disabled={
+                                clearance?.sbStatus === "REJECTED" ||
+                                clearance?.sbStatus === "REVISION" ||
+                                clearance?.listStatus === "BLACKLIST"
+                              }
+                              className="btn-accent disabled:opacity-45 disabled:cursor-not-allowed"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              Подтвердить
+                            </button>
+                          </form>
+                          <form action={rejectApplicant}>
+                            <input type="hidden" name="appId" value={a.id} />
+                            <button className="btn-secondary" title="Отклонить">
+                              <X className="w-4 h-4" />
+                            </button>
+                          </form>
+                        </div>
+                        {(!clearance || clearance.sbStatus === "PENDING") && ctx.can("SECURITY") && (
+                          <Link
+                            href="/hr/security"
+                            className="text-[11px] text-black/50 hover:text-[#111111] underline underline-offset-2"
+                          >
+                            Проверить в СБ перед наймом →
+                          </Link>
+                        )}
                       </div>
                     )}
                   </div>

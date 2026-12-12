@@ -177,7 +177,7 @@ export default async function HotelFinancePage({
             <span>
               Счёт <b>{createdInvoice.invoiceNumber}</b> на{" "}
               <b>{formatRub(createdInvoice.amountRub)} ₽</b> создан (к зачислению на кошелёк:{" "}
-              <b>{formatRub(Math.round(calculateDepositInvoiceBreakdown(createdInvoice.amountRub).workerPayoutAmount))} ₽</b>
+              <b>{formatRub(calculateDepositInvoiceBreakdown(createdInvoice.amountRub).workerPayoutAmount)} ₽</b>
               ). После оплаты с р/с или по QR-коду баланс пополняется автоматически в течение 1–5 минут после проведения платежа банком.
             </span>
           </div>
@@ -392,16 +392,16 @@ export default async function HotelFinancePage({
               type="date"
               name="from"
               defaultValue={fromStr}
-              className="rounded-lg border border-black/15 bg-white px-2.5 py-1 text-xs text-[#111111]"
+              className="!w-36 rounded-lg border border-black/15 bg-white px-2.5 py-1 text-xs text-[#111111]"
             />
             <span className="text-black/35">—</span>
             <input
               type="date"
               name="to"
               defaultValue={toStr}
-              className="rounded-lg border border-black/15 bg-white px-2.5 py-1 text-xs text-[#111111]"
+              className="!w-36 rounded-lg border border-black/15 bg-white px-2.5 py-1 text-xs text-[#111111]"
             />
-            <button className="rounded-lg bg-black/[0.06] hover:bg-black/[0.1] px-2.5 py-1 text-xs font-medium text-[#111111] transition-colors">
+            <button className="rounded-lg bg-black/[0.06] hover:bg-black/[0.1] px-2.5 py-1 text-xs font-medium text-[#111111] transition-colors shrink-0">
               Ок
             </button>
           </div>

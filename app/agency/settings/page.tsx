@@ -127,7 +127,7 @@ export default async function AgencySettingsPage({
           <span>Права владельца переданы. Вы переведены в роль Администратора с полным доступом к команде.</span>
         </div>
       )}
-      {pageError && (
+      {searchParams.error === "owner_only" && pageError && (
         <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-[#111111] flex items-center gap-2.5">
           <span className="w-1.5 h-1.5 rounded-full bg-[#111111] shrink-0" aria-hidden="true" />
           <span>{pageError}</span>
@@ -137,7 +137,7 @@ export default async function AgencySettingsPage({
       {/* Реквизиты для автоматических выплат (Т-Банк Бизнес API) и УПД */}
       <section
         id="requisites"
-        className="rounded-[24px] bg-white border border-black/[0.08] p-5 sm:p-6 shadow-[0_8px_28px_rgba(0,0,0,0.04)] space-y-5"
+        className="scroll-mt-24 rounded-[24px] bg-white border border-black/[0.08] p-5 sm:p-6 shadow-[0_8px_28px_rgba(0,0,0,0.04)] space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -157,6 +157,13 @@ export default async function AgencySettingsPage({
             </span>
           )}
         </div>
+
+        {pageError && searchParams.error !== "owner_only" && (
+          <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-xs sm:text-sm text-[#111111] flex items-center gap-2.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#111111] shrink-0" aria-hidden="true" />
+            <span>{pageError}</span>
+          </div>
+        )}
 
         {!requisitesStatus.ready && (
           <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-xs text-black/65 leading-relaxed">

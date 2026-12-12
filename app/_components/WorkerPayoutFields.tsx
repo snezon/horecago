@@ -7,7 +7,7 @@ import {
   WORKER_PAYOUT_BANKS,
   type WorkerPayoutMethod,
   type WorkerTaxStatus,
-} from "@/lib/domain/finance";
+} from "@/lib/domain/finance-shared";
 
 interface Props {
   initialTaxStatus: WorkerTaxStatus;

@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   MapPin,
   ShieldCheck,
-  Sparkles,
   Wallet,
 } from "lucide-react";
 import { prisma } from "@/lib/db";
@@ -117,7 +116,7 @@ export default async function ForWorkersPage() {
       {/* Hero / прямой фактологический ответ */}
       <header className="space-y-4">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
-          <Sparkles className="w-3.5 h-3.5" />
+          <CheckCircle2 className="w-3.5 h-3.5" />
           Для самозанятых (НПД) и ИП · Свободный график
         </div>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#111111]">

@@ -66,14 +66,14 @@ export function ConfirmForm({
       </span>
       <SubmitButton
         pendingLabel={pendingLabel}
-        className="rounded-full bg-[#BE123C] hover:bg-[#9F1239] text-white px-3 py-1 text-[11px] font-medium transition-colors disabled:opacity-55"
+        className="rounded-full bg-[#BE123C] hover:bg-[#9F1239] text-white px-3 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors disabled:opacity-55"
       >
         Подтвердить
       </SubmitButton>
       <button
         type="button"
         onClick={() => setConfirming(false)}
-        className="rounded-full border border-black/15 bg-white px-2.5 py-1 text-[11px] text-black/65 hover:text-[#111111]"
+        className="rounded-full border border-black/15 bg-white px-2.5 py-1 text-[11px] text-black/65 hover:text-[#111111] whitespace-nowrap shrink-0"
       >
         Отмена
       </button>

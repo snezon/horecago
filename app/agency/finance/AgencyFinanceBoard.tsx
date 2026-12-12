@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileCode2, FileSpreadsheet, Building2 } from "lucide-react";
 import { formatRub } from "@/lib/datetime";
@@ -222,7 +223,7 @@ export function AgencyFinanceBoard({
 
       {/* Плоские табы + фильтры */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-black/[0.08]">
-        <div className="flex items-center gap-6 overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-x-5 sm:gap-x-6 gap-y-1">
           {(
             [
               { key: "payouts", label: "Выплаты по отелям", count: hotels.length },
@@ -287,8 +288,16 @@ export function AgencyFinanceBoard({
       {/* ВКЛАДКА 1: ВЫПЛАТЫ ПО ОТЕЛЯМ (Начислено · Оплачено · К выплате · Статус) */}
       {tab === "payouts" &&
         (hotels.length === 0 ? (
-          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center text-sm font-light text-black/55">
-            Нет подключённых отелей для расчёта выплат.
+          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center space-y-3">
+            <p className="text-sm font-light text-black/60">
+              Выплаты и сверки появятся после закрытия смен ваших сотрудников.
+            </p>
+            <Link
+              href="/agency/shifts"
+              className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-5 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+            >
+              Открыть смены
+            </Link>
           </div>
         ) : (
           <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
@@ -474,8 +483,16 @@ export function AgencyFinanceBoard({
       {/* ВКЛАДКА 3: ДОКУМЕНТЫ И УПД */}
       {tab === "documents" &&
         (hotels.length === 0 ? (
-          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center text-sm font-light text-black/55">
-            Закрывающие документы появятся после подключения отеля.
+          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center space-y-3">
+            <p className="text-sm font-light text-black/60">
+              Закрывающие документы и УПД появятся после первых смен с отелями.
+            </p>
+            <Link
+              href="/agency/shifts"
+              className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-5 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+            >
+              Открыть смены
+            </Link>
           </div>
         ) : (
           <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">

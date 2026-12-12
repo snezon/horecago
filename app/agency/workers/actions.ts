@@ -15,6 +15,7 @@ import { geocodeAddress } from "@/lib/domain/geo";
 import { cityKeyOf } from "@/lib/domain/city";
 import { reindexWorker } from "@/lib/domain/worker-index";
 import { isAdmin } from "@/lib/domain/access";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { notify } from "@/lib/domain/notify";
 import { isAgencyPlaceholderEmail, isSyntheticEmail, parseCoord } from "@/lib/format";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -46,7 +47,7 @@ function parseWorkerFormData(formData: FormData) {
  * и сохранением адреса места жительства + координат для гео-подбора.
  */
 export async function addAgencyWorker(formData: FormData) {
-  const { agencyId } = await requireAgencyContext();
+  const { user, agencyId } = await requireAgencyContext();
 
   const rl = checkRateLimit({
     key: `agency-worker-add:${agencyId}`,
@@ -118,13 +119,17 @@ export async function addAgencyWorker(formData: FormData) {
     }
   }
   if (worker && !activeForThisAgency) {
-    // SEC-4: неверифицированное агентство не может пробивать и слать запросы существующим пользователям платформы
-    const agencyOrg = await prisma.org.findUnique({
-      where: { id: agencyId },
-      select: { name: true, verified: true },
-    });
-    if (!agencyOrg?.verified) {
-      redirect("/agency/workers?error=verification_required");
+    // SEC-4: аккаунт без подтверждённой почты/верификации организации не может рассылать запросы существующим пользователям.
+    // При подтверждённой почте (или org.verified) разрешаем слепой запрос согласия 152-ФЗ — ПДн скрыты в PENDING до согласия.
+    const [agencyOrg, canRequestConsent] = await Promise.all([
+      prisma.org.findUnique({
+        where: { id: agencyId },
+        select: { name: true, verified: true },
+      }),
+      canAccessSensitiveWorkerPii(user.id, agencyId),
+    ]);
+    if (!canRequestConsent) {
+      redirect("/agency/workers?error=unverified_email");
     }
     // Если работник ранее явно отозвал согласие (<7 дней назад), не спамим повторным запросом
     const sevenDaysMs = 7 * 86_400_000;

@@ -18,6 +18,7 @@ import { notify } from "@/lib/domain/notify";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
 import { isAgencyPlaceholderEmail, normalizePhone, parseCoord } from "@/lib/format";
+import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { grossRateFromProviderNet, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 import { assessAgencyPayoutRequisites } from "@/lib/domain/agency-requisites";
 
@@ -182,7 +183,7 @@ async function submitExistingWorkerToShift(params: {
  * - фиксирует предложенную ставку `quotedHourlyRate` для сравнения у HR отеля.
  */
 export async function submitAgencyCandidate(formData: FormData) {
-  const { agencyId } = await requireAgencyContext();
+  const { user, agencyId } = await requireAgencyContext();
 
   // Жёсткий гейт: без заполненных реквизитов для автоматических выплат по API Т-Банка
   // HR-агентство не может предлагать сотрудников на смены отелей.
@@ -354,12 +355,8 @@ export async function submitAgencyCandidate(formData: FormData) {
         }
       }
       if (existingWorker && !isAlreadyOurs) {
-        // SEC-4: неверифицированное агентство не может пробивать и приглашать чужих пользователей платформы
-        const agencyOrg = await prisma.org.findUnique({
-          where: { id: agencyId },
-          select: { name: true, verified: true },
-        });
-        if (!agencyOrg?.verified) {
+        // SEC-4: аккаунт без подтверждённой почты/верификации организации не может рассылать запросы существующим пользователям
+        if (!(await canAccessSensitiveWorkerPii(user.id, agencyId))) {
           redirect("/agency/shifts?error=missing_worker");
         }
         const sevenDaysMs = 7 * 86_400_000;
@@ -406,6 +403,8 @@ export async function submitAgencyCandidate(formData: FormData) {
           emailVerifiedAt: null,
           workerProfile: {
             create: {
+              city: shift.city || "Москва",
+              cityKey: cityKeyOf(shift.city || "Москва"),
               isLookingForWork: false,
               hasMedBook: Boolean(medBookNumber),
             },

@@ -237,7 +237,7 @@ export default async function WorkerFinancePage({
 
       {/* История начислений */}
       <section className="space-y-4">
-        <div className="flex items-center gap-6 border-b border-black/[0.08] overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-x-5 sm:gap-x-6 gap-y-1 border-b border-black/[0.08]">
           {(
             [
               { key: "all" as const, label: "Все начисления", count: rows.length },

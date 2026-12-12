@@ -58,6 +58,13 @@ export async function POST(req: NextRequest) {
   }
 
   const ext = (path.extname(file.name) || "").toLowerCase();
+  if (ext === ".heic" || ext === ".heif") {
+    return failUpload(
+      req,
+      "Формат HEIC не отображается в большинстве браузеров — загрузите фото в JPG, PNG или WEBP",
+      400,
+    );
+  }
   const buf = Buffer.from(await file.arrayBuffer());
   if (!matchesFileMagic(buf, ext)) {
     return failUpload(req, "Файл не является корректным изображением", 400);

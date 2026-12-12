@@ -182,7 +182,13 @@ function RegisterForm() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@hotel.ru"
+                placeholder={
+                  role === "WORKER"
+                    ? "you@example.com"
+                    : role === "AGENCY"
+                      ? "hr@agency.ru"
+                      : "you@hotel.ru"
+                }
                 autoComplete="email"
                 className="input !pl-10 !text-sm"
               />
@@ -216,7 +222,7 @@ function RegisterForm() {
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="Опционально"
-                className="input !pl-10 !text-sm font-mono uppercase tracking-wider"
+                className="input !pl-10 !text-sm font-mono uppercase placeholder:normal-case placeholder:font-sans placeholder:tracking-normal tracking-wider"
               />
             </div>
             {joinCode.trim().length > 0 && (

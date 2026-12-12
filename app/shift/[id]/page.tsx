@@ -254,7 +254,20 @@ export default async function ShiftPage({
             })}${shift.paymentNote ? " " + shift.paymentNote : ""}`}
             bold
           />
-          <InfoRow icon={<MapPin className="w-4 h-4 text-ink-400" />} label="Адрес" value={shift.address} />
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-ink-50/70">
+            <div className="mt-0.5"><MapPin className="w-4 h-4 text-ink-400" /></div>
+            <div className="min-w-0">
+              <div className="text-xs text-ink-500">Адрес</div>
+              <a
+                href={`https://yandex.ru/maps/?text=${encodeURIComponent([shift.city, shift.address].filter(Boolean).join(", "))}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm text-ink-800 hover:text-[#4F46E5] underline underline-offset-2 decoration-black/20 hover:decoration-[#4F46E5] transition-colors"
+              >
+                {shift.address}
+              </a>
+            </div>
+          </div>
         </div>
 
         <ShiftPerksBadges shift={shift} />

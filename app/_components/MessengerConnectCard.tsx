@@ -4,6 +4,7 @@ import { isSyntheticEmail } from "@/lib/format";
 import { issueMessengerLinkToken } from "@/lib/domain/messenger-link";
 import { unlinkMessengerAction } from "@/app/profile/actions";
 import { ConfirmForm } from "@/components/ui/ConfirmForm";
+import { ResendVerification } from "@/app/_components/ResendVerification";
 
 interface Props {
   userId: string;
@@ -56,8 +57,9 @@ export async function MessengerConnectCard({
       </div>
 
       {needsEmailVerification && (
-        <div className="rounded-2xl bg-[#FEF3C7] px-3.5 py-2.5 text-xs text-[#92400E]">
-          Подтвердите адрес электронной почты, чтобы подключить уведомления в Telegram и MAX.
+        <div className="rounded-2xl bg-[#F4F4F5] px-3.5 py-2.5 text-xs text-black/70 flex flex-wrap items-center justify-between gap-2.5">
+          <span>Подтвердите адрес электронной почты, чтобы подключить уведомления в Telegram и MAX.</span>
+          <ResendVerification compact />
         </div>
       )}
 

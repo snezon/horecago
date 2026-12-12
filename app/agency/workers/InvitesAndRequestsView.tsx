@@ -34,7 +34,7 @@ export function InvitesAndRequestsView({
     <div className="space-y-4">
       {pendingRequests.length > 0 && (
         <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-          <div className="grid grid-cols-1 md:grid-cols-[1.6fr_1fr_1fr_auto] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+          <div className="hidden md:grid md:grid-cols-[1.6fr_1fr_1fr_auto] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
             <span>Сотрудник (уже есть в Horeca.tech)</span>
             <span>Запрос отправлен</span>
             <span>Статус</span>
@@ -101,7 +101,7 @@ export function InvitesAndRequestsView({
 
       {invites.length > 0 && (
         <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-          <div className="grid grid-cols-[1.5fr_0.9fr_0.9fr_auto] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+          <div className="hidden md:grid md:grid-cols-[1.5fr_0.9fr_0.9fr_auto] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
             <span>Email-приглашение</span>
             <span>Отправлено</span>
             <span>Статус</span>
@@ -111,7 +111,7 @@ export function InvitesAndRequestsView({
             {invites.map((inv) => (
               <div
                 key={inv.id}
-                className="grid grid-cols-[1.5fr_0.9fr_0.9fr_auto] gap-3 items-center px-5 py-3.5 text-sm"
+                className="grid grid-cols-1 md:grid-cols-[1.5fr_0.9fr_0.9fr_auto] gap-2 md:gap-3 items-start md:items-center px-5 py-3.5 text-sm"
               >
                 <span className="font-medium text-[#111111] truncate">{inv.email}</span>
                 <span className="text-xs font-light text-black/50">{inv.createdAtLabel}</span>

@@ -13,6 +13,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { loadHotelSecurityQueue } from "@/lib/services/hr-security";
@@ -37,9 +38,21 @@ export default async function SecurityQueuePage({
 
   const canSeePii = await canAccessSensitiveWorkerPii(user.id, ctx.org.id);
   if (!canSeePii) {
+    const pendingCount = await prisma.workerOrgClearance.count({
+      where: { orgId: ctx.org.id, sbStatus: "PENDING" },
+    });
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
-        <h1 className="text-2xl font-bold text-ink-900">Допуски и проверка СБ</h1>
+        <div>
+          <div className="text-xs font-light text-black/45 mb-1">Допуски СБ и документы</div>
+          <h1 className="text-2xl font-medium text-[#111111]">Проверка СБ и допуски на объект</h1>
+        </div>
+        {pendingCount > 0 && (
+          <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-[#111111]">
+            В очереди СБ сейчас <b className="font-semibold">{pendingCount}</b> кандидат(ов).
+            Чтобы открыть анкеты, сканы документов (152-ФЗ) и выгрузку Excel, подтвердите рабочую почту по ссылке из письма.
+          </div>
+        )}
         <ContactsLocked />
       </div>
     );

@@ -1,18 +1,29 @@
 import Link from "next/link";
-import { Building2, CheckCircle2, AlertTriangle } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { parsePermissions } from "@/lib/domain/permissions";
 import { acceptOrgInviteAction, openMemberOrgAction } from "./actions";
 import { JoinAuthForm } from "./JoinAuthForm";
 
 export const dynamic = "force-dynamic";
 
-const ROLE_LABELS: Record<string, string> = {
-  OWNER: "Владелец",
-  ADMIN: "Администратор",
-  MANAGER: "Менеджер / HR",
-  SUPERVISOR: "Супервайзер смены",
-};
+function inviteRoleLabel(role: string, orgType: string, permissionsJson: string | null): string {
+  const perms = parsePermissions(permissionsJson);
+  if (role === "MANAGER" && perms.length === 1 && perms[0] === "SECURITY") {
+    return "Служба безопасности (СБ)";
+  }
+  if (role === "MANAGER" && orgType === "AGENCY") {
+    return "Менеджер / рекрутер";
+  }
+  const map: Record<string, string> = {
+    OWNER: "Владелец",
+    ADMIN: "Администратор",
+    MANAGER: "Менеджер / HR",
+    SUPERVISOR: "Супервайзер смены",
+  };
+  return map[role] ?? role;
+}
 
 export default async function JoinOrgInvitePage({
   params,
@@ -41,12 +52,8 @@ export default async function JoinOrgInvitePage({
   const isInvalid = !invite || (!existingMembership && (isExpired || isExhausted));
 
   return (
-    <div className="max-w-md mx-auto py-8 sm:py-14">
-      <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.05)] p-7 sm:p-8 space-y-6">
-        <div className="w-11 h-11 rounded-2xl bg-[#EEF2FF] text-[#4338CA] flex items-center justify-center">
-          <Building2 className="w-5 h-5" />
-        </div>
-
+    <div className="max-w-md mx-auto px-4 py-8 sm:py-14">
+      <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.05)] p-6 sm:p-8 space-y-6">
         {isInvalid ? (
           <div className="space-y-4">
             <h1 className="text-2xl font-medium tracking-[-0.02em] text-[#111111]">
@@ -76,15 +83,17 @@ export default async function JoinOrgInvitePage({
                 Приглашение в {invite.org.name}
               </h1>
               <p className="text-sm font-light text-black/55 leading-relaxed">
-                Роль: <span className="font-medium text-[#111111]">{ROLE_LABELS[invite.role] ?? invite.role}</span>
+                Роль:{" "}
+                <span className="font-medium text-[#111111]">
+                  {inviteRoleLabel(invite.role, invite.org.type, invite.permissions)}
+                </span>
                 {invite.department ? ` · ${invite.department}` : ""}
               </p>
             </div>
 
             {searchParams.error && (
-              <div className="rounded-2xl bg-[#FFF1F2] px-4 py-3 text-xs text-[#9F1239] flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{searchParams.error}</span>
+              <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-xs text-[#111111]">
+                {searchParams.error}
               </div>
             )}
 
