@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
+import { calculateDepositInvoiceBreakdown, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 import {
   commissionUpdNumber,
   decodeDiadocBuffer,
@@ -8,19 +8,19 @@ import {
 } from "@/lib/domain/diadoc-upd";
 import { getPlatformSignatureAssets } from "@/lib/domain/platform-requisites";
 
-describe("commission UPD on wallet deposit", () => {
-  it("computes 10% commission and 5% VAT (5/105) without rounding drift", () => {
+describe("commission UPD (5% commission + 5/105 VAT)", () => {
+  it("computes 5% commission and 5% VAT (5/105) without rounding drift", () => {
     for (const amount of [100, 1000, 12345, 100000, 250000]) {
-      const b = calculateDepositInvoiceBreakdown(amount);
+      const b = calculateDepositInvoiceBreakdown(amount, PLATFORM_COMMISSION_PCT);
       expect(b.workerPayoutAmount + b.commissionAmount).toBeCloseTo(amount, 2);
       expect(b.commissionWithoutVat + b.commissionVatAmount).toBeCloseTo(b.commissionAmount, 2);
     }
 
-    const b1000 = calculateDepositInvoiceBreakdown(1000);
-    expect(b1000.workerPayoutAmount).toBe(900);
-    expect(b1000.commissionAmount).toBe(100);
-    expect(b1000.commissionVatAmount).toBe(4.76);
-    expect(b1000.commissionWithoutVat).toBe(95.24);
+    const b1000 = calculateDepositInvoiceBreakdown(1000, PLATFORM_COMMISSION_PCT);
+    expect(b1000.workerPayoutAmount).toBe(950);
+    expect(b1000.commissionAmount).toBe(50);
+    expect(b1000.commissionVatAmount).toBe(2.38);
+    expect(b1000.commissionWithoutVat).toBe(47.62);
   });
 
   it("derives deterministic UPD number from deposit invoice number", () => {
@@ -29,7 +29,7 @@ describe("commission UPD on wallet deposit", () => {
   });
 
   it("generates valid FNS 5.03 XML for IP seller with 5% VAT and parses back cleanly", () => {
-    const b = calculateDepositInvoiceBreakdown(1000);
+    const b = calculateDepositInvoiceBreakdown(1000, PLATFORM_COMMISSION_PCT);
     const upd = generateCommissionUpdXml503({
       docNumber: commissionUpdNumber("DEP-20261211-3F6C"),
       docDate: new Date("2026-12-11T12:00:00Z"),
@@ -59,9 +59,9 @@ describe("commission UPD on wallet deposit", () => {
     expect(decoded).toContain('Функция="СЧФДОП"');
     expect(decoded).toContain('<СвИП ИННФЛ="310259579703"><ФИО Фамилия="Иванова" Имя="Снежана" Отчество="Игоревна" /></СвИП>');
     expect(decoded).toContain('НалСт="5%"');
-    expect(decoded).toContain('СтТовБезНДС="95.24"');
-    expect(decoded).toContain('<СумНал><СумНал>4.76</СумНал></СумНал>');
-    expect(decoded).toContain('СтТовУчНал="100.00"');
+    expect(decoded).toContain('СтТовБезНДС="47.62"');
+    expect(decoded).toContain('<СумНал><СумНал>2.38</СумНал></СумНал>');
+    expect(decoded).toContain('СтТовУчНал="50.00"');
     expect(decoded).toContain('НомерПРД="60d3496c-e45c-00ca"');
     expect(decoded).toContain('<Подписант СпосПодтПолном="1" ОснПолн="ОГРНИП 315313000011285 от 30.09.2015">');
 
@@ -73,7 +73,7 @@ describe("commission UPD on wallet deposit", () => {
     expect(parsed.docNumber).toBe("УПД-20261211-3F6C");
     expect(parsed.sellerInn).toBe("310259579703");
     expect(parsed.buyerInn).toBe("7707083893");
-    expect(parsed.subtotal).toBeCloseTo(95.24, 2);
-    expect(parsed.totalWithVat).toBeCloseTo(100, 2);
+    expect(parsed.subtotal).toBeCloseTo(47.62, 2);
+    expect(parsed.totalWithVat).toBeCloseTo(50, 2);
   });
 });

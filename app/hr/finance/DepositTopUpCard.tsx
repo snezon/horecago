@@ -96,16 +96,9 @@ export function DepositTopUpCard({
       {numericAmount > 0 && (
         <div className="rounded-xl bg-[#F4F4F5]/80 px-3.5 py-2.5 text-xs text-black/70 flex flex-wrap items-center gap-x-5 gap-y-1 tabular-nums">
           <span>
-            К зачислению на кошелёк (90%):{" "}
+            К зачислению на кошелёк (100%):{" "}
             <b className="text-[#111111]">{fmtRubExact(breakdown.workerPayoutAmount)} ₽</b>{" "}
-            <span className="text-black/45">(без НДС)</span>
-          </span>
-          <span>
-            Комиссия агента (10%):{" "}
-            <b className="text-[#111111]">{fmtRubExact(breakdown.commissionAmount)} ₽</b>{" "}
-            <span className="text-black/45">
-              (в т.ч. НДС {breakdown.commissionVatPct}% — {fmtRubExact(breakdown.commissionVatAmount)} ₽)
-            </span>
+            <span className="text-black/45">(без НДС · комиссия при пополнении 0%)</span>
           </span>
         </div>
       )}

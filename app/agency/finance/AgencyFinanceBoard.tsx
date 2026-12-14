@@ -159,7 +159,7 @@ export function AgencyFinanceBoard({
             Финансы и документы
           </h1>
           <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-            Выплаты поступают от Horeca.tech (комиссия 10% уже учтена в ставках смен по оферте). Статусы оплат синхронизируются автоматически по API банка / Jump.Finance.
+            Выплаты поступают от Horeca.tech (комиссия 5%, включая эквайринг, уже учтена в ставках смен по оферте). Статусы оплат синхронизируются автоматически по API банка / Jump.Finance.
           </p>
         </div>
 
@@ -203,7 +203,7 @@ export function AgencyFinanceBoard({
         </div>
 
         <div className="lg:px-6">
-          <div className="text-xs font-light text-black/50">Комиссия Horeca.tech (10%)</div>
+          <div className="text-xs font-light text-black/50">Комиссия Horeca.tech (5%)</div>
           <div className="text-2xl font-medium text-[#111111] mt-1 tabular-nums">
             {formatRub(totals.totalCommission)} ₽
           </div>

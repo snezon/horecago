@@ -188,7 +188,7 @@ model HotelAgencyLink {
   agencyOrgId    String
   contractNumber String?
   contractDate   String?  // Формат ДД.ММ.ГГГГ для УПД
-  commissionPct  Float    @default(10.0)
+  commissionPct  Float    @default(5.0)
   vatRate        Int      @default(22) // 0 | 5 | 7 | 20 | 22
   paymentDays    Int      @default(14)
   priority       Int      @default(1)

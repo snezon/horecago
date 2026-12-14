@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance-shared";
 
 export const URGENT_THRESHOLD_HOURS = 72;
 
@@ -339,9 +340,9 @@ export async function buildHotelTimesheet(params: {
 
     const link = app.agencyId ? linkByAgencyId.get(app.agencyId) : undefined;
     // Используем замороженный на момент найма финансовый снапшот (если есть),
-    // иначе откатываемся к текущему договору или единой агентской ставке платформы 10%.
+    // иначе откатываемся к текущему договору или единой агентской ставке платформы 5%.
     const vatRate = app.snapshotVatRate ?? link?.vatRate ?? 0;
-    const commissionPct = app.snapshotCommissionPct ?? link?.commissionPct ?? 10;
+    const commissionPct = app.snapshotCommissionPct ?? link?.commissionPct ?? PLATFORM_COMMISSION_PCT;
 
     const subtotal = roundMoney(actualHours * hourlyRate);
     const vatAmount = roundMoney((subtotal * vatRate) / 100);
@@ -398,8 +399,8 @@ export async function buildHotelTimesheet(params: {
     if (actualHours <= 0) continue;
 
     // Самостоятельные исполнители (не от HR-агентства) — агентская модель Horeca.tech:
-    // отель платит Horeca.tech ровно ставку смены (`subtotal`), платформа удерживает 10%,
-    // исполнитель получает 90% (`workerNetAmount`) через Jump.Finance и пробивает чек НПД на Horeca.tech.
+    // отель оплачивает 100% ставки смены (`subtotal`), платформа удерживает комиссию (5%) при выплате,
+    // исполнитель получает 95% (`workerNetAmount`) на карту / СБП через Jump.Finance (чек НПД на полную сумму смены).
     if (!app.agencyId) {
       const wp = app.worker.workerProfile;
       const directCommission = roundMoney((subtotal * commissionPct) / 100);

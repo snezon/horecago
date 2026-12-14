@@ -24,8 +24,8 @@ export async function adminLinkAgencyToHotel(formData: FormData) {
   const agencyOrgId = String(formData.get("agencyOrgId") ?? "").trim();
   const contractNumber = String(formData.get("contractNumber") ?? "").trim() || null;
   const contractDate = String(formData.get("contractDate") ?? "").trim() || null;
-  const rawComm = Number(String(formData.get("commissionPct") ?? "10").replace(",", "."));
-  const commissionPct = Number.isFinite(rawComm) ? Math.max(0, Math.min(30, rawComm)) : 10;
+  const rawComm = Number(String(formData.get("commissionPct") ?? "5").replace(",", "."));
+  const commissionPct = Number.isFinite(rawComm) ? Math.max(0, Math.min(30, rawComm)) : 5;
   const rawVat = Number(formData.get("vatRate") ?? 0);
   const vatRate = [0, 5, 7, 10, 20, 22].includes(rawVat) ? rawVat : 0;
   const rawPayDays = Number(formData.get("paymentDays") ?? 14);

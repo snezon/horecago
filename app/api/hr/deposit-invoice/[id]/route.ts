@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getHotelContext } from "@/lib/domain/permissions";
-import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
 import {
   getPlatformBankRequisites,
   getPlatformSignatureAssets,
@@ -57,8 +56,7 @@ export async function GET(
     .filter(Boolean)
     .join(", ");
 
-  const breakdown = calculateDepositInvoiceBreakdown(invoice.amountRub);
-  const purposeText = `Пополнение кошелька по счёту № ${invoice.invoiceNumber} от ${dateRu} по агентской оферте (транзит ${fmtMoney(breakdown.workerPayoutAmount)} руб. без НДС; вознаграждение ${fmtMoney(breakdown.commissionAmount)} руб., в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} руб.).`;
+  const purposeText = `Пополнение депозита по счёту № ${invoice.invoiceNumber} от ${dateRu} для расчётов за смены персонала по оферте Horeca.tech. Без НДС.`;
   const bankReq = getPlatformBankRequisites();
   const { signatureDataUri, fioDataUri } = getPlatformSignatureAssets();
   const tbankHeaderHtml = await renderTbankInvoiceHeaderHtml({
@@ -142,31 +140,23 @@ export async function GET(
       <tbody>
         <tr>
           <td>1</td>
-          <td>Транзитные средства на выплаты самозанятым исполнителям по агентской оферте (счёт № ${escHtml(invoice.invoiceNumber)} от ${escHtml(dateRu)}). Без НДС.</td>
+          <td>Пополнение депозита (транзитные средства на расчёты за смены персонала по агентской оферте Horeca.tech, счёт № ${escHtml(invoice.invoiceNumber)} от ${escHtml(dateRu)}). Без НДС.</td>
           <td class="num">1</td>
           <td>усл.</td>
-          <td class="num">${fmtMoney(breakdown.workerPayoutAmount)}</td>
-          <td class="num"><b>${fmtMoney(breakdown.workerPayoutAmount)}</b></td>
-        </tr>
-        <tr>
-          <td>2</td>
-          <td>Агентское вознаграждение (10% по оферте), в т.ч. НДС ${breakdown.commissionVatPct}% (${fmtMoney(breakdown.commissionVatAmount)} руб.).</td>
-          <td class="num">1</td>
-          <td>усл.</td>
-          <td class="num">${fmtMoney(breakdown.commissionAmount)}</td>
-          <td class="num"><b>${fmtMoney(breakdown.commissionAmount)}</b></td>
+          <td class="num">${fmtMoney(invoice.amountRub)}</td>
+          <td class="num"><b>${fmtMoney(invoice.amountRub)}</b></td>
         </tr>
       </tbody>
     </table>
 
     <div class="totals">
       <div><span>Итого:</span><b>${fmtMoney(invoice.amountRub)} ₽</b></div>
-      <div><span>В том числе НДС (${breakdown.commissionVatPct}% с комиссии):</span><b>${fmtMoney(breakdown.commissionVatAmount)} ₽</b></div>
+      <div><span>Без налога (НДС):</span><b>—</b></div>
       <div class="grand"><span>Всего к оплате:</span><span>${fmtMoney(invoice.amountRub)} ₽</span></div>
     </div>
 
     <div style="margin-top:14px;font-size:12px;">
-      Всего наименований 2, на сумму <b>${fmtMoney(invoice.amountRub)} руб.</b> (в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} руб.)
+      Всего наименований 1, на сумму <b>${fmtMoney(invoice.amountRub)} руб.</b> (без НДС)
     </div>
 
     <div class="sign">
@@ -180,7 +170,7 @@ export async function GET(
     </div>
 
     <div class="note">
-      <b>Автоматическое зачисление (1–5 мин):</b> после проведения оплаты <b>${fmtMoney(invoice.amountRub)} ₽</b> по счёту <b>${escHtml(invoice.invoiceNumber)}</b> на р/с ${escHtml(bankReq.accountNumber)} (${escHtml(bankReq.bankName)}) выписка проверяется каждую минуту — на кошелёк отеля автоматически зачисляется <b>${fmtMoney(breakdown.workerPayoutAmount)} ₽</b> (агентское вознаграждение 10% — ${fmtMoney(breakdown.commissionAmount)} ₽, в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} ₽, удерживается при пополнении).
+      <b>Автоматическое зачисление (1–5 мин):</b> после проведения оплаты <b>${fmtMoney(invoice.amountRub)} ₽</b> по счёту <b>${escHtml(invoice.invoiceNumber)}</b> на р/с ${escHtml(bankReq.accountNumber)} (${escHtml(bankReq.bankName)}) выписка проверяется каждую минуту — на кошелёк отеля автоматически зачисляется <b>100% суммы (${fmtMoney(invoice.amountRub)} ₽)</b> без комиссии при пополнении и без НДС.
     </div>
   </div>
 </body>

@@ -133,17 +133,17 @@ describe("Jump.Finance automated payout engine (НПД + ИП)", () => {
     expect(freshOrg.directBalanceRub).toBe(100);
     const freshApp = await prisma.application.findUniqueOrThrow({ where: { id: app.id } });
     expect(freshApp.payoutStatus).toBe("READY");
-    expect(freshApp.payoutError).toContain("900");
+    expect(freshApp.payoutError).toContain("1 000");
   });
 
-  it("списывает кошелёк, отправляет в Jump и по cron-опросу переводит в PAID с чеком", async () => {
-    const { org, app } = await seedClosedDirectShift({ walletRub: 1000, taxStatus: "IP" });
+  it("списывает 100% с кошелька отеля (1000 ₽), отправляет 950 ₽ в безопасном net-режиме и по cron переводит в PAID", async () => {
+    const { org, app } = await seedClosedDirectShift({ walletRub: 1200, taxStatus: "IP" });
 
     const mockFetch: typeof fetch = async (input, init) => {
       const url = String(input);
       if (init?.method === "POST" && url.endsWith("/payments")) {
         const body = JSON.parse(String(init.body));
-        expect(body.amount).toBe(900);
+        expect(body.amount).toBe(950);
         expect(body.contractor_id).toBe(777);
         return new Response(
           JSON.stringify({ item: { id: "jp-1001", status: { id: 3, code: "processing" } } }),
@@ -166,12 +166,15 @@ describe("Jump.Finance automated payout engine (НПД + ИП)", () => {
       return new Response("{}", { status: 404 });
     };
 
-    const dispatch = await dispatchJumpPayoutForApplication(app.id, { fetchImpl: mockFetch });
+    const dispatch = await dispatchJumpPayoutForApplication(app.id, {
+      fetchImpl: mockFetch,
+      withholdingMode: "net",
+    });
     expect(dispatch.outcome).toBe("DISPATCHED");
     expect(dispatch.jumpPaymentId).toBe("jp-1001");
 
     const afterDispatchOrg = await prisma.org.findUniqueOrThrow({ where: { id: org.id } });
-    expect(afterDispatchOrg.directBalanceRub).toBe(100); // 1000 - 900
+    expect(afterDispatchOrg.directBalanceRub).toBe(200); // 1200 - 1000 (100% gross с кошелька отеля)
 
     const sync = await runJumpPayoutSync({ fetchImpl: mockFetch });
     expect(sync.polledCount).toBe(1);
@@ -179,9 +182,39 @@ describe("Jump.Finance automated payout engine (НПД + ИП)", () => {
 
     const paidApp = await prisma.application.findUniqueOrThrow({ where: { id: app.id } });
     expect(paidApp.payoutStatus).toBe("PAID");
+    expect(paidApp.hotelWalletChargedRub).toBe(1000);
     expect(paidApp.jumpReceiptUrl).toBe("https://jump.finance/receipt/jp-1001");
     expect(paidApp.jumpBankCommissionRub).toBe(30);
     expect(paidApp.payoutError).toBeNull();
+  });
+
+  it("в режиме cabinet (удержание 5% настроено в кабинете Jump) передаёт полную сумму чека 1000 ₽", async () => {
+    const { org, app } = await seedClosedDirectShift({ walletRub: 1000, taxStatus: "NPD" });
+
+    let capturedAmount = 0;
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (init?.method === "POST" && url.endsWith("/payments")) {
+        const body = JSON.parse(String(init.body));
+        capturedAmount = body.amount;
+        return new Response(
+          JSON.stringify({ item: { id: "jp-cab-1", status: { id: 1, code: "paid" } } }),
+          { status: 201 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    const dispatch = await dispatchJumpPayoutForApplication(app.id, {
+      fetchImpl: mockFetch,
+      withholdingMode: "cabinet",
+    });
+    expect(dispatch.outcome).toBe("PAID");
+    expect(dispatch.amountRub).toBe(950);
+    expect(capturedAmount).toBe(1000);
+
+    const afterOrg = await prisma.org.findUniqueOrThrow({ where: { id: org.id } });
+    expect(afterOrg.directBalanceRub).toBe(0);
   });
 
   it("при ошибке Jump (например 403 / нет баланса) атомарно возвращает деньги в кошелёк отеля", async () => {

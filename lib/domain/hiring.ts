@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance-shared";
 import { effectiveHourlyRate } from "@/lib/domain/vms";
 
 export type HireResult =
@@ -159,7 +160,7 @@ export async function hireApplication(
           : null;
       const snapshotHourlyRate = effectiveHourlyRate(application, shift);
       const snapshotVatRate = link?.vatRate ?? 0;
-      const snapshotCommissionPct = link?.commissionPct ?? 10;
+      const snapshotCommissionPct = link?.commissionPct ?? PLATFORM_COMMISSION_PCT;
       const snapshotDepartmentName = shift.department?.name ?? "Без подразделения";
       const snapshotServiceName =
         shift.grade?.serviceName?.trim() || `Услуги персонала (${shift.position.name})`;

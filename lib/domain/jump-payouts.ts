@@ -274,9 +274,26 @@ async function resolveDefaultJumpBalanceId(
   }
 }
 
+export type JumpWithholdingMode = "net" | "cabinet";
+
+/**
+ * Режим передачи суммы в Jump.Finance (`POST /services/openapi/payments`):
+ * - `"cabinet"`: в кабинете Jump.Finance настроено постоянное «Удержание с Исполнителя» 5% —
+ *   передаём полную сумму смены (`hotelGrossRub`, напр. 1 000 ₽): Jump формирует чек НПД на 1 000 ₽,
+ *   удерживает 5% (50 ₽) и перечисляет исполнителю 950 ₽.
+ * - `"net"` (безопасный режим по умолчанию до включения удержания в кабинете Jump):
+ *   передаём нетто-сумму к зачислению на карту (`workerNetRub`, напр. 950 ₽), чтобы
+ *   исключить случайную переплату 100% до активации правила удержания в Jump.
+ */
+export function resolveJumpWithholdingMode(override?: JumpWithholdingMode): JumpWithholdingMode {
+  if (override === "cabinet" || override === "net") return override;
+  const raw = process.env.JUMP_WITHHOLDING_MODE?.trim().toLowerCase();
+  return raw === "cabinet" ? "cabinet" : "net";
+}
+
 /**
  * Автоматически отправляет выплату по закрытой смене прямого исполнителя (самозанятый / ИП)
- * в Jump.Finance, списывая сумму из кошелька отеля (`Org.directBalanceRub`).
+ * в Jump.Finance, списывая полную сумму смены (100%) из кошелька отеля (`Org.directBalanceRub`).
  *
  * Гарантии безопасности:
  * - Атомарное списание кошелька + переход `READY → PROCESSING` в одной транзакции (нельзя выплатить дважды).
@@ -288,10 +305,12 @@ export async function dispatchJumpPayoutForApplication(
   deps?: {
     fetchImpl?: typeof fetch;
     syncContractor?: typeof syncContractorToJump;
+    withholdingMode?: JumpWithholdingMode;
   },
 ): Promise<JumpPayoutDispatchResult> {
   const fetchFn = deps?.fetchImpl ?? fetch;
   const syncContractorFn = deps?.syncContractor ?? syncContractorToJump;
+  const withholdingMode = resolveJumpWithholdingMode(deps?.withholdingMode);
 
   const app = await prisma.application.findUnique({
     where: { id: applicationId },
@@ -328,8 +347,12 @@ export async function dispatchJumpPayoutForApplication(
   const hours = billableHoursOf(app, app.shift);
   const hotelRate = effectiveHourlyRate(app, app.shift);
   const commissionPct = app.snapshotCommissionPct ?? PLATFORM_COMMISSION_PCT;
+  // Отель пополняет кошелёк на 100% (0% при пополнении), поэтому при выплате списываем с кошелька полную сумму смены (100%),
+  // а исполнителю к зачислению на карту идёт сумма за вычетом комиссии платформы (5%).
+  const hotelGrossRub = Math.round(hours * hotelRate);
   const workerNetRub = Math.round(netAfterCommission(hours * hotelRate, commissionPct));
-  if (hours <= 0 || workerNetRub <= 0) {
+  const jumpRequestAmountRub = withholdingMode === "cabinet" ? hotelGrossRub : workerNetRub;
+  if (hours <= 0 || hotelGrossRub <= 0 || workerNetRub <= 0) {
     return { applicationId, outcome: "SKIPPED" };
   }
 
@@ -364,19 +387,19 @@ export async function dispatchJumpPayoutForApplication(
     return { applicationId, outcome: "JUMP_NOT_CONFIGURED" };
   }
 
-  // Атомарно проверяем баланс кошелька отеля, резервируем сумму и переводим смену в PROCESSING
+  // Атомарно проверяем баланс кошелька отеля (полная сумма смены 100%), резервируем сумму и переводим смену в PROCESSING
   const orgId = app.shift.org.id;
   const claimed = await prisma.$transaction(async (tx) => {
     const orgRow = await tx.org.findUnique({
       where: { id: orgId },
       select: { directBalanceRub: true },
     });
-    if (!orgRow || orgRow.directBalanceRub < workerNetRub) {
+    if (!orgRow || orgRow.directBalanceRub < hotelGrossRub) {
       await tx.application.updateMany({
         where: { id: app.id, payoutStatus: { in: ["PENDING", "READY"] } },
         data: {
           payoutStatus: "READY",
-          payoutError: `Ожидает пополнения кошелька отеля (нужно ${formatRub(workerNetRub)} ₽)`,
+          payoutError: `Ожидает пополнения кошелька отеля (нужно ${formatRub(hotelGrossRub)} ₽)`,
         },
       });
       return { ok: false as const, balance: orgRow?.directBalanceRub ?? 0 };
@@ -389,7 +412,7 @@ export async function dispatchJumpPayoutForApplication(
       },
       data: {
         payoutStatus: "PROCESSING",
-        hotelWalletChargedRub: workerNetRub,
+        hotelWalletChargedRub: hotelGrossRub,
         payoutError: null,
       },
     });
@@ -399,7 +422,7 @@ export async function dispatchJumpPayoutForApplication(
 
     await tx.org.update({
       where: { id: orgId },
-      data: { directBalanceRub: { decrement: workerNetRub } },
+      data: { directBalanceRub: { decrement: hotelGrossRub } },
     });
 
     return { ok: true as const };
@@ -410,15 +433,15 @@ export async function dispatchJumpPayoutForApplication(
     return {
       applicationId,
       outcome: "WAITING_WALLET",
-      amountRub: workerNetRub,
-      error: `Недостаточно средств на кошельке отеля (${formatRub(claimed.balance)} ₽ < ${formatRub(workerNetRub)} ₽)`,
+      amountRub: hotelGrossRub,
+      error: `Недостаточно средств на кошельке отеля (${formatRub(claimed.balance)} ₽ < ${formatRub(hotelGrossRub)} ₽)`,
     };
   }
 
   const refundWallet = async (reason: string) => {
     await prisma.$transaction(async (tx) => {
       const reverted = await tx.application.updateMany({
-        where: { id: app.id, payoutStatus: "PROCESSING", hotelWalletChargedRub: workerNetRub },
+        where: { id: app.id, payoutStatus: "PROCESSING", hotelWalletChargedRub: hotelGrossRub },
         data: {
           payoutStatus: "READY",
           hotelWalletChargedRub: 0,
@@ -429,7 +452,7 @@ export async function dispatchJumpPayoutForApplication(
       if (reverted.count > 0) {
         await tx.org.update({
           where: { id: orgId },
-          data: { directBalanceRub: { increment: workerNetRub } },
+          data: { directBalanceRub: { increment: hotelGrossRub } },
         });
       }
     });
@@ -512,7 +535,7 @@ export async function dispatchJumpPayoutForApplication(
 
     const paymentBody: Record<string, unknown> = {
       contractor_id: Number(contractorId) || contractorId,
-      amount: workerNetRub,
+      amount: jumpRequestAmountRub,
       customer_payment_id: app.id,
       purpose,
       service_name: serviceName,
@@ -716,15 +739,12 @@ export async function runJumpPayoutSync(deps?: {
         if (updated.count > 0) {
           paidCount += 1;
           const hours = billableHoursOf(app, app.shift);
-          const amountRub =
-            app.hotelWalletChargedRub > 0
-              ? app.hotelWalletChargedRub
-              : Math.round(
-                  netAfterCommission(
-                    hours * effectiveHourlyRate(app, app.shift),
-                    app.snapshotCommissionPct ?? PLATFORM_COMMISSION_PCT,
-                  ),
-                );
+          const amountRub = Math.round(
+            netAfterCommission(
+              hours * effectiveHourlyRate(app, app.shift),
+              app.snapshotCommissionPct ?? PLATFORM_COMMISSION_PCT,
+            ),
+          );
           await notifyWorkerPaid(app.workerId, app.shift.title, hours, amountRub, parsed.receiptUrl);
         }
       } else if (parsed.state === "FAILED") {

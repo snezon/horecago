@@ -11,7 +11,11 @@ import {
 } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/guards";
-import { calculateDepositInvoiceBreakdown, roundRub } from "@/lib/domain/finance";
+import {
+  calculateDepositInvoiceBreakdown,
+  PLATFORM_COMMISSION_PCT,
+  roundRub,
+} from "@/lib/domain/finance";
 import { commissionUpdNumber } from "@/lib/domain/diadoc-upd";
 import { fetchTbankAccountBalance } from "@/lib/domain/tbank-api";
 import { formatRub } from "@/lib/datetime";
@@ -101,25 +105,29 @@ export default async function PlatformAdminFinancePage() {
 
   const pendingEdoCount = sortedInvoices.filter((i) => !i.edoSentAt).length;
 
-  // Финансовые итоги платформы
+  // Финансовые итоги платформы:
+  // Пополнения отелей зачисляются 100% на кошелёк (0% комиссии на входе),
+  // а комиссия платформы (5%, включая эквайринг) удерживается при выплатах по сменам.
   let totalTopUpRub = 0;
+  for (const inv of creditedInvoices) {
+    totalTopUpRub = roundRub(totalTopUpRub + inv.amountRub);
+  }
+
   let totalGrossCommissionRub = 0;
   let totalCommissionVatRub = 0;
   let totalCommissionWithoutVatRub = 0;
-
-  for (const inv of creditedInvoices) {
-    const b = calculateDepositInvoiceBreakdown(inv.amountRub);
-    totalTopUpRub = roundRub(totalTopUpRub + b.totalAmount);
+  let totalJumpPayoutsRub = 0;
+  for (const p of jumpPayouts) {
+    if (p.payoutStatus !== "PAID" && p.payoutStatus !== "PROCESSING") continue;
+    const grossRub = p.hotelWalletChargedRub || 0;
+    const commPct = p.snapshotCommissionPct ?? PLATFORM_COMMISSION_PCT;
+    const b = calculateDepositInvoiceBreakdown(grossRub, commPct);
+    totalJumpPayoutsRub = roundRub(totalJumpPayoutsRub + b.workerPayoutAmount);
     totalGrossCommissionRub = roundRub(totalGrossCommissionRub + b.commissionAmount);
     totalCommissionVatRub = roundRub(totalCommissionVatRub + b.commissionVatAmount);
     totalCommissionWithoutVatRub = roundRub(totalCommissionWithoutVatRub + b.commissionWithoutVat);
   }
 
-  const totalJumpPayoutsRub = roundRub(
-    jumpPayouts
-      .filter((p) => p.payoutStatus === "PAID" || p.payoutStatus === "PROCESSING")
-      .reduce((s, p) => s + (p.hotelWalletChargedRub || 0), 0),
-  );
   const totalJumpBankCommissionRub = roundRub(
     jumpPayouts.reduce((s, p) => s + (p.jumpBankCommissionRub || 0), 0),
   );
@@ -153,7 +161,7 @@ export default async function PlatformAdminFinancePage() {
         <div className="card !p-4">
           <div className="text-xs uppercase text-ink-500 flex items-center gap-1.5">
             <Receipt className="w-3.5 h-3.5 text-[#5250F7]" />
-            Комиссия платформы (10%)
+            Комиссия платформы ({PLATFORM_COMMISSION_PCT}%)
           </div>
           <div className="text-2xl font-bold text-ink-900 mt-1 tabular-nums">
             {fmtExact(totalGrossCommissionRub)} ₽
@@ -259,14 +267,14 @@ export default async function PlatformAdminFinancePage() {
                   <th className="py-2.5 pr-3">Отель / Плательщик</th>
                   <th className="py-2.5 pr-3">ИНН / КПП</th>
                   <th className="py-2.5 pr-3">Счёт и дата</th>
-                  <th className="py-2.5 pr-3 text-right">Сумма УПД (10%)</th>
+                  <th className="py-2.5 pr-3 text-right">Комиссия ({PLATFORM_COMMISSION_PCT}%)</th>
                   <th className="py-2.5 pr-3">Статус ЭДО</th>
                   <th className="py-2.5 text-right">Действия для бухгалтерии</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-100">
                 {sortedInvoices.map((inv) => {
-                  const b = calculateDepositInvoiceBreakdown(inv.amountRub);
+                  const b = calculateDepositInvoiceBreakdown(inv.amountRub, PLATFORM_COMMISSION_PCT);
                   const updNum = commissionUpdNumber(inv.invoiceNumber);
                   const updDate = inv.creditedAt ?? inv.createdAt;
                   const updDateRu = fmtDateRu(updDate);

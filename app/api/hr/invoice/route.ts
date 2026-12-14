@@ -3,10 +3,6 @@ import { getCurrentUser } from "@/lib/auth";
 import { getHotelContext } from "@/lib/domain/permissions";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import {
-  PLATFORM_COMMISSION_PCT,
-  calculateDepositInvoiceBreakdown,
-} from "@/lib/domain/finance";
-import {
   getPlatformBankRequisites,
   renderTbankInvoiceHeaderHtml,
 } from "@/lib/domain/platform-requisites";
@@ -52,7 +48,7 @@ export async function GET(req: Request) {
   const toStr = mskYmd(to);
 
   // Единый счёт Horeca.tech включает все закрытые смены за период (и самостоятельных, и через HR-агентства)
-  // ровно по ставкам отеля, без доплат сверху — агентская комиссия 10% уже включена в стоимость.
+  // ровно по ставкам отеля (100%, без НДС и без доплат сверху — комиссия 5% удерживается при выплатах исполнителям/агентствам).
   const billableDetails = ts.details.filter(
     (d) => d.actualHours > 0 && (!onlyUnpaid ? true : d.payoutStatus !== "PAID"),
   );
@@ -62,7 +58,6 @@ export async function GET(req: Request) {
   const directHotelSum = Math.round(directDetails.reduce((s, d) => s + d.subtotal, 0) * 100) / 100;
   const agencyHotelSum = Math.round(agencyDetails.reduce((s, d) => s + d.totalWithVat, 0) * 100) / 100;
   const grandTotal = Math.round((directHotelSum + agencyHotelSum) * 100) / 100;
-  const agentSplit = calculateDepositInvoiceBreakdown(grandTotal, PLATFORM_COMMISSION_PCT);
 
   const invoiceNum = `HT-${fromStr.replace(/-/g, "")}-${ctx.org.id.slice(-4).toUpperCase()}`;
   const todayRu = now.toLocaleDateString("ru-RU", {
@@ -99,7 +94,7 @@ export async function GET(req: Request) {
     .join(", ");
 
   const bankReq = getPlatformBankRequisites();
-  const invoicePurpose = `Оплата по счёту № ${invoiceNum} от ${todayRu} за период ${fromStr}—${toStr} по агентской оферте (в т.ч. НДС ${agentSplit.commissionVatPct}% — ${fmtMoney(agentSplit.commissionVatAmount)} руб. с агентского вознаграждения).`;
+  const invoicePurpose = `Оплата по счёту № ${invoiceNum} от ${todayRu} за период ${fromStr}—${toStr} по оферте Horeca.tech (расчёты за смены персонала). Без НДС.`;
   const bankTableHtml = await renderTbankInvoiceHeaderHtml({
     req: bankReq,
     amountRub: grandTotal,
@@ -162,7 +157,7 @@ export async function GET(req: Request) {
       </div>
       <div class="meta-row">
         <div class="meta-k">Основание:</div>
-        <div>Агентский договор-оферта Horeca.tech (единый платёжный агент: организация расчётов с исполнителями и HR-агентствами; агентское вознаграждение ${PLATFORM_COMMISSION_PCT}% включено в стоимость)</div>
+        <div>Агентский договор-оферта Horeca.tech (организация расчётов с исполнителями и HR-агентствами, без комиссии для отеля)</div>
       </div>
     </div>
 
@@ -178,23 +173,16 @@ export async function GET(req: Request) {
       <tbody>
         <tr>
           <td>1</td>
-          <td>Возмещение расходов по привлечению персонала (самозанятые и HR-агентства) за закрытые смены (${escHtml(fromStr)} — ${escHtml(toStr)}) по реестру агента. Без НДС.</td>
+          <td>Возмещение расходов по привлечению персонала (самозанятые и HR-агентства) за закрытые смены (${escHtml(fromStr)} — ${escHtml(toStr)}) по реестру. Без НДС.</td>
           <td class="num">${detailRows.length} смен</td>
-          <td class="num">${fmtMoney(agentSplit.workerPayoutAmount)}</td>
-        </tr>
-        <tr>
-          <td>2</td>
-          <td>Агентское вознаграждение (${PLATFORM_COMMISSION_PCT}% включено в цену смен), в т.ч. НДС ${agentSplit.commissionVatPct}% (${fmtMoney(agentSplit.commissionVatAmount)} руб.).</td>
-          <td class="num">1 усл.</td>
-          <td class="num">${fmtMoney(agentSplit.commissionAmount)}</td>
+          <td class="num">${fmtMoney(grandTotal)}</td>
         </tr>
       </tbody>
     </table>
 
     <div class="totals">
-      <div><span>Возмещение расходов (транзит):</span><b>${fmtMoney(agentSplit.workerPayoutAmount)} ₽</b></div>
-      <div><span>Агентское вознаграждение (${PLATFORM_COMMISSION_PCT}% внутри):</span><b>${fmtMoney(agentSplit.commissionAmount)} ₽</b></div>
-      <div><span>В т.ч. НДС (${agentSplit.commissionVatPct}% с комиссии):</span><b>${fmtMoney(agentSplit.commissionVatAmount)} ₽</b></div>
+      <div><span>Итого:</span><b>${fmtMoney(grandTotal)} ₽</b></div>
+      <div><span>Без налога (НДС):</span><b>—</b></div>
       <div class="grand"><span>Итого к оплате с р/с:</span><span>${fmtMoney(grandTotal)} ₽</span></div>
     </div>
 

@@ -314,6 +314,7 @@ export async function reconcileTbankDepositOperations(
       continue;
     }
 
+    // При пополнении депозита комиссия = 0%: 100% оплаты зачисляется на кошелёк отеля (без НДС).
     const breakdown = calculateDepositInvoiceBreakdown(inv.amountRub);
     const walletCreditRub = Math.round(breakdown.workerPayoutAmount);
 
@@ -344,7 +345,7 @@ export async function reconcileTbankDepositOperations(
       creditedTotalRub += walletCreditRub;
       creditedInvoices.push(invoiceNumber);
 
-      // Уведомляем владельцев/админов отеля о зачислении кошелька (за вычетом 10% комиссии)
+      // Уведомляем владельцев/админов отеля о зачислении 100% оплаты на кошелёк
       const admins = await prisma.membership.findMany({
         where: { orgId: inv.org.id, role: { in: ["OWNER", "ADMIN"] } },
         select: { userId: true },
@@ -356,7 +357,7 @@ export async function reconcileTbankDepositOperations(
             title: `💳 Кошелёк пополнен: +${formatRub(walletCreditRub)} ₽`,
             body: [
               `Оплата ${formatRub(inv.amountRub)} ₽ по счёту ${invoiceNumber} для «${inv.org.name}» подтверждена выпиской Т-Банка.`,
-              `Зачислено на кошелёк: ${formatRub(walletCreditRub)} ₽ (удержана комиссия агента 10% — ${formatRub(Math.round(breakdown.commissionAmount))} ₽, в т.ч. НДС 5%).`,
+              `Зачислено на кошелёк: ${formatRub(walletCreditRub)} ₽ (100%, без комиссии при пополнении).`,
             ].join("\n"),
             url: "/hr/finance",
             buttonText: "Открыть финансы",

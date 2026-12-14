@@ -2,36 +2,83 @@ import { describe, it, expect } from "vitest";
 import {
   splitHotelPayment,
   calculateDepositInvoiceBreakdown,
+  calculateWorkerShiftBreakdown,
   netRateForProvider,
   grossRateFromProviderNet,
   checkWorkerPayoutRequisites,
   classifyWorkerEarning,
   PLATFORM_COMMISSION_PCT,
+  DEPOSIT_TOPUP_COMMISSION_PCT,
+  WORKER_NPD_TAX_PCT,
 } from "@/lib/domain/finance";
 
-describe("finance domain (Агентская модель −10% + балансы + реквизиты Jump)", () => {
-  it("splitHotelPayment, netRateForProvider и grossRateFromProviderNet точно делят цену отеля (90% поставщику / 10% платформе)", () => {
-    expect(PLATFORM_COMMISSION_PCT).toBe(10);
+describe("finance domain (0% при пополнении + 5% с выплат + разбивка для самозанятых)", () => {
+  it("splitHotelPayment, netRateForProvider и grossRateFromProviderNet точно делят цену отеля (95% к выплате / 5% платформе)", () => {
+    expect(PLATFORM_COMMISSION_PCT).toBe(5);
+    expect(DEPOSIT_TOPUP_COMMISSION_PCT).toBe(0);
+    expect(WORKER_NPD_TAX_PCT).toBe(6);
+
+    expect(splitHotelPayment(1000)).toEqual({
+      hotelAmount: 1000,
+      commissionPct: 5,
+      platformCommission: 50,
+      providerAmount: 950,
+    });
     expect(splitHotelPayment(8500)).toEqual({
       hotelAmount: 8500,
-      commissionPct: 10,
-      platformCommission: 850,
-      providerAmount: 7650,
+      commissionPct: 5,
+      platformCommission: 425,
+      providerAmount: 8075,
     });
-    expect(netRateForProvider(1000)).toBe(900);
-    expect(netRateForProvider(8500)).toBe(7650);
+    expect(netRateForProvider(1000)).toBe(950);
+    expect(netRateForProvider(8500)).toBe(8075);
     // Обратное преобразование без дрейфа округления
-    expect(grossRateFromProviderNet(900, 1000)).toBe(1000);
-    expect(grossRateFromProviderNet(990, 1000)).toBe(1100);
+    expect(grossRateFromProviderNet(950, 1000)).toBe(1000);
+    expect(grossRateFromProviderNet(1045, 1000)).toBe(1100);
 
-    // Разбивка счёта пополнения кошелька: 1000 ₽ → 900 ₽ самозанятым (без НДС) + 100 ₽ комиссия (без НДС 95,24 ₽ + НДС 5% = 4,76 ₽)
+    // Пополнение кошелька отеля: 0% комиссии при пополнении (100% без НДС на баланс)
     expect(calculateDepositInvoiceBreakdown(1000)).toEqual({
       totalAmount: 1000,
-      workerPayoutAmount: 900,
-      commissionAmount: 100,
-      commissionWithoutVat: 95.24,
+      workerPayoutAmount: 1000,
+      commissionAmount: 0,
+      commissionWithoutVat: 0,
       commissionVatPct: 5,
-      commissionVatAmount: 4.76,
+      commissionVatAmount: 0,
+    });
+
+    // Явный расчёт комиссии 5% (в т.ч. НДС 5/105) для отчёта агента / УПД
+    expect(calculateDepositInvoiceBreakdown(1000, 5)).toEqual({
+      totalAmount: 1000,
+      workerPayoutAmount: 950,
+      commissionAmount: 50,
+      commissionWithoutVat: 47.62,
+      commissionVatPct: 5,
+      commissionVatAmount: 2.38,
+    });
+  });
+
+  it("calculateWorkerShiftBreakdown считает доход (чек НПД), расходы (комиссия 5% + налог 6%) и сумму к получению", () => {
+    expect(calculateWorkerShiftBreakdown(1000)).toEqual({
+      grossAmount: 1000,
+      commissionPct: 5,
+      platformCommission: 50,
+      payoutToCard: 950,
+      taxPct: 6,
+      npdTaxAmount: 60,
+      totalExpenses: 110,
+      netAfterTax: 890,
+    });
+
+    // Для ИП без НПД налог НПД = 0 (оплачивается по своему режиму ИП)
+    expect(calculateWorkerShiftBreakdown(1000, 5, "IP")).toEqual({
+      grossAmount: 1000,
+      commissionPct: 5,
+      platformCommission: 50,
+      payoutToCard: 950,
+      taxPct: 0,
+      npdTaxAmount: 0,
+      totalExpenses: 50,
+      netAfterTax: 950,
     });
   });
 
@@ -83,7 +130,7 @@ describe("finance domain (Агентская модель −10% + баланс�
       payment: 8500,
     };
 
-    // До закрытия супервайзером — заморожено (8.5ч * 1000 * 0.9 = 7650 ₽, ставка на руки 900 ₽/ч)
+    // До закрытия супервайзером — заморожено (8.5ч * 1000 = 8500 ₽ gross, 5% = 425 ₽, к выплате 8075 ₽, ставка на руки 950 ₽/ч)
     const frozen = classifyWorkerEarning(
       {
         status: "HIRED",
@@ -98,11 +145,15 @@ describe("finance domain (Агентская модель −10% + баланс�
     expect(frozen).toEqual({
       stage: "FROZEN",
       hours: 8.5,
-      hourlyRate: 900,
-      amount: 7650,
+      hourlyRate: 950,
+      grossHourlyRate: 1000,
+      grossAmount: 8500,
+      commissionPct: 5,
+      platformCommission: 425,
+      amount: 8075,
     });
 
-    // Супервайзер закрыл по факту 5 часов — доступно к выводу 4500 ₽ (5ч * 900 ₽/ч)
+    // Супервайзер закрыл по факту 5 часов — доступно к выводу 4750 ₽ (5000 ₽ − 5% = 4750 ₽)
     const available = classifyWorkerEarning(
       {
         status: "HIRED",
@@ -117,11 +168,15 @@ describe("finance domain (Агентская модель −10% + баланс�
     expect(available).toEqual({
       stage: "AVAILABLE",
       hours: 5,
-      hourlyRate: 900,
-      amount: 4500,
+      hourlyRate: 950,
+      grossHourlyRate: 1000,
+      grossAmount: 5000,
+      commissionPct: 5,
+      platformCommission: 250,
+      amount: 4750,
     });
 
-    // Выплачено через Jump.Finance — 4500 ₽
+    // Выплачено через Jump.Finance — 4750 ₽
     const paid = classifyWorkerEarning(
       {
         status: "HIRED",
@@ -134,7 +189,7 @@ describe("finance domain (Агентская модель −10% + баланс�
       shift,
     );
     expect(paid.stage).toBe("PAID");
-    expect(paid.amount).toBe(4500);
+    expect(paid.amount).toBe(4750);
 
     // Невыход — CANCELLED (0 ₽)
     const noShow = classifyWorkerEarning(

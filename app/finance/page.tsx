@@ -5,8 +5,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { formatRub, shiftLabel } from "@/lib/datetime";
 import {
+  calculateWorkerShiftBreakdown,
   checkWorkerPayoutRequisites,
   classifyWorkerEarning,
+  PLATFORM_COMMISSION_PCT,
   roundRub,
   type WorkerTaxStatus,
 } from "@/lib/domain/finance";
@@ -43,12 +45,22 @@ export default async function WorkerFinancePage({
     take: 200,
   });
 
+  const wp = user.workerProfile;
+  const initialTaxStatus: WorkerTaxStatus =
+    wp?.taxStatus === "IP" ? "IP" : wp?.taxStatus === "IP_NPD" ? "IP_NPD" : "NPD";
+
   const rows = apps
     .map((app) => {
       const calc = classifyWorkerEarning(app, app.shift);
+      const breakdown = calculateWorkerShiftBreakdown(
+        calc.grossAmount,
+        calc.commissionPct,
+        initialTaxStatus,
+      );
       return {
         app,
         ...calc,
+        breakdown,
         isAgencyShift: Boolean(app.agencyId),
         employerName:
           app.shift.org?.name || app.shift.hr.hrProfile?.hotelName || "Работодатель",
@@ -65,6 +77,12 @@ export default async function WorkerFinancePage({
   const paidTotal = roundRub(
     rows.filter((r) => r.stage === "PAID").reduce((s, r) => s + r.amount, 0),
   );
+
+  const totalGross = roundRub(rows.reduce((s, r) => s + r.breakdown.grossAmount, 0));
+  const totalCommission = roundRub(rows.reduce((s, r) => s + r.breakdown.platformCommission, 0));
+  const totalNpdTax = roundRub(rows.reduce((s, r) => s + r.breakdown.npdTaxAmount, 0));
+  const totalPayoutToCard = roundRub(rows.reduce((s, r) => s + r.breakdown.payoutToCard, 0));
+  const totalNetAfterTax = roundRub(rows.reduce((s, r) => s + r.breakdown.netAfterTax, 0));
 
   const frozenCount = rows.filter((r) => r.stage === "FROZEN").length;
   const availableCount = rows.filter((r) => r.stage === "AVAILABLE").length;
@@ -84,9 +102,6 @@ export default async function WorkerFinancePage({
     return true;
   });
 
-  const wp = user.workerProfile;
-  const initialTaxStatus: WorkerTaxStatus =
-    wp?.taxStatus === "IP" ? "IP" : wp?.taxStatus === "IP_NPD" ? "IP_NPD" : "NPD";
   const reqCheck = checkWorkerPayoutRequisites({
     fullName: user.name,
     inn: wp?.inn,
@@ -108,7 +123,7 @@ export default async function WorkerFinancePage({
         <div className="text-xs uppercase tracking-wide text-ink-500 mb-1">Выплаты и реквизиты</div>
         <h1 className="text-3xl font-bold text-ink-900">Мои финансы</h1>
         <p className="text-sm text-ink-500 mt-1">
-          Начисления по сменам указаны к получению на руки (комиссия платформы 10% уже учтена). После закрытия смены супервайзером сумма размораживается и уходит на выплату от Horeca.tech автоматически через Jump.Finance.
+          Чек НПД формируется на полную сумму смены (доход). Из выплаты удерживается комиссия платформы {PLATFORM_COMMISSION_PCT}% (включая эквайринг), налог НПД 6% оплачивается самостоятельно в «Мой налог». После закрытия смены супервайзером деньги уходят автоматически через Jump.Finance.
         </p>
       </div>
 
@@ -175,6 +190,60 @@ export default async function WorkerFinancePage({
           </p>
         </div>
       </div>
+
+      {/* Сводка: Доход / Расходы (комиссия платформы и налог) / К получению */}
+      {rows.length > 0 && (
+        <section className="rounded-2xl bg-[#F4F4F5]/80 px-5 py-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+            <div>
+              <div className="text-[11px] uppercase tracking-wide text-black/50">
+                Доход {initialTaxStatus === "IP" ? "(по сменам)" : "(чек НПД)"}
+              </div>
+              <div className="text-lg font-semibold text-[#111111] mt-0.5">
+                {formatRub(Math.round(totalGross))} ₽
+              </div>
+              <div className="text-[11px] text-black/45">Полная сумма за {rows.length} смен</div>
+            </div>
+
+            <div>
+              <div className="text-[11px] uppercase tracking-wide text-black/50">
+                Расходы внутри
+              </div>
+              <div className="text-lg font-semibold text-[#111111] mt-0.5">
+                −{formatRub(Math.round(totalCommission + totalNpdTax))} ₽
+              </div>
+              <div className="text-[11px] text-black/55">
+                Комиссия {PLATFORM_COMMISSION_PCT}%: −{formatRub(Math.round(totalCommission))} ₽
+                {initialTaxStatus !== "IP"
+                  ? ` · налог 6%: −${formatRub(Math.round(totalNpdTax))} ₽`
+                  : " · налог по режиму ИП"}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] uppercase tracking-wide text-black/50">
+                К получению на карту / СБП
+              </div>
+              <div className="text-lg font-semibold text-[#111111] mt-0.5">
+                {formatRub(Math.round(totalPayoutToCard))} ₽
+              </div>
+              <div className="text-[11px] text-black/45">За вычетом комиссии {PLATFORM_COMMISSION_PCT}%</div>
+            </div>
+
+            <div>
+              <div className="text-[11px] uppercase tracking-wide text-black/50">
+                {initialTaxStatus !== "IP" ? "Чистыми после налога НПД" : "Итого к выплате"}
+              </div>
+              <div className="text-lg font-semibold text-[#111111] mt-0.5">
+                {formatRub(Math.round(totalNetAfterTax))} ₽
+              </div>
+              <div className="text-[11px] text-black/45">
+                {initialTaxStatus !== "IP" ? "С учётом 6% в «Мой налог»" : "Без учёта налогов ИП"}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Статус реквизитов для автовыплат (все данные заполняются в одном месте — в профиле) */}
       <section id="requisites" className="card !p-5 space-y-3 scroll-mt-24">
@@ -338,11 +407,38 @@ export default async function WorkerFinancePage({
                       {r.employerName}
                     </span>
                   </div>
+
+                  {/* Прозрачная разбивка: Доход (чек НПД) → Расходы (комиссия платформы + налог) → К получению */}
+                  <div className="mt-2 rounded-xl bg-[#F4F4F5]/80 px-3 py-2 text-xs text-black/65 flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                    <span>
+                      Доход{initialTaxStatus !== "IP" ? " (чек НПД)" : ""}:{" "}
+                      <b className="text-[#111111]">{formatRub(Math.round(r.breakdown.grossAmount))} ₽</b>
+                    </span>
+                    <span>
+                      Расходы: комиссия {r.breakdown.commissionPct}%{" "}
+                      <b className="text-[#111111]">−{formatRub(Math.round(r.breakdown.platformCommission))} ₽</b>
+                      {initialTaxStatus !== "IP" ? (
+                        <>
+                          {" · "}налог {r.breakdown.taxPct}%{" "}
+                          <b className="text-[#111111]">−{formatRub(Math.round(r.breakdown.npdTaxAmount))} ₽</b>
+                        </>
+                      ) : (
+                        <> · налог по режиму ИП</>
+                      )}
+                    </span>
+                    {initialTaxStatus !== "IP" && (
+                      <span className="text-black/50">
+                        После налога:{" "}
+                        <b className="text-[#111111]">{formatRub(Math.round(r.breakdown.netAfterTax))} ₽</b>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="text-right shrink-0">
+                  <div className="text-[11px] text-black/45">К получению</div>
                   <div className="text-xl font-bold text-ink-900 tabular-nums">
-                    {formatRub(Math.round(r.amount))} ₽
+                    {formatRub(Math.round(r.breakdown.payoutToCard))} ₽
                   </div>
                   {r.hourlyRate > 0 && (
                     <div className="text-xs text-ink-400 tabular-nums">

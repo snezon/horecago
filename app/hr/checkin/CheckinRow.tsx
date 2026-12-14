@@ -626,33 +626,35 @@ function ReferenceCheckinRow({ item }: { item: CheckinItemProps }) {
               const validHours = Number.isFinite(parsedHours) && parsedHours > 0 ? parsedHours : 0;
               const rate = item.hourlyRate ?? 0;
               const pct = item.commissionPct ?? PLATFORM_COMMISSION_PCT;
-              const payoutRub =
+              const walletDebitRub =
+                validHours > 0 && rate > 0 ? Math.round(validHours * rate) : 0;
+              const workerNetRub =
                 validHours > 0 && rate > 0
                   ? Math.round(netAfterCommission(validHours * rate, pct))
                   : 0;
               const walletRub = item.hotelWalletBalanceRub ?? 0;
 
-              if (item.isDirectWorker && validHours > 0 && payoutRub > 0 && !isLockedPayout) {
-                const enoughWallet = walletRub >= payoutRub;
+              if (item.isDirectWorker && validHours > 0 && walletDebitRub > 0 && !isLockedPayout) {
+                const enoughWallet = walletRub >= walletDebitRub;
                 return (
-                  <div className="rounded-xl bg-[#EEF2FF] border border-[#C7D2FE]/70 px-3.5 py-2.5 text-xs text-[#312E81] flex items-start gap-2">
-                    <Wallet className="w-4 h-4 text-[#4F46E5] shrink-0 mt-0.5" />
+                  <div className="rounded-xl bg-[#F4F4F5] px-3.5 py-2.5 text-xs text-black/70 flex items-start gap-2">
+                    <Wallet className="w-4 h-4 text-black/50 shrink-0 mt-0.5" />
                     <div>
                       {enoughWallet ? (
                         <>
                           После закрытия смены автоматически сформируется выплата исполнителю через Jump.Finance — с кошелька отеля спишется{" "}
-                          <b className="tabular-nums">{payoutRub.toLocaleString("ru-RU")} ₽</b>{" "}
-                          <span className="text-[#4338CA]/80 tabular-nums">
-                            (баланс кошелька: {walletRub.toLocaleString("ru-RU")} ₽)
+                          <b className="tabular-nums text-[#111111]">{walletDebitRub.toLocaleString("ru-RU")} ₽</b>{" "}
+                          <span className="text-black/50 tabular-nums">
+                            (на карту исполнителю {workerNetRub.toLocaleString("ru-RU")} ₽, чек НПД на {walletDebitRub.toLocaleString("ru-RU")} ₽ · баланс кошелька: {walletRub.toLocaleString("ru-RU")} ₽)
                           </span>
                           . После отправки выплаты отменить закрытие будет нельзя.
                         </>
                       ) : (
                         <>
-                          После закрытия смены сформируется автовыплата исполнителю на{" "}
-                          <b className="tabular-nums">{payoutRub.toLocaleString("ru-RU")} ₽</b>{" "}
-                          через Jump.Finance. Сейчас на кошельке отеля{" "}
-                          <b className="tabular-nums">{walletRub.toLocaleString("ru-RU")} ₽</b> — деньги спишутся и уйдут исполнителю автоматически после пополнения кошелька.
+                          После закрытия смены сформируется автовыплата через Jump.Finance: списание с кошелька отеля{" "}
+                          <b className="tabular-nums text-[#111111]">{walletDebitRub.toLocaleString("ru-RU")} ₽</b>{" "}
+                          (исполнителю на карту {workerNetRub.toLocaleString("ru-RU")} ₽). Сейчас на кошельке{" "}
+                          <b className="tabular-nums text-[#111111]">{walletRub.toLocaleString("ru-RU")} ₽</b> — деньги спишутся и уйдут исполнителю автоматически после пополнения кошелька.
                         </>
                       )}
                     </div>

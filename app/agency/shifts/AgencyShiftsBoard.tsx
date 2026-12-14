@@ -478,7 +478,7 @@ export function AgencyShiftsBoard({
             Смены
           </h1>
           <p className="text-sm font-light text-black/55 mt-1.5 max-w-xl">
-            Все открытые заявки от отелей и ресторанов. Ставки указаны к получению агентством от Horeca.tech (комиссия 10% уже учтена по оферте).
+            Все открытые заявки от отелей и ресторанов. Ставки указаны к получению агентством от Horeca.tech (комиссия 5%, включая эквайринг, уже учтена по оферте).
           </p>
         </div>
 
@@ -1657,7 +1657,7 @@ export function AgencyShiftsBoard({
                           className="input !text-sm font-medium"
                         />
                         <p className="text-[11px] font-light text-black/45 mt-1">
-                          Комиссия Horeca.tech 10% уже вычтена из цены смены.
+                          Комиссия Horeca.tech 5% уже вычтена из цены смены.
                         </p>
                       </div>
                       <div>

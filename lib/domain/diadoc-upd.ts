@@ -2,6 +2,7 @@ import crypto from "crypto";
 import zlib from "zlib";
 import type { AgencyTimesheetSummary, TimesheetDetailRow } from "./vms";
 import { csvCell } from "@/lib/csv";
+import { PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance-shared";
 
 function escapeXml(value: string): string {
   return value
@@ -402,7 +403,7 @@ export interface GenerateCommissionUpdInput {
 
 /**
  * Генерирует XML УПД формата ФНС 5.03 (КНД 1115131, Функция="СЧФДОП", статус 1)
- * на агентское вознаграждение (комиссию 10%) по пополненному счёту кошелька отеля.
+ * на агентское вознаграждение (комиссию 5%) по агентской оферте Horeca.tech.
  */
 export function generateCommissionUpdXml503(input: GenerateCommissionUpdInput): {
   filename: string;
@@ -432,7 +433,7 @@ export function generateCommissionUpdXml503(input: GenerateCommissionUpdInput): 
   const docDateRu = fmtDateRu(input.docDate);
   const vatLabel = input.vatRate > 0 ? `${input.vatRate}%` : "без НДС";
 
-  const serviceName = `Агентское вознаграждение (10%) по агентской оферте Horeca.tech по счёту № ${input.invoiceNumber} от ${invoiceDateRu} г.`;
+  const serviceName = `Агентское вознаграждение (${PLATFORM_COMMISSION_PCT}%) по агентской оферте Horeca.tech по счёту № ${input.invoiceNumber} от ${invoiceDateRu} г.`;
   const sumNalBlock =
     input.vatRate > 0
       ? `<СумНал><СумНал>${fmtDec(input.vatAmount)}</СумНал></СумНал>`

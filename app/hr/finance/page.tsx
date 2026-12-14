@@ -25,11 +25,7 @@ import {
   plannedHoursOf,
   billableHoursOf,
 } from "@/lib/domain/vms";
-import {
-  calculateDepositInvoiceBreakdown,
-  netAfterCommission,
-  PLATFORM_COMMISSION_PCT,
-} from "@/lib/domain/finance";
+import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
 import {
   formatRub,
   mskMonthBounds,
@@ -93,24 +89,21 @@ export default async function HotelFinancePage({
     }),
   ]);
 
-  // Резерв кошелька считаем по чистой сумме выплат самозанятым (90% ставки),
-  // т.к. агентская комиссия 10% удерживается сразу при пополнении кошелька.
+  // Резерв кошелька считаем по полной сумме смен (100% ставки отеля),
+  // т.к. пополнение кошелька идёт без комиссии (100% на баланс), а 5% удерживается при выплате исполнителю.
   const directReservedRub = Math.round(
     unpaidDirectApps.reduce((sum, app) => {
       const rate = effectiveHourlyRate(app, app.shift);
       const isClosed = Boolean(app.supervisorConfirmedAt || app.outcome === "SHOWED");
       const hours = isClosed ? billableHoursOf(app, app.shift) : plannedHoursOf(app.shift);
-      return sum + netAfterCommission(hours * rate, PLATFORM_COMMISSION_PCT);
+      return sum + hours * rate;
     }, 0),
   );
   const depositBalanceRub = ctx.org.directBalanceRub;
   const depositFreeRub = Math.max(0, depositBalanceRub - directReservedRub);
   const depositDeficitRub = Math.max(0, directReservedRub - depositBalanceRub);
-  // Рекомендуемая сумма счёта (с учётом удержания 10% комиссии при пополнении, чтобы на кошелёк зачислилось ровно depositDeficitRub)
-  const recommendedTopUpRub =
-    depositDeficitRub > 0
-      ? Math.ceil((depositDeficitRub * 100) / (100 - PLATFORM_COMMISSION_PCT))
-      : 0;
+  // Рекомендуемая сумма счёта = ровно недостаток кошелька (0% комиссии при пополнении)
+  const recommendedTopUpRub = depositDeficitRub;
   const isZeroBudget = depositBalanceRub <= 0;
 
   const createdInvoice = searchParams?.depositCreated
@@ -176,9 +169,9 @@ export default async function HotelFinancePage({
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
               Счёт <b>{createdInvoice.invoiceNumber}</b> на{" "}
-              <b>{formatRub(createdInvoice.amountRub)} ₽</b> создан (к зачислению на кошелёк:{" "}
+              <b>{formatRub(createdInvoice.amountRub)} ₽</b> создан (на кошелёк зачислится 100% суммы —{" "}
               <b>{formatRub(calculateDepositInvoiceBreakdown(createdInvoice.amountRub).workerPayoutAmount)} ₽</b>
-              ). После оплаты с р/с или по QR-коду баланс пополняется автоматически в течение 1–5 минут после проведения платежа банком.
+              , без НДС и комиссии при пополнении). После оплаты с р/с или по QR-коду баланс пополняется автоматически в течение 1–5 минут после проведения платежа банком.
             </span>
           </div>
           <a
@@ -273,8 +266,7 @@ export default async function HotelFinancePage({
                     <th className="py-2 pr-3">Счёт</th>
                     <th className="py-2 pr-3">Дата</th>
                     <th className="py-2 pr-3 text-right">Сумма счёта</th>
-                    <th className="py-2 pr-3 text-right">На кошелёк (90%)</th>
-                    <th className="py-2 pr-3 text-right">Комиссия (10%)</th>
+                    <th className="py-2 pr-3 text-right">На кошелёк (100%)</th>
                     <th className="py-2 pr-3">Статус (Т-Банк API)</th>
                     <th className="py-2 text-right">Документы</th>
                   </tr>
@@ -304,13 +296,8 @@ export default async function HotelFinancePage({
                         {formatRub(inv.amountRub)} ₽
                       </td>
                       <td className="py-2.5 pr-3 text-right text-ink-700 tabular-nums whitespace-nowrap">
-                        {fmtExact(invBreak.workerPayoutAmount)} ₽
-                      </td>
-                      <td className="py-2.5 pr-3 text-right tabular-nums whitespace-nowrap">
-                        <div className="text-ink-900 font-medium">{fmtExact(invBreak.commissionAmount)} ₽</div>
-                        <div className="text-[11px] text-black/45">
-                          НДС {invBreak.commissionVatPct}%: {fmtExact(invBreak.commissionVatAmount)} ₽
-                        </div>
+                        <div>{fmtExact(invBreak.workerPayoutAmount)} ₽</div>
+                        <div className="text-[11px] text-black/45">без НДС</div>
                       </td>
                       <td className="py-2.5 pr-3">
                         {inv.status === "CREDITED" ? (
@@ -336,27 +323,7 @@ export default async function HotelFinancePage({
                             <QrCode className="w-3.5 h-3.5" />
                             Счёт (QR)
                           </a>
-                          {inv.status === "CREDITED" ? (
-                            <>
-                              <a
-                                href={`/api/hr/deposit-invoice/${inv.id}/upd`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FF] px-2.5 py-1 text-xs font-medium text-[#4338CA] hover:bg-[#E0E7FF] transition-colors whitespace-nowrap"
-                              >
-                                <FileText className="w-3 h-3" />
-                                УПД (PDF)
-                              </a>
-                              <a
-                                href={`/api/hr/deposit-invoice/${inv.id}/upd?format=xml`}
-                                className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F5] px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-black/10 transition-colors whitespace-nowrap"
-                                title="Скачать УПД в формате ФНС 5.03 для Диадок / ЭДО / 1С"
-                              >
-                                <FileCode2 className="w-3 h-3" />
-                                XML
-                              </a>
-                            </>
-                          ) : (
+                          {inv.status !== "CREDITED" && (
                             <form action={deleteDepositInvoiceAction} className="inline-flex">
                               <input type="hidden" name="invoiceId" value={inv.id} />
                               <input type="hidden" name="from" value={fromStr} />

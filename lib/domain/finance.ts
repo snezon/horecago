@@ -2,6 +2,8 @@ import { validateRussianInn } from "./verification";
 import { billableHoursOf, effectiveHourlyRate, plannedHoursOf } from "./vms";
 import {
   PLATFORM_COMMISSION_PCT,
+  DEPOSIT_TOPUP_COMMISSION_PCT,
+  WORKER_NPD_TAX_PCT,
   PLATFORM_COMMISSION_VAT_PCT,
   DIRECT_PLATFORM_COMMISSION_PCT,
   WORKER_PAYOUT_BANKS,
@@ -10,6 +12,7 @@ import {
   netAfterCommission,
   grossRateFromProviderNet,
   splitHotelPayment,
+  calculateWorkerShiftBreakdown,
   calculateDepositInvoiceBreakdown,
   type WorkerPayoutMethod,
   type WorkerTaxStatus,
@@ -17,6 +20,8 @@ import {
 
 export {
   PLATFORM_COMMISSION_PCT,
+  DEPOSIT_TOPUP_COMMISSION_PCT,
+  WORKER_NPD_TAX_PCT,
   PLATFORM_COMMISSION_VAT_PCT,
   DIRECT_PLATFORM_COMMISSION_PCT,
   WORKER_PAYOUT_BANKS,
@@ -25,6 +30,7 @@ export {
   netAfterCommission,
   grossRateFromProviderNet,
   splitHotelPayment,
+  calculateWorkerShiftBreakdown,
   calculateDepositInvoiceBreakdown,
   type WorkerPayoutMethod,
   type WorkerTaxStatus,
@@ -123,7 +129,7 @@ export function checkWorkerPayoutRequisites(
 export type WorkerEarningStage = "FROZEN" | "AVAILABLE" | "PAID" | "CANCELLED";
 
 /**
- * Определяет статус начисления исполнителя по смене (в нетто-сумме за вычетом 10% комиссии Horeca.tech):
+ * Определяет статус начисления исполнителя по смене (с разбивкой: доход / комиссия 5% / к выплате на карту):
  * - FROZEN: смена подтверждена (HIRED), но ещё не закрыта супервайзером — сумма заморожена по плану.
  * - AVAILABLE: смена закрыта супервайзером (`actualHours > 0`), доступна к автоматической выплате от Horeca.tech.
  * - PAID: смена оплачена (`payoutStatus === "PAID"`), подтверждено Jump.Finance / банком.
@@ -153,10 +159,23 @@ export function classifyWorkerEarning(
   stage: WorkerEarningStage;
   hours: number;
   hourlyRate: number;
+  grossHourlyRate: number;
+  grossAmount: number;
+  commissionPct: number;
+  platformCommission: number;
   amount: number;
 } {
   if (shift.status === "CANCELLED" || app.outcome === "NO_SHOW") {
-    return { stage: "CANCELLED", hours: 0, hourlyRate: 0, amount: 0 };
+    return {
+      stage: "CANCELLED",
+      hours: 0,
+      hourlyRate: 0,
+      grossHourlyRate: 0,
+      grossAmount: 0,
+      commissionPct: app.snapshotCommissionPct ?? PLATFORM_COMMISSION_PCT,
+      platformCommission: 0,
+      amount: 0,
+    };
   }
 
   const commissionPct = app.snapshotCommissionPct ?? PLATFORM_COMMISSION_PCT;
@@ -167,21 +186,43 @@ export function classifyWorkerEarning(
   if (!isClosedBySupervisor) {
     const planned = plannedHoursOf(shift);
     const gross = hotelRate > 0 ? roundRub(planned * hotelRate) : Math.max(0, shift.payment);
-    const amount = netAfterCommission(gross, commissionPct);
-    return { stage: "FROZEN", hours: planned, hourlyRate: workerRate, amount };
+    const split = splitHotelPayment(gross, commissionPct);
+    return {
+      stage: "FROZEN",
+      hours: planned,
+      hourlyRate: workerRate,
+      grossHourlyRate: hotelRate,
+      grossAmount: split.hotelAmount,
+      commissionPct: split.commissionPct,
+      platformCommission: split.platformCommission,
+      amount: split.providerAmount,
+    };
   }
 
   const actualHours = billableHoursOf(app, shift);
   if (actualHours <= 0) {
-    return { stage: "CANCELLED", hours: 0, hourlyRate: workerRate, amount: 0 };
+    return {
+      stage: "CANCELLED",
+      hours: 0,
+      hourlyRate: workerRate,
+      grossHourlyRate: hotelRate,
+      grossAmount: 0,
+      commissionPct,
+      platformCommission: 0,
+      amount: 0,
+    };
   }
 
   const gross = roundRub(actualHours * hotelRate);
-  const amount = netAfterCommission(gross, commissionPct);
+  const split = splitHotelPayment(gross, commissionPct);
   return {
     stage: app.payoutStatus === "PAID" ? "PAID" : "AVAILABLE",
     hours: actualHours,
     hourlyRate: workerRate,
-    amount,
+    grossHourlyRate: hotelRate,
+    grossAmount: split.hotelAmount,
+    commissionPct: split.commissionPct,
+    platformCommission: split.platformCommission,
+    amount: split.providerAmount,
   };
 }

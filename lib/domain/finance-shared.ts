@@ -4,8 +4,12 @@
  * импорты `@/lib/db`, `@prisma/client`, `./vms` или `./verification`!
  */
 
-/** Единая комиссия Horeca.tech по агентской оферте (10%) — удерживается из ставки смены для исполнителей и HR-агентств. */
-export const PLATFORM_COMMISSION_PCT = 10;
+/** Единая комиссия Horeca.tech (5%, включая эквайринг) — удерживается с выплат HR-агентств и самозанятых. */
+export const PLATFORM_COMMISSION_PCT = 5;
+/** Комиссия при пополнении депозита отеля (0% — 100% суммы зачисляется на кошелёк отеля без НДС). */
+export const DEPOSIT_TOPUP_COMMISSION_PCT = 0;
+/** Ставка налога НПД для самозанятых при расчётах с юрлицами и ИП (6% от полной суммы чека). */
+export const WORKER_NPD_TAX_PCT = 6;
 /** Ставка НДС (УСН 5%) на агентское вознаграждение платформы (в том числе по расчётной ставке 5/105). */
 export const PLATFORM_COMMISSION_VAT_PCT = 5;
 /** Алиас для обратной совместимости. */
@@ -35,8 +39,8 @@ export function roundRub(n: number): number {
 }
 
 /**
- * Сумма/ставка, которую видят и получают исполнитель или HR-агентство
- * после удержания единой комиссии платформы (по умолчанию 10%).
+ * Сумма/ставка, которую получают исполнитель или HR-агентство на карту / р/с
+ * после удержания единой комиссии платформы (по умолчанию 5%, включая эквайринг).
  * Округляется до целых рублей для чистого отображения в ленте и карточках.
  */
 export function netRateForProvider(
@@ -52,11 +56,11 @@ export function netRateForProvider(
 }
 
 /**
- * Расчёт по агентской модели Horeca.tech (комиссия 10% внутри ставки отеля):
- * - Отель платит Horeca.tech ровно `hotelAmount` (100% цены смены, без доплат сверху).
- * - Horeca.tech удерживает агентскую комиссию `10%` (`platformCommission`).
- * - Исполнитель (НПД) или HR-агентство видит и получает `providerAmount` (90% от цены отеля)
- *   и оформляет чек НПД / УПД на эту сумму.
+ * Расчёт по агентской модели Horeca.tech (комиссия 5% удерживается при выплате с исполнителя / HR-агентства):
+ * - Отель оплачивает и пополняет кошелёк на полную сумму `hotelAmount` (100%, без комиссии при пополнении и без НДС).
+ * - Horeca.tech удерживает комиссию `5%` (`platformCommission`, включая эквайринг) при выплате.
+ * - Исполнитель (НПД) формирует чек на полную сумму `hotelAmount` (100%), а на карту / СБП получает `providerAmount` (95%).
+ * - HR-агентство получает `providerAmount` (95%) за вычетом агентского вознаграждения платформы.
  */
 export function splitHotelPayment(
   hotelAmount: number,
@@ -119,14 +123,55 @@ export function grossRateFromProviderNet(
 }
 
 /**
+ * Прозрачная разбивка дохода и расходов самозанятого по смене:
+ * - `grossAmount` — доход (полная сумма смены и сумма чека ФНС «Мой налог», например 1 000 ₽).
+ * - `platformCommission` — комиссия платформы 5% (включая эквайринг, например 50 ₽).
+ * - `payoutToCard` — к зачислению на карту / СБП (`grossAmount - platformCommission`, например 950 ₽).
+ * - `npdTaxAmount` — ориентировочный налог НПД 6% с полной суммы чека (например 60 ₽, оплачивается в «Мой налог»; для ИП без НПД = 0).
+ * - `totalExpenses` — сумма комиссии платформы и налога НПД (например 110 ₽).
+ * - `netAfterTax` — чистыми после уплаты налога НПД (`payoutToCard - npdTaxAmount`, например 890 ₽).
+ */
+export function calculateWorkerShiftBreakdown(
+  hotelGrossAmount: number,
+  commissionPct: number = PLATFORM_COMMISSION_PCT,
+  taxStatus: WorkerTaxStatus = "NPD",
+): {
+  grossAmount: number;
+  commissionPct: number;
+  platformCommission: number;
+  payoutToCard: number;
+  taxPct: number;
+  npdTaxAmount: number;
+  totalExpenses: number;
+  netAfterTax: number;
+} {
+  const split = splitHotelPayment(hotelGrossAmount, commissionPct);
+  const taxPct = taxStatus === "IP" ? 0 : WORKER_NPD_TAX_PCT;
+  const npdTaxAmount = taxPct > 0 ? roundRub((split.hotelAmount * taxPct) / 100) : 0;
+  const totalExpenses = roundRub(split.platformCommission + npdTaxAmount);
+  const netAfterTax = roundRub(Math.max(0, split.providerAmount - npdTaxAmount));
+  return {
+    grossAmount: split.hotelAmount,
+    commissionPct: split.commissionPct,
+    platformCommission: split.platformCommission,
+    payoutToCard: split.providerAmount,
+    taxPct,
+    npdTaxAmount,
+    totalExpenses,
+    netAfterTax,
+  };
+}
+
+/**
  * Разбивка счёта на пополнение кошелька отеля:
- * - Отель оплачивает `totalAmount` (например 1 000 ₽).
- * - `workerPayoutAmount` (90% = 900 ₽) — транзит на выплаты самозанятым (без НДС).
- * - `commissionAmount` (10% = 100 ₽) — агентское вознаграждение, в т.ч. НДС 5% (`commissionVatAmount` = 100 × 5 / 105 = 4,76 ₽).
+ * - При пополнении комиссия = 0% (`DEPOSIT_TOPUP_COMMISSION_PCT`): 100% оплаты зачисляется
+ *   на кошелёк отеля как транзитные средства (без НДС).
+ * - Если явно передана ненулевая `commissionPct` (например для отчёта агента / расчёта НДС 5/105),
+ *   выделяет комиссию и расчётный НДС.
  */
 export function calculateDepositInvoiceBreakdown(
   totalAmountRub: number,
-  commissionPct: number = PLATFORM_COMMISSION_PCT,
+  commissionPct: number = DEPOSIT_TOPUP_COMMISSION_PCT,
   vatPct: number = PLATFORM_COMMISSION_VAT_PCT,
 ): {
   totalAmount: number;
@@ -139,7 +184,9 @@ export function calculateDepositInvoiceBreakdown(
   const split = splitHotelPayment(totalAmountRub, commissionPct);
   const cleanVat = Number.isFinite(vatPct) && vatPct > 0 ? vatPct : 0;
   const commissionVatAmount =
-    cleanVat > 0 ? roundRub((split.platformCommission * cleanVat) / (100 + cleanVat)) : 0;
+    cleanVat > 0 && split.platformCommission > 0
+      ? roundRub((split.platformCommission * cleanVat) / (100 + cleanVat))
+      : 0;
   const commissionWithoutVat = roundRub(Math.max(0, split.platformCommission - commissionVatAmount));
   return {
     totalAmount: split.hotelAmount,

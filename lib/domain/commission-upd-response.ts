@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
+import { calculateDepositInvoiceBreakdown, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 import {
   getPlatformBankRequisites,
   getPlatformSignatureAssets,
@@ -104,7 +104,7 @@ export function buildDepositUpdResponse(params: {
   const invoiceDateRu = fmtDateRu(invoice.createdAt);
 
   const bankReq = getPlatformBankRequisites();
-  const breakdown = calculateDepositInvoiceBreakdown(invoice.amountRub);
+  const breakdown = calculateDepositInvoiceBreakdown(invoice.amountRub, PLATFORM_COMMISSION_PCT);
 
   const buyerName = buyerOrg.legalName || buyerOrg.name;
   const buyerInn = buyerOrg.inn || "";
@@ -160,7 +160,7 @@ export function buildDepositUpdResponse(params: {
     ? `<img src="${fioDataUri}" alt="${escHtml(bankReq.signerName)}" class="facsimile-fio" />`
     : `<span class="facsimile-fio-text">${escHtml(bankReq.signerName)}</span>`;
 
-  const serviceDesc = `Агентское вознаграждение (10%) по агентской оферте Horeca.tech по счёту № ${invoice.invoiceNumber} от ${invoiceDateRu} г.`;
+  const serviceDesc = `Агентское вознаграждение (${PLATFORM_COMMISSION_PCT}%) по агентской оферте Horeca.tech по счёту № ${invoice.invoiceNumber} от ${invoiceDateRu} г.`;
   const prdLine = invoice.bankOperationId
     ? `№ ${invoice.bankOperationId} от ${updDateRu}`
     : `Счёт № ${invoice.invoiceNumber} от ${invoiceDateRu} (зачислено ${updDateRu})`;
@@ -613,7 +613,7 @@ export function buildDepositUpdResponse(params: {
     </div>
 
     <div class="note">
-      <b>Справка к расчёту по счёту № ${escHtml(invoice.invoiceNumber)}:</b> общая сумма пополнения — <b>${fmtMoney(invoice.amountRub)} ₽</b>. Из них <b>${fmtMoney(breakdown.workerPayoutAmount)} ₽</b> (90%, без НДС) — транзитные средства принципала на расчёты с самозанятыми исполнителями; <b>${fmtMoney(breakdown.commissionAmount)} ₽</b> (10%, в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} ₽) — агентское вознаграждение, закрываемое настоящим УПД.
+      <b>Справка к расчёту по счёту № ${escHtml(invoice.invoiceNumber)}:</b> общая сумма — <b>${fmtMoney(invoice.amountRub)} ₽</b>. Из них <b>${fmtMoney(breakdown.workerPayoutAmount)} ₽</b> (${100 - PLATFORM_COMMISSION_PCT}%, без НДС) — транзитные средства на расчёты с исполнителями; <b>${fmtMoney(breakdown.commissionAmount)} ₽</b> (${PLATFORM_COMMISSION_PCT}%, в т.ч. НДС ${breakdown.commissionVatPct}% — ${fmtMoney(breakdown.commissionVatAmount)} ₽) — агентское вознаграждение, закрываемое настоящим УПД.
     </div>
   </div>
 </body>

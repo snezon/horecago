@@ -14,9 +14,13 @@ import { REVIEW_WINDOW_DAYS } from "@/lib/domain/reviews";
 import { whenSummary, paymentSummary } from "@/lib/domain/shift-summary";
 import { isShiftExpired } from "@/lib/domain/feed-days";
 import { checkGradeEligibility, gradeMeta } from "@/lib/domain/grades";
-import { netRateForProvider } from "@/lib/domain/finance";
+import {
+  calculateWorkerShiftBreakdown,
+  netRateForProvider,
+  type WorkerTaxStatus,
+} from "@/lib/domain/finance";
 import { findOverlappingHiredShift } from "@/lib/domain/availability";
-import { shiftLabel } from "@/lib/datetime";
+import { formatRub, shiftLabel } from "@/lib/datetime";
 import { ShiftPerksBadges } from "@/app/_components/ShiftPerksBadges";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
 import { ReviewForm } from "@/app/_components/ReviewForm";
@@ -154,6 +158,16 @@ export default async function ShiftPage({
     user?.role === "WORKER"
       ? checkGradeEligibility(shift.requiredGrade, mySkill?.grade)
       : { allowed: true as const, reason: "OK" as const, required: reqGrade, current: null };
+  const workerTaxStatus: WorkerTaxStatus =
+    user?.workerProfile?.taxStatus === "IP"
+      ? "IP"
+      : user?.workerProfile?.taxStatus === "IP_NPD"
+        ? "IP_NPD"
+        : "NPD";
+  const showWorkerPayoutBreakdown = !myHotelMembership && user?.role !== "AGENCY";
+  const workerBreakdown = showWorkerPayoutBreakdown
+    ? calculateWorkerShiftBreakdown(shift.payment, undefined, workerTaxStatus)
+    : null;
   const employerName = shift.org?.name || shift.hr.hrProfile?.hotelName || "Работодатель";
   const reqs = requirementsLine(shift);
   const showJobPostingJsonLd = shift.visibility === "PUBLIC" && shift.status === "OPEN";
@@ -238,7 +252,7 @@ export default async function ShiftPage({
           {employerName}
         </div>
 
-        <div className="grid sm:grid-cols-2 gap-3 mb-6">
+        <div className="grid sm:grid-cols-2 gap-3 mb-4">
           <InfoRow
             icon={<Calendar className="w-4 h-4 text-accent-500" />}
             label="Когда"
@@ -247,7 +261,7 @@ export default async function ShiftPage({
           />
           <InfoRow
             icon={<Wallet className="w-4 h-4 text-accent-500" />}
-            label="Оплата"
+            label={myHotelMembership ? "Оплата" : "К получению на карту / СБП"}
             value={`${paymentSummary({
               ...shift,
               payment: myHotelMembership ? shift.payment : netRateForProvider(shift.payment),
@@ -269,6 +283,58 @@ export default async function ShiftPage({
             </div>
           </div>
         </div>
+
+        {workerBreakdown && workerBreakdown.grossAmount > 0 && (
+          <div className="rounded-xl bg-[#F4F4F5]/80 px-4 py-3 mb-6 text-xs text-black/65 space-y-1.5 tabular-nums">
+            <div className="text-[11px] uppercase tracking-wide text-black/45 font-medium">
+              Расчёт выплаты самозанятому
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <div className="text-black/45">
+                  Доход {workerTaxStatus !== "IP" ? "(чек НПД)" : ""}
+                </div>
+                <div className="text-sm font-semibold text-[#111111]">
+                  {formatRub(Math.round(workerBreakdown.grossAmount))} ₽
+                </div>
+              </div>
+              <div>
+                <div className="text-black/45">
+                  Комиссия платформы ({workerBreakdown.commissionPct}%)
+                </div>
+                <div className="text-sm font-semibold text-[#111111]">
+                  −{formatRub(Math.round(workerBreakdown.platformCommission))} ₽
+                </div>
+              </div>
+              <div>
+                <div className="text-black/45">
+                  {workerTaxStatus !== "IP"
+                    ? `Налог НПД (${workerBreakdown.taxPct}%, «Мой налог»)`
+                    : "Налог ИП"}
+                </div>
+                <div className="text-sm font-semibold text-[#111111]">
+                  {workerTaxStatus !== "IP"
+                    ? `−${formatRub(Math.round(workerBreakdown.npdTaxAmount))} ₽`
+                    : "По режиму ИП"}
+                </div>
+              </div>
+              <div>
+                <div className="text-black/45">
+                  К получению {workerTaxStatus !== "IP" ? "/ после налога" : ""}
+                </div>
+                <div className="text-sm font-semibold text-[#111111]">
+                  {formatRub(Math.round(workerBreakdown.payoutToCard))} ₽
+                  {workerTaxStatus !== "IP" && (
+                    <span className="font-normal text-black/50">
+                      {" "}
+                      (≈ {formatRub(Math.round(workerBreakdown.netAfterTax))} ₽)
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         <ShiftPerksBadges shift={shift} />
 
