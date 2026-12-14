@@ -146,6 +146,40 @@ export default async function AgencyShiftsPage({
 
   const requisitesStatus = assessAgencyPayoutRequisites(agencyOrg);
 
+  const workerIds = reps.map((r) => r.workerId);
+  // Все подтверждённые (HIRED) неотменённые смены сотрудников агентства — чтобы скрывать занятых на пересекающиеся даты
+  const hiredBusyApps =
+    workerIds.length > 0
+      ? await prisma.application.findMany({
+          where: {
+            workerId: { in: workerIds },
+            status: "HIRED",
+            shift: {
+              status: { not: "CANCELLED" },
+              shiftEnd: { gt: now },
+            },
+          },
+          select: {
+            workerId: true,
+            shiftId: true,
+            shift: { select: { shiftStart: true, shiftEnd: true } },
+          },
+        })
+      : [];
+  const busyIntervalsByWorker = new Map<
+    string,
+    Array<{ shiftId: string; startMs: number; endMs: number }>
+  >();
+  for (const b of hiredBusyApps) {
+    const list = busyIntervalsByWorker.get(b.workerId) ?? [];
+    list.push({
+      shiftId: b.shiftId,
+      startMs: b.shift.shiftStart.getTime(),
+      endMs: b.shift.shiftEnd.getTime(),
+    });
+    busyIntervalsByWorker.set(b.workerId, list);
+  }
+
   const workerMetaList = reps.map((r) => {
     const wp = r.worker.workerProfile;
     const skills = wp?.skills ?? [];
@@ -160,6 +194,7 @@ export default async function AgencyShiftsPage({
       hasInn: Boolean(wp?.inn),
       positionIds: skills.map((sk) => sk.position.id),
       positions: skills.map((sk) => sk.position.name),
+      busyIntervals: busyIntervalsByWorker.get(r.workerId) ?? [],
     };
   });
 
@@ -198,6 +233,11 @@ export default async function AgencyShiftsPage({
     let matchingWorkersCount = 0;
     for (const w of workerMetaList) {
       if (activeAppliedIds.has(w.id)) continue;
+      // Скрываем занятых сотрудников: если на пересекающиеся даты уже есть подтверждённая смена (HIRED)
+      const isBusy = w.busyIntervals.some(
+        (b) => b.shiftId !== s.id && b.startMs < endMs && startMs < b.endMs,
+      );
+      if (isBusy) continue;
       const matchesPosition = w.positionIds.includes(s.positionId);
       const matchesCity = Boolean(shiftCityKey && w.cityKey && shiftCityKey === w.cityKey);
       if (matchesPosition || (w.positionIds.length === 0 && matchesCity)) {
@@ -287,6 +327,7 @@ export default async function AgencyShiftsPage({
       "Нельзя предложить сотрудника на смену, пока не заполнены реквизиты HR-агентства для автоматических выплат по API Т-Банка (раздел «Настройки»).",
     already_hired: "Этот сотрудник уже утверждён на данную смену.",
     already_applied: "У этого сотрудника уже есть активная заявка на эту смену (напрямую или от другого агентства).",
+    busy: "Сотрудник уже занят на другой смене в эти даты и не может быть предложен.",
     blocked: "Служба безопасности отеля не допустила этого кандидата на объект.",
     shift_closed: "Смена уже закрыта, укомплектована или завершилась.",
     not_accredited: "Отель временно приостановил работу с вашим агентством.",
@@ -321,6 +362,7 @@ export default async function AgencyShiftsPage({
           hasInn: w.hasInn,
           positionIds: w.positionIds,
           positions: w.positions,
+          busyIntervals: w.busyIntervals,
         }))}
         positions={positions.map((p) => ({ id: p.id, name: p.name }))}
         requisitesStatus={requisitesStatus}

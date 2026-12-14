@@ -97,6 +97,19 @@ export interface AgencyWorkerOption {
   hasInn: boolean;
   positionIds: number[];
   positions: string[];
+  busyIntervals: Array<{ shiftId: string; startMs: number; endMs: number }>;
+}
+
+function isWorkerBusyForShift(
+  worker: AgencyWorkerOption,
+  shift: { id: string; shiftStartIso: string; shiftEndIso: string } | null,
+): boolean {
+  if (!shift) return false;
+  const startMs = new Date(shift.shiftStartIso).getTime();
+  const endMs = new Date(shift.shiftEndIso).getTime();
+  return worker.busyIntervals.some(
+    (b) => b.shiftId !== shift.id && b.startMs < endMs && startMs < b.endMs,
+  );
 }
 
 export interface PositionOption {
@@ -340,19 +353,28 @@ export function AgencyShiftsBoard({
             .filter((a) => a.status === "PENDING" || a.status === "HIRED")
             .map((a) => a.workerId),
         );
-        if (pinnedWorkerId && !appliedSet.has(pinnedWorkerId) && workers.some((w) => w.id === pinnedWorkerId)) {
+        const freeWorkers = workers.filter((w) => !isWorkerBusyForShift(w, assignShift));
+        const busyIds = new Set(
+          workers.filter((w) => isWorkerBusyForShift(w, assignShift)).map((w) => w.id),
+        );
+        const freeAg = ag.filter((c) => !busyIds.has(c.id));
+        if (
+          pinnedWorkerId &&
+          !appliedSet.has(pinnedWorkerId) &&
+          freeWorkers.some((w) => w.id === pinnedWorkerId)
+        ) {
           setCandidateMode("agency");
           setSelectedCandidateIds([pinnedWorkerId]);
           return;
         }
-        const availableAgency = ag.filter((c) => !c.alreadyApplied);
+        const availableAgency = freeAg.filter((c) => !c.alreadyApplied);
         if (availableAgency.length > 0) {
           // Автоматически подсвечиваем лучшего (или до remaining лучших, макс. 3) из базы
           const seatsLeft = Math.max(1, assignShift.headcount - assignShift.hiredCount);
           const autoCount = Math.min(availableAgency.length, seatsLeft, 3);
           setSelectedCandidateIds(availableAgency.slice(0, autoCount).map((c) => c.id));
-        } else if (workers.some((w) => !appliedSet.has(w.id))) {
-          const firstExtra = workers.find((w) => !appliedSet.has(w.id));
+        } else if (freeWorkers.some((w) => !appliedSet.has(w.id))) {
+          const firstExtra = freeWorkers.find((w) => !appliedSet.has(w.id));
           if (firstExtra) setSelectedCandidateIds([firstExtra.id]);
         } else if (sr.some((c) => !c.alreadyApplied)) {
           const firstSelf = sr.find((c) => !c.alreadyApplied);
@@ -360,6 +382,8 @@ export function AgencyShiftsBoard({
             setCandidateMode("self_reg");
             setSelectedCandidateIds([firstSelf.id]);
           }
+        } else {
+          setSelectedCandidateIds([]);
         }
       })
       .catch(() => {})
@@ -1213,6 +1237,32 @@ export function AgencyShiftsBoard({
                     )}
                     <input type="hidden" name="shiftId" value={assignShift.id} />
 
+                    {(() => {
+                      const freeWorkersForShift = workers.filter(
+                        (w) => !isWorkerBusyForShift(w, assignShift),
+                      );
+                      const busyIdsForShift = new Set(
+                        workers
+                          .filter((w) => isWorkerBusyForShift(w, assignShift))
+                          .map((w) => w.id),
+                      );
+                      const freeAgencyRecs = agencyRecs.filter(
+                        (c) => !busyIdsForShift.has(c.id),
+                      );
+                      const freeAgencyCount = new Set([
+                        ...freeAgencyRecs.map((c) => c.id),
+                        ...freeWorkersForShift.map((w) => w.id),
+                      ]).size;
+                      const pinnedIsBusy = Boolean(
+                        pinnedWorker && isWorkerBusyForShift(pinnedWorker, assignShift),
+                      );
+                      return (
+                    <>
+                    {pinnedIsBusy && pinnedWorker && (
+                      <div className="rounded-2xl bg-[#F4F4F5] px-3.5 py-2.5 text-xs text-black/75">
+                        Сотрудник <b className="text-[#111111]">{pinnedWorker.name}</b> уже занят на другой смене в эти даты — ниже показаны только свободные сотрудники.
+                      </div>
+                    )}
                     <div className="flex items-center gap-5 border-b border-black/[0.08] overflow-x-auto">
                       <button
                         type="button"
@@ -1220,12 +1270,12 @@ export function AgencyShiftsBoard({
                           setCandidateMode("agency");
                           setSelectedCandidateIds((prev) => {
                             const agencyIdSet = new Set([
-                              ...agencyRecs.filter((c) => !c.alreadyApplied).map((c) => c.id),
-                              ...workers.map((w) => w.id),
+                              ...freeAgencyRecs.filter((c) => !c.alreadyApplied).map((c) => c.id),
+                              ...freeWorkersForShift.map((w) => w.id),
                             ]);
                             const kept = prev.filter((id) => agencyIdSet.has(id));
                             if (kept.length > 0) return kept;
-                            const available = agencyRecs.filter((c) => !c.alreadyApplied);
+                            const available = freeAgencyRecs.filter((c) => !c.alreadyApplied);
                             return available.length > 0 ? [available[0].id] : [];
                           });
                         }}
@@ -1237,7 +1287,7 @@ export function AgencyShiftsBoard({
                       >
                         <span>Из вашей базы</span>
                         <span className="text-[11px] tabular-nums text-black/40">
-                          {Math.max(agencyRecs.length, workers.length)}
+                          {freeAgencyCount}
                         </span>
                       </button>
                       <button
@@ -1295,17 +1345,17 @@ export function AgencyShiftsBoard({
                           </div>
                         ) : (
                           (() => {
-                            // В «Из вашей базы» объединяем гео-рекомендации (топ-20) и всю остальную базу `workers`,
-                            // чтобы агентство могло найти и массово предложить любых подходящих сотрудников.
+                            // В «Из вашей базы» объединяем гео-рекомендации и свободных сотрудников из `workers`,
+                            // полностью скрывая тех, кто уже занят (HIRED) на пересекающиеся даты смены.
                             let list: RecommendedCandidate[];
                             if (candidateMode === "agency") {
-                              const recById = new Set(agencyRecs.map((r) => r.id));
+                              const recById = new Set(freeAgencyRecs.map((r) => r.id));
                               const activeAppliedIds = new Set(
                                 (assignShift?.myApplications ?? [])
                                   .filter((a) => a.status === "PENDING" || a.status === "HIRED")
                                   .map((a) => a.workerId),
                               );
-                              const extraWorkers: RecommendedCandidate[] = workers
+                              const extraWorkers: RecommendedCandidate[] = freeWorkersForShift
                                 .filter((w) => !recById.has(w.id))
                                 .map((w) => {
                                   const parts = w.name.trim().split(/\s+/).filter(Boolean);
@@ -1346,7 +1396,7 @@ export function AgencyShiftsBoard({
                                     alreadyApplied: activeAppliedIds.has(w.id),
                                   };
                                 });
-                              const merged = [...agencyRecs, ...extraWorkers];
+                              const merged = [...freeAgencyRecs, ...extraWorkers];
                               const q = candidateSearch.trim().toLowerCase();
                               list = q
                                 ? merged.filter(
@@ -1361,17 +1411,25 @@ export function AgencyShiftsBoard({
                             }
 
                             if (list.length === 0) {
+                              const allBusyOnDates =
+                                candidateMode === "agency" &&
+                                workers.length > 0 &&
+                                freeWorkersForShift.length === 0;
                               return (
                                 <div className="rounded-2xl bg-[#F4F4F5] p-5 text-center space-y-2">
                                   <p className="text-xs font-medium text-[#111111]">
-                                    {candidateMode === "agency"
-                                      ? "Свободных сотрудников в вашей базе пока нет"
-                                      : "Свободных самостоятельных сотрудников рядом пока нет"}
+                                    {allBusyOnDates
+                                      ? "На эти даты все сотрудники из вашей базы уже заняты"
+                                      : candidateMode === "agency"
+                                        ? "Свободных сотрудников в вашей базе пока нет"
+                                        : "Свободных самостоятельных сотрудников рядом пока нет"}
                                   </p>
                                   <p className="text-[11px] font-light text-black/50">
-                                    {candidateMode === "agency"
-                                      ? "Добавьте сотрудника в разделе «Сотрудники» или на вкладке «Новый + Jump/БД» (приглашённые по email появятся в базе после их подтверждения)."
-                                      : "Переключитесь на соседнюю вкладку или добавьте нового кандидата через Jump/ФНС."}
+                                    {allBusyOnDates
+                                      ? "Занятые на пересекающихся сменах сотрудники скрыты. Вы можете добавить нового кандидата во вкладке «Новый + Jump/БД»."
+                                      : candidateMode === "agency"
+                                        ? "Добавьте сотрудника в разделе «Сотрудники» или на вкладке «Новый + Jump/БД» (приглашённые по email появятся в базе после их подтверждения)."
+                                        : "Переключитесь на соседнюю вкладку или добавьте нового кандидата через Jump/ФНС."}
                                   </p>
                                 </div>
                               );
@@ -1641,6 +1699,9 @@ export function AgencyShiftsBoard({
                         </div>
                       </div>
                     )}
+                    </>
+                      );
+                    })()}
 
                     <div className="grid sm:grid-cols-2 gap-3">
                       <div>

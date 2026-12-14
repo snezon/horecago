@@ -21,6 +21,7 @@ import { isAgencyPlaceholderEmail, normalizePhone, parseCoord } from "@/lib/form
 import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { grossRateFromProviderNet, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
 import { assessAgencyPayoutRequisites } from "@/lib/domain/agency-requisites";
+import { findOverlappingHiredShift } from "@/lib/domain/availability";
 
 const rateSchema = boundedIntSchema(100, 50_000, 550);
 const headcountSchema = boundedIntSchema(1, 50, 1);
@@ -34,6 +35,8 @@ async function submitExistingWorkerToShift(params: {
     orgId: string | null;
     positionId: number;
     title: string;
+    shiftStart: Date;
+    shiftEnd: Date;
   };
   workerId: string;
   quotedHourlyRate: number;
@@ -41,7 +44,7 @@ async function submitExistingWorkerToShift(params: {
 }): Promise<
   | { outcome: "submitted" }
   | { outcome: "invited" }
-  | { outcome: "error"; code: "missing_worker" | "cooldown" | "blocked" | "already_hired" | "already_applied" }
+  | { outcome: "error"; code: "missing_worker" | "cooldown" | "blocked" | "busy" | "already_hired" | "already_applied" }
 > {
   const { agencyId, agencyName, shift, workerId, quotedHourlyRate, note } = params;
 
@@ -80,6 +83,17 @@ async function submitExistingWorkerToShift(params: {
       buttonText: "Открыть профиль",
     }).catch((err) => logNonCriticalError("agency.submitCandidate.notifyInvite", err));
     return { outcome: "invited" };
+  }
+
+  // Занятого на пересекающейся смене (HIRED) сотрудника нельзя предложить на эти даты
+  const overlap = await findOverlappingHiredShift(
+    workerId,
+    shift.shiftStart,
+    shift.shiftEnd,
+    shift.id,
+  );
+  if (overlap) {
+    return { outcome: "error", code: "busy" };
   }
 
   if (shift.orgId) {
@@ -269,7 +283,7 @@ export async function submitAgencyCandidate(formData: FormData) {
     let submittedCount = 0;
     let invitedCount = 0;
     let skippedCount = 0;
-    let firstError: "missing_worker" | "cooldown" | "blocked" | "already_hired" | "already_applied" | null = null;
+    let firstError: "missing_worker" | "cooldown" | "blocked" | "busy" | "already_hired" | "already_applied" | null = null;
 
     for (const candidateId of targetWorkerIds) {
       const res = await submitExistingWorkerToShift({
@@ -280,6 +294,8 @@ export async function submitAgencyCandidate(formData: FormData) {
           orgId: shift.orgId,
           positionId: shift.positionId,
           title: shift.title,
+          shiftStart: shift.shiftStart,
+          shiftEnd: shift.shiftEnd,
         },
         workerId: candidateId,
         quotedHourlyRate,
@@ -386,6 +402,15 @@ export async function submitAgencyCandidate(formData: FormData) {
     }
 
     if (existingWorker) {
+      const quickOverlap = await findOverlappingHiredShift(
+        existingWorker.id,
+        shift.shiftStart,
+        shift.shiftEnd,
+        shift.id,
+      );
+      if (quickOverlap) {
+        redirect("/agency/shifts?error=busy");
+      }
       workerId = existingWorker.id;
       resolvedName = existingWorker.name || quickName;
       resolvedPhone = existingWorker.phone || quickPhone;
