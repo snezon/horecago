@@ -1,5 +1,6 @@
 import "./globals.css";
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Inter } from "next/font/google";
 import Link from "next/link";
 import Script from "next/script";
@@ -13,6 +14,7 @@ import { ResendVerification } from "@/app/_components/ResendVerification";
 import { SupportWidget } from "@/app/_components/SupportWidget";
 import { WorkspaceSwitcher } from "@/app/_components/WorkspaceSwitcher";
 import { MiniAppBridge } from "@/app/_components/MiniAppBridge";
+import { YandexMetrika } from "@/app/_components/YandexMetrika";
 import { PillLink, MobileNavLink } from "@/app/_components/NavLinks";
 
 const inter = Inter({
@@ -84,6 +86,9 @@ export default async function RootLayout({
           strategy="afterInteractive"
         />
         <MiniAppBridge isAuthenticated={Boolean(user)} />
+        <Suspense fallback={null}>
+          <YandexMetrika />
+        </Suspense>
           <div className="min-h-screen flex flex-col">
             {/* Чистая плавающая шапка-пилюля (на мобильных — сплошной полупрозрачный фон от top-0, чтобы контент не просвечивал) */}
           <header className="sticky top-0 md:top-4 z-30 bg-white/95 md:bg-transparent backdrop-blur-md md:backdrop-blur-none border-b border-black/[0.06] md:border-b-0 pt-2 pb-2 md:py-0 px-2.5 sm:px-6 lg:px-10 md:pointer-events-none">
