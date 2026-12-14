@@ -8,7 +8,10 @@ import { formatRub } from "@/lib/datetime";
 
 export interface AccrualRow {
   id: string;
+  workerId: string;
   workerName: string;
+  workerTaxStatus: "NPD" | "GPH_TK" | "IP" | "IP_NPD";
+  workerInn: string | null;
   shiftTitle: string;
   positionName: string;
   hotelId: string;
@@ -72,8 +75,19 @@ interface Props {
   periodOptions: Array<{ value: string; label: string }>;
 }
 
-type TabKey = "accruals" | "payouts" | "documents";
+type TabKey = "accruals" | "workers" | "payouts" | "documents";
 type StatusFilter = "ALL" | "TO_PAY" | "PAID" | "PENDING";
+type TaxFilter = "ALL" | "NPD" | "GPH_TK" | "IP";
+
+function taxStatusBadge(taxStatus: AccrualRow["workerTaxStatus"]) {
+  if (taxStatus === "GPH_TK") {
+    return { label: "ГПХ / ТК", cls: "bg-[#F4F4F5] text-black/70" };
+  }
+  if (taxStatus === "IP") {
+    return { label: "ИП", cls: "bg-[#EEF2FF] text-[#4338CA]" };
+  }
+  return { label: "СЗ", cls: "bg-[#ECFCCB] text-[#3F6212]" };
+}
 
 function accrualStatusPill(state: AccrualRow["payoutState"]) {
   if (state === "PAID") {
@@ -123,10 +137,18 @@ export function AgencyFinanceBoard({
   const [tab, setTab] = useState<TabKey>(initialTab);
   const [hotelFilter, setHotelFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const [taxFilter, setTaxFilter] = useState<TaxFilter>("ALL");
+
+  const matchesTaxFilter = (ts: AccrualRow["workerTaxStatus"]) => {
+    if (taxFilter === "ALL") return true;
+    if (taxFilter === "NPD") return ts === "NPD" || ts === "IP_NPD";
+    return ts === taxFilter;
+  };
 
   const filteredAccruals = useMemo(() => {
     return accruals.filter((a) => {
       if (hotelFilter !== "ALL" && a.hotelId !== hotelFilter) return false;
+      if (!matchesTaxFilter(a.workerTaxStatus)) return false;
       if (statusFilter === "PAID" && a.payoutState !== "PAID") return false;
       if (statusFilter === "TO_PAY" && a.payoutState !== "TO_PAY") return false;
       if (
@@ -138,7 +160,67 @@ export function AgencyFinanceBoard({
       }
       return true;
     });
-  }, [accruals, hotelFilter, statusFilter]);
+  }, [accruals, hotelFilter, statusFilter, taxFilter]);
+
+  const workerSummaries = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        workerId: string;
+        workerName: string;
+        taxStatus: AccrualRow["workerTaxStatus"];
+        inn: string | null;
+        hotels: Set<string>;
+        shiftsCount: number;
+        confirmedHours: number;
+        paidAmount: number;
+        toPayAmount: number;
+        pendingAmount: number;
+        totalConfirmedAmount: number;
+      }
+    >();
+
+    for (const a of accruals) {
+      if (a.payoutState === "NO_SHOW") continue;
+      if (hotelFilter !== "ALL" && a.hotelId !== hotelFilter) continue;
+      if (!matchesTaxFilter(a.workerTaxStatus)) continue;
+
+      const prev = map.get(a.workerId) ?? {
+        workerId: a.workerId,
+        workerName: a.workerName,
+        taxStatus: a.workerTaxStatus,
+        inn: a.workerInn,
+        hotels: new Set<string>(),
+        shiftsCount: 0,
+        confirmedHours: 0,
+        paidAmount: 0,
+        toPayAmount: 0,
+        pendingAmount: 0,
+        totalConfirmedAmount: 0,
+      };
+      prev.hotels.add(a.hotelName);
+      prev.shiftsCount += 1;
+      if (a.payoutState === "PAID") {
+        prev.confirmedHours = Math.round((prev.confirmedHours + a.hours) * 100) / 100;
+        prev.paidAmount = Math.round((prev.paidAmount + a.grossAmount) * 100) / 100;
+        prev.totalConfirmedAmount = Math.round((prev.totalConfirmedAmount + a.grossAmount) * 100) / 100;
+      } else if (a.payoutState === "TO_PAY" || a.payoutState === "PROCESSING") {
+        prev.confirmedHours = Math.round((prev.confirmedHours + a.hours) * 100) / 100;
+        prev.toPayAmount = Math.round((prev.toPayAmount + a.grossAmount) * 100) / 100;
+        prev.totalConfirmedAmount = Math.round((prev.totalConfirmedAmount + a.grossAmount) * 100) / 100;
+      } else {
+        prev.pendingAmount = Math.round((prev.pendingAmount + a.grossAmount) * 100) / 100;
+      }
+      map.set(a.workerId, prev);
+    }
+
+    return Array.from(map.values())
+      .map((w) => ({
+        ...w,
+        hotelsLabel: Array.from(w.hotels).slice(0, 2).join(", ") + (w.hotels.size > 2 ? ` +${w.hotels.size - 2}` : ""),
+      }))
+      .sort((a, b) => b.totalConfirmedAmount + b.pendingAmount - (a.totalConfirmedAmount + a.pendingAmount));
+  }, [accruals, hotelFilter, taxFilter]);
 
   const totals = useMemo(() => {
     const relevantHotels =
@@ -248,6 +330,7 @@ export function AgencyFinanceBoard({
           {(
             [
               { key: "payouts", label: "Выплаты по отелям", count: hotels.length },
+              { key: "workers", label: "По сотрудникам", count: workerSummaries.length },
               { key: "accruals", label: "Начисления", count: accruals.length },
               { key: "documents", label: "Документы и УПД", count: settlements.length + hotels.length },
             ] as const
@@ -273,19 +356,33 @@ export function AgencyFinanceBoard({
           })}
         </div>
 
-        {tab === "accruals" && (
+        {(tab === "accruals" || tab === "workers") && (
           <div className="flex items-center gap-4 pb-2.5 flex-wrap">
             <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-              aria-label="Статус оплаты"
+              value={taxFilter}
+              onChange={(e) => setTaxFilter(e.target.value as TaxFilter)}
+              aria-label="Тип оформления"
               className="bg-transparent border-0 py-1 pr-6 pl-0 text-xs sm:text-[13px] text-black/65 hover:text-[#111111] focus:outline-none cursor-pointer"
             >
-              <option value="ALL">Все статусы</option>
-              <option value="TO_PAY">К оплате</option>
-              <option value="PAID">Оплачено</option>
-              <option value="PENDING">На сверке / в работе</option>
+              <option value="ALL">Все типы оформления</option>
+              <option value="NPD">Самозанятые (СЗ)</option>
+              <option value="GPH_TK">ГПХ / ТК</option>
+              <option value="IP">ИП</option>
             </select>
+
+            {tab === "accruals" && (
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+                aria-label="Статус оплаты"
+                className="bg-transparent border-0 py-1 pr-6 pl-0 text-xs sm:text-[13px] text-black/65 hover:text-[#111111] focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">Все статусы</option>
+                <option value="TO_PAY">К оплате</option>
+                <option value="PAID">Оплачено</option>
+                <option value="PENDING">На сверке / в работе</option>
+              </select>
+            )}
 
             {hotels.length > 1 && (
               <select
@@ -386,6 +483,83 @@ export function AgencyFinanceBoard({
           </div>
         ))}
 
+      {/* ВКЛАДКА 1.5: ПО СОТРУДНИКАМ (Итого часов, тип оформления СЗ / ГПХ-ТК / ИП, начисления по сменам) */}
+      {tab === "workers" &&
+        (workerSummaries.length === 0 ? (
+          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center space-y-2">
+            <p className="text-sm font-medium text-[#111111]">Нет начислений по сотрудникам за выбранный период</p>
+            <p className="text-xs font-light text-black/55">
+              Сбросьте фильтры или выберите другой период. Тип оформления (СЗ / ГПХ-ТК / ИП) задаётся в карточке сотрудника в разделе «Сотрудники».
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
+            <div className="hidden lg:grid grid-cols-[1.8fr_0.95fr_0.9fr_0.9fr_0.9fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+              <span>Сотрудник и оформление</span>
+              <span>Смены и часы</span>
+              <span>Оплачено</span>
+              <span>К выплате</span>
+              <span className="text-right">На сверке</span>
+            </div>
+            <div className="divide-y divide-black/[0.05]">
+              {workerSummaries.map((w) => {
+                const badge = taxStatusBadge(w.taxStatus);
+                return (
+                  <div
+                    key={w.workerId}
+                    className="px-5 py-4 grid lg:grid-cols-[1.8fr_0.95fr_0.9fr_0.9fr_0.9fr] gap-3 items-center hover:bg-[#FAFAFB]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-medium text-[#111111] truncate">
+                          {w.workerName}
+                        </span>
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                      </div>
+                      <div className="text-xs font-light text-black/50 mt-0.5 truncate">
+                        {w.hotelsLabel}
+                        {w.inn ? ` · ИНН ${w.inn}` : ""}
+                      </div>
+                    </div>
+
+                    <div className="text-xs tabular-nums">
+                      <div className="font-medium text-[#111111]">
+                        {Math.round(w.confirmedHours * 10) / 10} ч подтверждено
+                      </div>
+                      <div className="text-[11px] font-light text-black/45">
+                        {w.shiftsCount} смен всего
+                      </div>
+                    </div>
+
+                    <div className="text-sm font-medium text-[#3F6212] tabular-nums">
+                      <span className="lg:hidden text-xs font-light text-black/45 mr-1.5">
+                        Оплачено:
+                      </span>
+                      {formatRub(Math.round(w.paidAmount))} ₽
+                    </div>
+
+                    <div className="text-sm font-semibold text-[#111111] tabular-nums">
+                      <span className="lg:hidden text-xs font-light text-black/45 mr-1.5">
+                        К выплате:
+                      </span>
+                      {formatRub(Math.round(w.toPayAmount))} ₽
+                    </div>
+
+                    <div className="text-sm font-light text-black/60 lg:text-right tabular-nums">
+                      <span className="lg:hidden text-xs font-light text-black/45 mr-1.5">
+                        На сверке:
+                      </span>
+                      {formatRub(Math.round(w.pendingAmount))} ₽
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+
       {/* ВКЛАДКА 2: НАЧИСЛЕНИЯ ПО СМЕНАМ И СОТРУДНИКАМ */}
       {tab === "accruals" &&
         (filteredAccruals.length === 0 ? (
@@ -415,8 +589,15 @@ export function AgencyFinanceBoard({
                       className="grid grid-cols-[1.8fr_1.2fr_0.9fr_0.8fr_0.9fr_1fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-[#111111] truncate">
-                          {row.workerName}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-sm font-medium text-[#111111] truncate">
+                            {row.workerName}
+                          </span>
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium ${taxStatusBadge(row.workerTaxStatus).cls}`}
+                          >
+                            {taxStatusBadge(row.workerTaxStatus).label}
+                          </span>
                         </div>
                         <div className="text-xs font-light text-black/50 truncate">
                           {row.positionName} · {row.shiftTitle}

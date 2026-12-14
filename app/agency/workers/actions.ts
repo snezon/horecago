@@ -22,6 +22,14 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { getUploadsDir } from "@/lib/uploads";
 import { resubmitRevisionClearances } from "@/lib/domain/clearances";
 
+function parseAgencyWorkerTaxStatus(raw: FormDataEntryValue | null): "NPD" | "GPH_TK" | "IP" | "IP_NPD" {
+  const v = String(raw ?? "").trim().toUpperCase();
+  if (v === "GPH_TK") return "GPH_TK";
+  if (v === "IP") return "IP";
+  if (v === "IP_NPD") return "IP_NPD";
+  return "NPD";
+}
+
 function parseWorkerFormData(formData: FormData) {
   return agencyWorkerFormSchema.safeParse({
     name: String(formData.get("name") ?? ""),
@@ -78,6 +86,7 @@ export async function addAgencyWorker(formData: FormData) {
   } = parsed.data;
   let npdStatus = parsed.data.npdStatus;
   let jumpContractorId = parsed.data.jumpContractorId;
+  const taxStatus = parseAgencyWorkerTaxStatus(formData.get("taxStatus"));
   let homeLat = parseCoord(formData.get("homeLat"));
   let homeLng = parseCoord(formData.get("homeLng"));
 
@@ -244,6 +253,7 @@ export async function addAgencyWorker(formData: FormData) {
         ...(passportSeries ? { passportSeries } : {}),
         ...(passportNumber ? { passportNumber } : {}),
         ...(medBookNumber ? { medBookNumber } : {}),
+        taxStatus,
         ...(npdStatus ? { npdStatus } : {}),
         ...(jumpContractorId ? { jumpContractorId } : {}),
       },
@@ -263,6 +273,7 @@ export async function addAgencyWorker(formData: FormData) {
         passportSeries,
         passportNumber,
         medBookNumber,
+        taxStatus,
         npdStatus,
         jumpContractorId,
       },
@@ -422,6 +433,7 @@ export async function updateAgencyWorker(formData: FormData) {
     }
   }
 
+  const editTaxStatus = parseAgencyWorkerTaxStatus(formData.get("taxStatus"));
   const positionsSubmitted = formData.get("positionsSubmitted") === "1";
   const editPositionIds = Array.from(
     new Set(
@@ -458,6 +470,7 @@ export async function updateAgencyWorker(formData: FormData) {
         passportNumber,
         medBookNumber,
         hasMedBook,
+        taxStatus: editTaxStatus,
         ...(innChanged && !freshJumpSync
           ? { npdStatus: null, jumpContractorId: null }
           : {
@@ -478,6 +491,7 @@ export async function updateAgencyWorker(formData: FormData) {
         passportSeries,
         passportNumber,
         medBookNumber,
+        taxStatus: editTaxStatus,
         hasMedBook,
         npdStatus: npdStatus ?? null,
         jumpContractorId: jumpContractorId ?? null,

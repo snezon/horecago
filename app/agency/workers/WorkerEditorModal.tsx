@@ -64,6 +64,7 @@ export function WorkerEditorModal({
   const [formPassportFull, setFormPassportFull] = useState("");
   const [formMedBookNumber, setFormMedBookNumber] = useState("");
   const [formHasMedBook, setFormHasMedBook] = useState(true);
+  const [formTaxStatus, setFormTaxStatus] = useState<"NPD" | "GPH_TK" | "IP" | "IP_NPD">("NPD");
   const [formNpdStatus, setFormNpdStatus] = useState("");
   const [formJumpId, setFormJumpId] = useState("");
   const [justScanned, setJustScanned] = useState<Record<string, boolean>>({});
@@ -102,6 +103,7 @@ export function WorkerEditorModal({
       );
       setFormMedBookNumber(editingWorker.medBookNumber ?? "");
       setFormHasMedBook(editingWorker.hasMedBook);
+      setFormTaxStatus(editingWorker.taxStatus ?? "NPD");
       setFormNpdStatus(editingWorker.npdStatus ?? "");
       setFormJumpId("");
     } else {
@@ -118,6 +120,7 @@ export function WorkerEditorModal({
       setFormPositionIds([]);
       setFormPassportFull("");
       setFormMedBookNumber("");
+      setFormTaxStatus("NPD");
       setFormHasMedBook(true);
       setFormNpdStatus("");
       setFormJumpId("");
@@ -387,16 +390,44 @@ export function WorkerEditorModal({
               </div>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-black/[0.06]">
+            <div className="space-y-2.5 pt-2 border-t border-black/[0.06]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-black/45">
-                  2. ИНН и статус самозанятого (НПД)
+                  2. Тип оформления и ИНН
                 </span>
-                {formNpdStatus === "ACTIVE" && (
+                {formNpdStatus === "ACTIVE" && formTaxStatus !== "GPH_TK" && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#ECFCCB] text-[#3F6212]">
                     НПД активен
                   </span>
                 )}
+              </div>
+              <input type="hidden" name="taxStatus" value={formTaxStatus} />
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { value: "NPD" as const, label: "Самозанятый (СЗ)" },
+                    { value: "GPH_TK" as const, label: "ГПХ / ТК" },
+                    { value: "IP" as const, label: "ИП" },
+                  ]
+                ).map((opt) => {
+                  const active =
+                    formTaxStatus === opt.value ||
+                    (opt.value === "NPD" && formTaxStatus === "IP_NPD");
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setFormTaxStatus(opt.value)}
+                      className={`rounded-xl px-3 py-2 text-xs font-medium border transition-colors ${
+                        active
+                          ? "bg-[#111111] text-white border-[#111111]"
+                          : "bg-white text-black/70 border-black/15 hover:bg-[#F4F4F5]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
               <WorkerLookupBar
                 inn={formInn}

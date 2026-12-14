@@ -46,6 +46,7 @@ export interface AgencyWorkerRow {
   hasMedBook: boolean;
   hasInn: boolean;
   hasPassport: boolean;
+  taxStatus: "NPD" | "GPH_TK" | "IP" | "IP_NPD";
   npdStatus: string | null;
   hasJump: boolean;
   sbState: SbBadgeState;

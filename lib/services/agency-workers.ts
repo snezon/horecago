@@ -200,6 +200,14 @@ export async function loadAgencyWorkersRoster(agencyId: string) {
       hasMedBook: Boolean(p?.hasMedBook || p?.medBookNumber),
       hasInn: Boolean(p?.inn),
       hasPassport: Boolean(p?.passportSeries && p?.passportNumber),
+      taxStatus:
+        p?.taxStatus === "GPH_TK"
+          ? "GPH_TK"
+          : p?.taxStatus === "IP"
+            ? "IP"
+            : p?.taxStatus === "IP_NPD"
+              ? "IP_NPD"
+              : "NPD",
       npdStatus: p?.npdStatus ?? null,
       hasJump: Boolean(p?.jumpContractorId),
       sbState,

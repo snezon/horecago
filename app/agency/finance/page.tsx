@@ -92,7 +92,9 @@ export default async function AgencyFinancePage({
   const period = resolvePeriodRange(searchParams?.period, now);
   const periodOptions = buildPeriodOptions(now);
   const initialTab =
-    searchParams?.tab === "documents" || searchParams?.tab === "accruals"
+    searchParams?.tab === "documents" ||
+    searchParams?.tab === "accruals" ||
+    searchParams?.tab === "workers"
       ? searchParams.tab
       : "payouts";
 
@@ -114,7 +116,13 @@ export default async function AgencyFinancePage({
         },
       },
       include: {
-        worker: { select: { name: true } },
+        worker: {
+          select: {
+            id: true,
+            name: true,
+            workerProfile: { select: { taxStatus: true, inn: true } },
+          },
+        },
         shift: {
           include: {
             org: { select: { id: true, name: true } },
@@ -201,9 +209,22 @@ export default async function AgencyFinancePage({
       payoutState = "PENDING_REVIEW";
     }
 
+    const rawTax = a.worker.workerProfile?.taxStatus;
+    const workerTaxStatus: AccrualRow["workerTaxStatus"] =
+      rawTax === "GPH_TK"
+        ? "GPH_TK"
+        : rawTax === "IP"
+          ? "IP"
+          : rawTax === "IP_NPD"
+            ? "IP_NPD"
+            : "NPD";
+
     return {
       id: a.id,
+      workerId: a.worker.id,
       workerName: a.worker.name || "Исполнитель",
+      workerTaxStatus,
+      workerInn: a.worker.workerProfile?.inn ?? null,
       shiftTitle: a.shift.title,
       positionName: a.shift.position.name,
       hotelId,
