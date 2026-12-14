@@ -710,20 +710,22 @@ export default async function HRShiftPage({
                 a.quotedHourlyRate && shift.hourlyRate && a.quotedHourlyRate > shift.hourlyRate;
               return (
                 <li key={a.id} className="card">
-                  <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-3 mb-2">
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-4">
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div className="flex items-start gap-3">
                         <WorkerPhoto
                           url={a.worker.workerProfile?.photoUrl}
                           name={a.worker.name}
                           size="md"
                         />
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-semibold text-ink-900">{a.worker.name ?? "Без имени"}</span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="font-semibold text-ink-900 leading-snug break-words">
+                            {a.worker.name ?? "Без имени"}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             {a.quotedHourlyRate && (
                               <span
-                                className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                                className={`px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${
                                   overpriced
                                     ? "bg-red-100 text-red-800"
                                     : "bg-emerald-50 text-emerald-800"
@@ -736,52 +738,52 @@ export default async function HRShiftPage({
                               </span>
                             )}
                             {clearance?.sbStatus === "APPROVED" && (
-                              <span className="badge-success inline-flex items-center gap-1">
-                                <ShieldCheck className="w-3 h-3" /> Допущен СБ
+                              <span className="badge-success inline-flex items-center gap-1 whitespace-nowrap">
+                                <ShieldCheck className="w-3 h-3 shrink-0" /> Допущен СБ
                               </span>
                             )}
                             {(!clearance || clearance.sbStatus === "PENDING") && (
-                              <span className="badge-warning inline-flex items-center gap-1">
+                              <span className="badge-warning inline-flex items-center gap-1 whitespace-nowrap">
                                 На проверке СБ
                               </span>
                             )}
                             {clearance?.sbStatus === "REVISION" && (
                               <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900 whitespace-nowrap"
                                 title={
                                   canViewSecurityDocs
                                     ? clearance.sbReason || "Отклонён на доработку"
                                     : "Отклонён на доработку"
                                 }
                               >
-                                <ShieldAlert className="w-3 h-3" /> Доработка СБ
+                                <ShieldAlert className="w-3 h-3 shrink-0" /> Доработка СБ
                               </span>
                             )}
                             {clearance?.sbStatus === "REJECTED" && (
                               <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800 whitespace-nowrap"
                                 title={
                                   canViewSecurityDocs
                                     ? clearance.sbReason || "Не допущен СБ (финальный блок)"
                                     : "Не допущен СБ"
                                 }
                               >
-                                <ShieldAlert className="w-3 h-3" /> Не допущен СБ
+                                <ShieldAlert className="w-3 h-3 shrink-0" /> Не допущен СБ
                               </span>
                             )}
                             {clearance?.listStatus === "TOP" && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900">
-                                <Star className="w-3 h-3" /> Топ
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900 whitespace-nowrap">
+                                <Star className="w-3 h-3 shrink-0" /> Топ
                               </span>
                             )}
                             {clearance?.listStatus === "BLACKLIST" && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-ink-900 text-white">
-                                <Ban className="w-3 h-3" /> Чёрный список
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-ink-900 text-white whitespace-nowrap">
+                                <Ban className="w-3 h-3 shrink-0" /> Чёрный список
                               </span>
                             )}
                             {check && (
                               <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${
                                   check.trafficLight === "GREEN"
                                     ? "bg-emerald-100 text-emerald-900"
                                     : check.trafficLight === "YELLOW"
@@ -800,7 +802,7 @@ export default async function HRShiftPage({
                           </div>
                           {locationLine(a.worker.workerProfile) && (
                             <div className="flex items-center gap-1 text-xs text-ink-500">
-                              <MapPin className="w-3 h-3" /> {locationLine(a.worker.workerProfile)}
+                              <MapPin className="w-3 h-3 shrink-0" /> {locationLine(a.worker.workerProfile)}
                             </div>
                           )}
                           {(a.agency || agencies.length > 0) && (
@@ -812,14 +814,14 @@ export default async function HRShiftPage({
                         </div>
                       </div>
                       {showContacts ? (
-                        <div className="flex flex-wrap gap-3 text-sm">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
                           {a.worker.phone && (
                             <a href={`tel:${a.worker.phone}`} className="inline-flex items-center gap-1.5 text-ink-700 hover:text-ink-900">
-                              <Phone className="w-4 h-4 text-ink-400" /> {a.worker.phone}
+                              <Phone className="w-4 h-4 text-ink-400 shrink-0" /> {a.worker.phone}
                             </a>
                           )}
-                          <a href={`mailto:${a.worker.email}`} className="inline-flex items-center gap-1.5 text-ink-700 hover:text-ink-900">
-                            <Mail className="w-4 h-4 text-ink-400" /> {a.worker.email}
+                          <a href={`mailto:${a.worker.email}`} className="inline-flex items-center gap-1.5 text-ink-700 hover:text-ink-900 break-all">
+                            <Mail className="w-4 h-4 text-ink-400 shrink-0" /> {a.worker.email}
                           </a>
                         </div>
                       ) : (
@@ -827,9 +829,9 @@ export default async function HRShiftPage({
                       )}
                     </div>
                     {canManageAgencies && (
-                      <div className="flex flex-col items-end gap-1.5 shrink-0">
-                        <div className="flex gap-2">
-                          <form action={hireApplicant}>
+                      <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0 pt-3 sm:pt-0 border-t border-black/[0.06] sm:border-t-0">
+                        <div className="flex items-center gap-2">
+                          <form action={hireApplicant} className="flex-1 sm:flex-none">
                             <input type="hidden" name="appId" value={a.id} />
                             <input
                               type="hidden"
@@ -842,7 +844,7 @@ export default async function HRShiftPage({
                                 clearance?.sbStatus === "REVISION" ||
                                 clearance?.listStatus === "BLACKLIST"
                               }
-                              className="btn-accent disabled:opacity-45 disabled:cursor-not-allowed"
+                              className="btn-accent w-full sm:w-auto justify-center disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                               <CheckCircle2 className="w-4 h-4" />
                               Подтвердить
@@ -850,7 +852,7 @@ export default async function HRShiftPage({
                           </form>
                           <form action={rejectApplicant}>
                             <input type="hidden" name="appId" value={a.id} />
-                            <button className="btn-secondary" title="Отклонить">
+                            <button className="btn-secondary" title="Отклонить" aria-label="Отклонить">
                               <X className="w-4 h-4" />
                             </button>
                           </form>
@@ -858,7 +860,7 @@ export default async function HRShiftPage({
                         {(!clearance || clearance.sbStatus === "PENDING") && ctx.can("SECURITY") && (
                           <Link
                             href="/hr/security"
-                            className="text-[11px] text-black/50 hover:text-[#111111] underline underline-offset-2"
+                            className="text-xs sm:text-[11px] text-black/55 hover:text-[#111111] underline underline-offset-2 sm:text-right"
                           >
                             Проверить в СБ перед наймом →
                           </Link>

@@ -85,8 +85,8 @@ export default async function RootLayout({
         />
         <MiniAppBridge isAuthenticated={Boolean(user)} />
           <div className="min-h-screen flex flex-col">
-            {/* Чистая плавающая шапка-пилюля */}
-          <header className="sticky top-2.5 sm:top-4 z-30 px-2.5 sm:px-6 lg:px-10 pointer-events-none">
+            {/* Чистая плавающая шапка-пилюля (на мобильных — сплошной полупрозрачный фон от top-0, чтобы контент не просвечивал) */}
+          <header className="sticky top-0 md:top-4 z-30 bg-white/95 md:bg-transparent backdrop-blur-md md:backdrop-blur-none border-b border-black/[0.06] md:border-b-0 pt-2 pb-2 md:py-0 px-2.5 sm:px-6 lg:px-10 md:pointer-events-none">
             <div className="pointer-events-auto max-w-[1320px] w-full mx-auto py-1.5 sm:py-2 px-3 sm:px-4 rounded-full bg-white/95 backdrop-blur-md border border-black/[0.08] shadow-[0_4px_24px_rgba(0,0,0,0.05)] flex items-center justify-between gap-1.5 sm:gap-3 overflow-hidden">
               <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
                 <Link
@@ -197,9 +197,9 @@ export default async function RootLayout({
               </div>
             </div>
 
-            {/* Компактная навигация для мобильных и Mini Apps */}
+            {/* Компактная навигация для мобильных и Mini Apps — в одну прокручиваемую строку на непрозрачном фоне шапки */}
             {user && (
-              <nav className="pointer-events-auto md:hidden mt-1.5 max-w-[1320px] mx-auto flex flex-wrap items-center gap-1.5 px-0.5 py-0.5 text-[11.5px] font-medium text-black/65">
+              <nav className="pointer-events-auto md:hidden mt-1.5 max-w-[1320px] mx-auto flex flex-nowrap overflow-x-auto no-scrollbar items-center gap-1.5 px-0.5 py-0.5 text-[11.5px] font-medium text-black/65">
                 {user.role === "WORKER" && (
                   <>
                     <MobileNavLink href="/feed">Поиск смен</MobileNavLink>

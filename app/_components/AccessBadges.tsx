@@ -43,7 +43,7 @@ export function AccessBadges({
     <div className={`flex flex-wrap gap-1.5 ${className}`}>
       {profile.hasMedBook && (
         <span
-          className={expired ? "badge-warning" : "badge-success"}
+          className={`${expired ? "badge-warning" : "badge-success"} whitespace-nowrap`}
           title="Со слов работника"
         >
           {expired
@@ -53,7 +53,7 @@ export function AccessBadges({
               : "Медкнижка есть"}
         </span>
       )}
-      <span className={permit.className} title="Со слов работника">
+      <span className={`${permit.className} whitespace-nowrap`} title="Со слов работника">
         {permit.text}
       </span>
     </div>
