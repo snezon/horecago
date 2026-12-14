@@ -107,6 +107,7 @@ model Org {
   applicationsAsAgency Application[]              @relation("AgencyApplications")
   depositInvoices      HotelDepositInvoice[]
   agencySettlements    AgencyMonthlySettlement[]  @relation("AgencyMonthlySettlements")
+  agencyPayoutRequests AgencyPayoutRequest[]      @relation("AgencyPayoutRequests")
 }
 
 /// Счёт на безналичное пополнение депозита отеля (для автоматических выплат внешним исполнителям НПД).
@@ -161,6 +162,34 @@ model AgencyMonthlySettlement {
   @@unique([agencyOrgId, year, month])
   @@index([year, month])
   @@index([agencyOrgId, createdAt])
+}
+
+/// Заявка HR-агентства на выплату за подтверждённые смены (за вычетом комиссии сервиса 5%).
+/// Попадает в Telegram с ГОСТ-QR (ST00012) для оплаты в Т-Бизнесе + выгрузкой 1CClientBankExchange (.txt).
+/// Закрывается автоматически по исходящему списанию (DEBIT) в выписке Т-Банка или вручную в /admin.
+model AgencyPayoutRequest {
+  id                  String    @id @default(cuid())
+  requestNumber       String    @unique // "PAY-20261214-XXXX"
+  agencyOrgId         String
+  status              String    @default("PENDING") // "PENDING" | "PAID" | "CANCELLED"
+  shiftsCount         Int       @default(0)
+  confirmedHours      Float     @default(0)
+  grossAmountRub      Float     @default(0)
+  commissionPct       Float     @default(5)
+  commissionAmountRub Float     @default(0)
+  netPayoutRub        Float     @default(0)
+  purpose             String
+  requisitesJson      String
+  applicationIdsJson  String
+  bankOperationId     String?   @unique
+  paidAt              DateTime?
+  requestedByUserId   String?
+  createdAt           DateTime  @default(now())
+
+  agencyOrg Org @relation("AgencyPayoutRequests", fields: [agencyOrgId], references: [id], onDelete: Cascade)
+
+  @@index([agencyOrgId, createdAt])
+  @@index([status])
 }
 
 model Membership {

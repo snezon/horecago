@@ -8,6 +8,7 @@ import {
   TrendingUp,
   Wallet,
   ExternalLink,
+  QrCode,
 } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/guards";
@@ -23,7 +24,9 @@ import { formatRub } from "@/lib/datetime";
 import { AdminNav } from "./AdminNav";
 import { CopyButton } from "./CopyButton";
 import {
+  cancelAgencyPayoutAction,
   generateAgencySettlementsNowAction,
+  markAgencyPayoutPaidAction,
   toggleAgencySettlementEdoAction,
   toggleInvoiceEdoSentAction,
 } from "./actions";
@@ -49,8 +52,14 @@ function fmtDateRu(d: Date): string {
 export default async function PlatformAdminFinancePage() {
   await requirePlatformAdmin();
 
-  const [creditedInvoices, clientOrgs, jumpPayouts, agencySettlements, tbankBalance] =
-    await Promise.all([
+  const [
+    creditedInvoices,
+    clientOrgs,
+    jumpPayouts,
+    agencySettlements,
+    agencyPayoutRequests,
+    tbankBalance,
+  ] = await Promise.all([
     prisma.hotelDepositInvoice.findMany({
       where: { status: "CREDITED" },
       include: {
@@ -112,6 +121,16 @@ export default async function PlatformAdminFinancePage() {
       orderBy: [{ year: "desc" }, { month: "desc" }, { createdAt: "desc" }],
       take: 100,
     }),
+    prisma.agencyPayoutRequest.findMany({
+      where: { status: { not: "CANCELLED" } },
+      include: {
+        agencyOrg: {
+          select: { id: true, name: true, legalName: true, inn: true, kpp: true },
+        },
+      },
+      orderBy: [{ status: "desc" }, { createdAt: "desc" }],
+      take: 80,
+    }),
     fetchTbankAccountBalance(),
   ]);
 
@@ -155,6 +174,7 @@ export default async function PlatformAdminFinancePage() {
     totalCommissionWithoutVatRub = roundRub(totalCommissionWithoutVatRub + s.commissionWithoutVatRub);
   }
   const pendingAgencyEdoCount = agencySettlements.filter((s) => !s.edoSentAt).length;
+  const pendingAgencyPayoutCount = agencyPayoutRequests.filter((r) => r.status === "PENDING").length;
 
   const totalJumpBankCommissionRub = roundRub(
     jumpPayouts.reduce((s, p) => s + (p.jumpBankCommissionRub || 0), 0),
@@ -258,6 +278,138 @@ export default async function PlatformAdminFinancePage() {
           )}
         </div>
       </div>
+
+      {/* 1.5. ЗАЯВКИ HR-АГЕНТСТВ НА ВЫПЛАТУ (QR ДЛЯ Т-БИЗНЕСА + ФАЙЛ 1С + АВТО-ОПЛАЧЕНО ПО ВЫПИСКЕ) */}
+      <section className="card space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="section-title">Заявки HR-агентств на выплату (QR Т-Бизнес / 1С)</h2>
+              {pendingAgencyPayoutCount > 0 ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+                  <Clock className="w-3 h-3" />
+                  К оплате: {pendingAgencyPayoutCount}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Нет открытых заявок
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-black/55 mt-1">
+              При запросе выплаты в Telegram сразу приходит ГОСТ-QR код. Отсканируйте его в приложении Т-Бизнес (или загрузите файл 1С) — после списания статус «Оплачено» проставится автоматически по выписке Т-Банка.
+            </p>
+          </div>
+        </div>
+
+        {agencyPayoutRequests.length === 0 ? (
+          <div className="py-6 text-center text-sm text-ink-500">
+            Заявок на выплату от HR-агентств пока нет.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase text-ink-500 border-b border-ink-100">
+                  <th className="py-2.5 pr-3">HR-агентство</th>
+                  <th className="py-2.5 pr-3">Заявка и смены</th>
+                  <th className="py-2.5 pr-3 text-right">К переводу (95%)</th>
+                  <th className="py-2.5 pr-3">Статус</th>
+                  <th className="py-2.5 text-right">Оплата</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {agencyPayoutRequests.map((pr) => {
+                  const legalName = pr.agencyOrg.legalName || pr.agencyOrg.name;
+                  return (
+                    <tr key={pr.id} className={pr.status === "PAID" ? "opacity-75" : ""}>
+                      <td className="py-3 pr-3">
+                        <div className="font-medium text-ink-900">{legalName}</div>
+                        <div className="text-xs font-mono text-black/50">
+                          ИНН {pr.agencyOrg.inn || "—"}
+                          {pr.agencyOrg.kpp ? ` / КПП ${pr.agencyOrg.kpp}` : ""}
+                        </div>
+                      </td>
+
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        <div className="font-medium text-ink-900 tabular-nums">{pr.requestNumber}</div>
+                        <div className="text-xs text-black/50 tabular-nums">
+                          {fmtDateRu(pr.createdAt)} · {pr.shiftsCount} смен ({pr.confirmedHours} ч)
+                        </div>
+                      </td>
+
+                      <td className="py-3 pr-3 text-right whitespace-nowrap tabular-nums">
+                        <div className="font-semibold text-ink-900">{fmtExact(pr.netPayoutRub)} ₽</div>
+                        <div className="text-[11px] text-black/45">
+                          оборот {formatRub(Math.round(pr.grossAmountRub))} ₽ · −{pr.commissionPct}% ({fmtExact(pr.commissionAmountRub)} ₽)
+                        </div>
+                      </td>
+
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        {pr.status === "PAID" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                            <CheckCircle2 className="w-3 h-3" />
+                            {pr.bankOperationId ? "Оплачено (Т-Банк)" : "Оплачено"}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+                            <Clock className="w-3 h-3" />
+                            К оплате
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          <a
+                            href={`/api/admin/agency-payouts/${pr.id}/qr`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-[#111111] px-3 py-1 text-xs font-medium text-white hover:bg-[#2A2A2A] transition-colors whitespace-nowrap"
+                          >
+                            <QrCode className="w-3 h-3" />
+                            QR-код
+                          </a>
+                          <a
+                            href={`/api/admin/agency-payouts/${pr.id}/1c`}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F5] px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-black/10 transition-colors whitespace-nowrap"
+                          >
+                            <FileText className="w-3 h-3" />
+                            1С .txt
+                          </a>
+                          {pr.status === "PENDING" && (
+                            <>
+                              <form action={markAgencyPayoutPaidAction} className="inline-flex">
+                                <input type="hidden" name="requestId" value={pr.id} />
+                                <button
+                                  type="submit"
+                                  className="inline-flex items-center gap-1 rounded-full border border-black/15 bg-white px-2.5 py-1 text-xs font-medium text-black/70 hover:bg-[#F4F4F5] hover:text-[#111111] transition-colors whitespace-nowrap"
+                                >
+                                  Оплачено
+                                </button>
+                              </form>
+                              <form action={cancelAgencyPayoutAction} className="inline-flex">
+                                <input type="hidden" name="requestId" value={pr.id} />
+                                <button
+                                  type="submit"
+                                  className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white px-2 py-1 text-xs text-black/45 hover:text-[#111111] transition-colors whitespace-nowrap"
+                                >
+                                  Отменить
+                                </button>
+                              </form>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* 2. ЕЖЕМЕСЯЧНЫЕ УПД НА КОМИССИЮ 5% ДЛЯ HR-АГЕНТСТВ (АВТОГЕНЕРАЦИЯ 1-ГО ЧИСЛА) */}
       <section className="card space-y-4">

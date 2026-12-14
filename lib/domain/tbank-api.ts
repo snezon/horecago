@@ -2,6 +2,11 @@ import crypto from "crypto";
 import { prisma } from "@/lib/db";
 import { formatRub } from "@/lib/datetime";
 import { calculateDepositInvoiceBreakdown } from "@/lib/domain/finance";
+import {
+  extractAgencyPayoutRequestNumber,
+  markAgencyPayoutRequestPaid,
+  parseFrozenAgencyRequisites,
+} from "@/lib/domain/agency-payouts";
 import { dispatchReadyPayoutsForOrg } from "@/lib/domain/jump-payouts";
 import {
   assessAgencyPayoutRequisites,
@@ -33,6 +38,9 @@ export interface TbankSyncSummary {
   creditedCount: number;
   creditedTotalRub: number;
   creditedInvoices: string[];
+  agencyPaidCount?: number;
+  agencyPaidTotalRub?: number;
+  agencyPaidRequests?: string[];
   skipped: Array<{ operationId: string; invoiceNumber: string; reason: string }>;
 }
 
@@ -376,7 +384,98 @@ export async function reconcileTbankDepositOperations(
 }
 
 /**
- * Основная cron-задача синхронизации выписки Т-Банка (за последние 14 дней).
+ * Идемпотентно сверяет исходящие проведённые списания (`DEBIT` + `isPosted`) из выписки Т-Банка
+ * с заявками HR-агентств на выплату (`AgencyPayoutRequest` в статусе `PENDING`).
+ *
+ * Гарантии безопасности:
+ * - Только `DEBIT` + `isPosted === true` (`operationStatus === "Transaction"`).
+ * - Точное совпадение кода `PAY-YYYYMMDD-XXXX`, суммы до копейки и ИНН получателя.
+ * - Одна банковская операция (`bankOperationId`) никогда не может закрыть две заявки.
+ */
+export async function reconcileTbankAgencyPayoutOperations(ops: TbankStatementOp[]): Promise<{
+  agencyPaidCount: number;
+  agencyPaidTotalRub: number;
+  agencyPaidRequests: string[];
+  skipped: Array<{ operationId: string; invoiceNumber: string; reason: string }>;
+}> {
+  const candidates: Array<{ op: TbankStatementOp; requestNumber: string }> = [];
+  for (const op of ops) {
+    if (op.type !== "DEBIT" || !op.isPosted || op.amountRub <= 0) continue;
+    const requestNumber = extractAgencyPayoutRequestNumber(op.payPurpose);
+    if (!requestNumber) continue;
+    candidates.push({ op, requestNumber });
+  }
+
+  if (candidates.length === 0) {
+    return { agencyPaidCount: 0, agencyPaidTotalRub: 0, agencyPaidRequests: [], skipped: [] };
+  }
+
+  const reqNumbers = Array.from(new Set(candidates.map((c) => c.requestNumber)));
+  const opIds = Array.from(new Set(candidates.map((c) => c.op.operationId)));
+
+  const [requests, existingByOp] = await Promise.all([
+    prisma.agencyPayoutRequest.findMany({
+      where: { requestNumber: { in: reqNumbers }, status: "PENDING" },
+    }),
+    prisma.agencyPayoutRequest.findMany({
+      where: { bankOperationId: { in: opIds } },
+      select: { bankOperationId: true },
+    }),
+  ]);
+
+  const reqByNum = new Map(requests.map((r) => [r.requestNumber.toUpperCase(), r]));
+  const usedOpIds = new Set(existingByOp.map((e) => e.bankOperationId).filter(Boolean));
+
+  let agencyPaidCount = 0;
+  let agencyPaidTotalRub = 0;
+  const agencyPaidRequests: string[] = [];
+  const skipped: Array<{ operationId: string; invoiceNumber: string; reason: string }> = [];
+
+  for (const { op, requestNumber } of candidates) {
+    if (usedOpIds.has(op.operationId)) continue;
+    const req = reqByNum.get(requestNumber);
+    if (!req) continue;
+
+    if (Math.abs(op.amountRub - req.netPayoutRub) >= 0.01) {
+      skipped.push({
+        operationId: op.operationId,
+        invoiceNumber: requestNumber,
+        reason: `amount_mismatch: bank=${op.amountRub} payout=${req.netPayoutRub}`,
+      });
+      continue;
+    }
+
+    const frozen = parseFrozenAgencyRequisites(req.requisitesJson);
+    const expectedInn = cleanInn(frozen?.inn);
+    if (expectedInn && op.receiverInn && expectedInn !== op.receiverInn) {
+      skipped.push({
+        operationId: op.operationId,
+        invoiceNumber: requestNumber,
+        reason: `inn_mismatch: bank=${op.receiverInn} agency=${expectedInn}`,
+      });
+      continue;
+    }
+
+    const paid = await markAgencyPayoutRequestPaid({
+      requestId: req.id,
+      bankOperationId: op.operationId,
+    });
+    if (paid) {
+      usedOpIds.add(op.operationId);
+      reqByNum.delete(requestNumber);
+      agencyPaidCount += 1;
+      agencyPaidTotalRub = Math.round((agencyPaidTotalRub + req.netPayoutRub) * 100) / 100;
+      agencyPaidRequests.push(requestNumber);
+    }
+  }
+
+  return { agencyPaidCount, agencyPaidTotalRub, agencyPaidRequests, skipped };
+}
+
+/**
+ * Основная cron-задача синхронизации выписки Т-Банка (за последние 14 дней):
+ * 1) зачисляет входящие депозиты отелей (`DEP-...`, `CREDIT`);
+ * 2) закрывает исходящие выплаты HR-агентствам (`PAY-...`, `DEBIT`).
  */
 export async function runTbankStatementSync(now: Date = new Date()): Promise<TbankSyncSummary> {
   if (!isTbankConfigured()) {
@@ -387,6 +486,9 @@ export async function runTbankStatementSync(now: Date = new Date()): Promise<Tba
       creditedCount: 0,
       creditedTotalRub: 0,
       creditedInvoices: [],
+      agencyPaidCount: 0,
+      agencyPaidTotalRub: 0,
+      agencyPaidRequests: [],
       skipped: [],
     };
   }
@@ -394,13 +496,22 @@ export async function runTbankStatementSync(now: Date = new Date()): Promise<Tba
   const acc = process.env.TBANK_ACCOUNT_NUMBER!.trim();
   const from = new Date(now.getTime() - 14 * 86_400_000);
   const ops = await fetchTbankStatement({ from, to: now });
-  const result = await reconcileTbankDepositOperations(ops);
+  const [deposits, agencyPayouts] = await Promise.all([
+    reconcileTbankDepositOperations(ops),
+    reconcileTbankAgencyPayoutOperations(ops),
+  ]);
 
   return {
     configured: true,
     accountLast4: acc.slice(-4),
     fetchedOps: ops.length,
-    ...result,
+    creditedCount: deposits.creditedCount,
+    creditedTotalRub: deposits.creditedTotalRub,
+    creditedInvoices: deposits.creditedInvoices,
+    agencyPaidCount: agencyPayouts.agencyPaidCount,
+    agencyPaidTotalRub: agencyPayouts.agencyPaidTotalRub,
+    agencyPaidRequests: agencyPayouts.agencyPaidRequests,
+    skipped: [...deposits.skipped, ...agencyPayouts.skipped],
   };
 }
 

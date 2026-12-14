@@ -10,9 +10,11 @@ import {
 } from "@/lib/domain/finance";
 import { mskMonthBounds, mskYmd } from "@/lib/datetime";
 import { agencySettlementMonthLabel } from "@/lib/domain/agency-settlements";
+import { assessAgencyPayoutRequisites } from "@/lib/domain/agency-requisites";
 import {
   AgencyFinanceBoard,
   type AccrualRow,
+  type AgencyPayoutRequestRow,
   type AgencySettlementRow,
   type HotelPayoutSummary,
 } from "./AgencyFinanceBoard";
@@ -79,7 +81,7 @@ function resolvePeriodRange(period: string | undefined, now: Date): {
 export default async function AgencyFinancePage({
   searchParams,
 }: {
-  searchParams?: { period?: string; tab?: string };
+  searchParams?: { period?: string; tab?: string; payoutOk?: string; payoutErr?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
@@ -98,7 +100,8 @@ export default async function AgencyFinancePage({
       ? searchParams.tab
       : "payouts";
 
-  const [agencyOrg, links, applications, rawSettlements] = await Promise.all([
+  const [agencyOrg, links, applications, rawSettlements, rawPayoutRequests, allReadyApps] =
+    await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
     // Загружаем все договоры (вкл. деактивированные), чтобы исторические смены считались по их НДС/комиссии
     prisma.hotelAgencyLink.findMany({
@@ -138,6 +141,22 @@ export default async function AgencyFinancePage({
       where: { agencyOrgId: agencyId },
       orderBy: [{ year: "desc" }, { month: "desc" }],
       take: 24,
+    }),
+    prisma.agencyPayoutRequest.findMany({
+      where: { agencyOrgId: agencyId, status: { not: "CANCELLED" } },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+    prisma.application.findMany({
+      where: {
+        agencyId,
+        status: "HIRED",
+        payoutStatus: { in: ["PENDING", "READY"] },
+        outcome: { not: "NO_SHOW" },
+        OR: [{ supervisorConfirmedAt: { not: null } }, { outcome: "SHOWED" }],
+        shift: { status: { not: "CANCELLED" } },
+      },
+      include: { shift: true },
     }),
   ]);
 
@@ -385,12 +404,69 @@ export default async function AgencyFinancePage({
       : null,
   }));
 
+  let payoutReadyAmount = 0;
+  let payoutReadyShiftsCount = 0;
+  for (const app of allReadyApps) {
+    const h = billableHoursOf({ outcome: app.outcome, actualMinutes: app.actualMinutes }, app.shift);
+    if (h <= 0) continue;
+    const rate = effectiveHourlyRate(
+      { quotedHourlyRate: app.quotedHourlyRate, snapshotHourlyRate: app.snapshotHourlyRate },
+      app.shift,
+    );
+    const gross = roundMoney(h * rate);
+    if (gross <= 0) continue;
+    const commPct =
+      app.snapshotCommissionPct ??
+      (app.shift.orgId ? linkByHotel.get(app.shift.orgId)?.commissionPct : undefined) ??
+      PLATFORM_COMMISSION_PCT;
+    payoutReadyAmount = roundMoney(payoutReadyAmount + splitHotelPayment(gross, commPct).providerAmount);
+    payoutReadyShiftsCount += 1;
+  }
+
+  const reqCheck = agencyOrg
+    ? assessAgencyPayoutRequisites(agencyOrg)
+    : { ready: false, missing: ["реквизиты агентства"] };
+  const accountLast4 = agencyOrg?.bankAccount ? agencyOrg.bankAccount.replace(/\D/g, "").slice(-4) : null;
+
+  const payoutRequests: AgencyPayoutRequestRow[] = rawPayoutRequests.map((r) => ({
+    id: r.id,
+    requestNumber: r.requestNumber,
+    status: r.status === "PAID" ? "PAID" : "PENDING",
+    shiftsCount: r.shiftsCount,
+    confirmedHours: r.confirmedHours,
+    grossAmountRub: r.grossAmountRub,
+    commissionPct: r.commissionPct,
+    commissionAmountRub: r.commissionAmountRub,
+    netPayoutRub: r.netPayoutRub,
+    createdLabel: r.createdAt.toLocaleDateString("ru-RU", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: "Europe/Moscow",
+    }),
+    paidLabel: r.paidAt
+      ? r.paidAt.toLocaleDateString("ru-RU", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          timeZone: "Europe/Moscow",
+        })
+      : null,
+  }));
+
   return (
     <AgencyFinanceBoard
       agencyName={agencyOrg?.name || "Агентство"}
       accruals={accruals}
       hotels={hotels}
       settlements={settlements}
+      payoutRequests={payoutRequests}
+      payoutReadyAmount={payoutReadyAmount}
+      payoutReadyShiftsCount={payoutReadyShiftsCount}
+      requisitesReady={reqCheck.ready}
+      accountLast4={accountLast4}
+      payoutOk={searchParams?.payoutOk}
+      payoutErr={searchParams?.payoutErr}
       initialTab={initialTab}
       monthFrom={toYmd(exportFrom)}
       monthTo={toYmd(exportTo)}

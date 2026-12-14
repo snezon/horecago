@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { clearAdminSessionCookie } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
+import {
+  cancelAgencyPayoutRequest,
+  markAgencyPayoutRequestPaid,
+} from "@/lib/domain/agency-payouts";
 import { generateAllAgencyMonthlySettlements } from "@/lib/domain/agency-settlements";
 import { requirePlatformAdmin } from "@/lib/guards";
 
@@ -57,6 +61,24 @@ export async function generateAgencySettlementsNowAction(formData: FormData) {
     notifyAgencies: true,
   });
 
+  revalidatePath("/admin");
+  revalidatePath("/agency/finance");
+}
+
+export async function markAgencyPayoutPaidAction(formData: FormData) {
+  await requirePlatformAdmin();
+  const requestId = String(formData.get("requestId") ?? "").trim();
+  if (!requestId) return;
+  await markAgencyPayoutRequestPaid({ requestId });
+  revalidatePath("/admin");
+  revalidatePath("/agency/finance");
+}
+
+export async function cancelAgencyPayoutAction(formData: FormData) {
+  await requirePlatformAdmin();
+  const requestId = String(formData.get("requestId") ?? "").trim();
+  if (!requestId) return;
+  await cancelAgencyPayoutRequest(requestId);
   revalidatePath("/admin");
   revalidatePath("/agency/finance");
 }

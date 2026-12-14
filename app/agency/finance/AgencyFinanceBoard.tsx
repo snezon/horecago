@@ -3,8 +3,10 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileCode2, FileSpreadsheet, FileText, Building2, CheckCircle2, Clock } from "lucide-react";
+import { FileCode2, FileSpreadsheet, FileText, Building2, CheckCircle2, Clock, Send } from "lucide-react";
 import { formatRub } from "@/lib/datetime";
+import { SubmitButton } from "@/app/_components/SubmitButton";
+import { requestAgencyPayoutAction } from "./actions";
 
 export interface AccrualRow {
   id: string;
@@ -62,11 +64,32 @@ export interface AgencySettlementRow {
   edoSentLabel: string | null;
 }
 
+export interface AgencyPayoutRequestRow {
+  id: string;
+  requestNumber: string;
+  status: "PENDING" | "PAID";
+  shiftsCount: number;
+  confirmedHours: number;
+  grossAmountRub: number;
+  commissionPct: number;
+  commissionAmountRub: number;
+  netPayoutRub: number;
+  createdLabel: string;
+  paidLabel: string | null;
+}
+
 interface Props {
   agencyName: string;
   accruals: AccrualRow[];
   hotels: HotelPayoutSummary[];
   settlements: AgencySettlementRow[];
+  payoutRequests: AgencyPayoutRequestRow[];
+  payoutReadyAmount: number;
+  payoutReadyShiftsCount: number;
+  requisitesReady: boolean;
+  accountLast4: string | null;
+  payoutOk?: string;
+  payoutErr?: string;
   initialTab?: TabKey;
   monthFrom: string;
   monthTo: string;
@@ -126,6 +149,13 @@ export function AgencyFinanceBoard({
   accruals,
   hotels,
   settlements,
+  payoutRequests,
+  payoutReadyAmount,
+  payoutReadyShiftsCount,
+  requisitesReady,
+  accountLast4,
+  payoutOk,
+  payoutErr,
   initialTab = "payouts",
   monthFrom,
   monthTo,
@@ -323,6 +353,114 @@ export function AgencyFinanceBoard({
           </div>
         </div>
       </div>
+
+      {/* Уведомления по заявке на выплату */}
+      {payoutOk && (
+        <div className="rounded-2xl bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>
+            Заявка на выплату <b>{payoutOk}</b> отправлена. После перечисления по реквизитам статус обновится автоматически по выписке банка.
+          </span>
+        </div>
+      )}
+      {payoutErr && (
+        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-sm text-black/75 flex items-center justify-between gap-3 flex-wrap">
+          <span>
+            {payoutErr === "requisites"
+              ? "Чтобы запросить выплату, сначала заполните банковские реквизиты HR-агентства."
+              : "Нет подтверждённых неоплаченных смен для формирования заявки на выплату."}
+          </span>
+          {payoutErr === "requisites" && (
+            <Link
+              href="/agency/settings"
+              className="rounded-full bg-[#111111] text-white px-4 py-1.5 text-xs font-medium hover:bg-[#2A2A2A]"
+            >
+              Заполнить реквизиты
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* Кнопка запроса выплаты по подтверждённым сменам */}
+      {payoutReadyShiftsCount > 0 && (
+        <div className="rounded-2xl bg-[#F4F4F5]/80 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-sm font-medium text-[#111111] tabular-nums">
+              Доступно к запросу выплаты: {formatRub(Math.round(payoutReadyAmount))} ₽
+            </div>
+            <div className="text-xs text-black/55">
+              {payoutReadyShiftsCount} подтверждённых смен · комиссия сервиса 5% уже учтена
+              {accountLast4 ? ` · на р/с ••••${accountLast4}` : ""}
+            </div>
+          </div>
+
+          {requisitesReady ? (
+            <form action={requestAgencyPayoutAction}>
+              <SubmitButton
+                pendingLabel="Отправляем заявку…"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors whitespace-nowrap"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Запросить выплату ({formatRub(Math.round(payoutReadyAmount))} ₽)
+              </SubmitButton>
+            </form>
+          ) : (
+            <Link
+              href="/agency/settings"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-5 py-2.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors whitespace-nowrap"
+            >
+              Заполнить реквизиты для выплаты
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* История заявок на выплату */}
+      {payoutRequests.length > 0 && (
+        <div className="rounded-[20px] bg-white border border-black/[0.08] px-5 py-4 space-y-2.5">
+          <div className="text-xs uppercase tracking-wide text-black/45 font-medium">
+            Заявки на выплату от Horeca.tech
+          </div>
+          <div className="divide-y divide-black/[0.05]">
+            {payoutRequests.map((pr) => (
+              <div
+                key={pr.id}
+                className="py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs"
+              >
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span className="font-semibold text-[#111111] tabular-nums">
+                    {pr.requestNumber}
+                  </span>
+                  <span className="text-black/50">{pr.createdLabel}</span>
+                  <span className="text-black/50 tabular-nums">
+                    {pr.shiftsCount} смен · {pr.confirmedHours} ч
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 tabular-nums">
+                  <span className="font-semibold text-sm text-[#111111]">
+                    {pr.netPayoutRub.toLocaleString("ru-RU", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{" "}
+                    ₽
+                  </span>
+                  {pr.status === "PAID" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFCCB] px-2.5 py-0.5 text-[11px] font-medium text-[#3F6212]">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Оплачено{pr.paidLabel ? ` ${pr.paidLabel}` : ""}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F5] px-2.5 py-0.5 text-[11px] font-medium text-black/65">
+                      <Clock className="w-3 h-3" />
+                      Ожидает перевода
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Плоские табы + фильтры */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-black/[0.08]">
