@@ -17,6 +17,7 @@ import { cityKeyOf } from "@/lib/domain/city";
 import { notify } from "@/lib/domain/notify";
 import { notifyNewApplication } from "@/lib/domain/application-notice";
 import { notifySecurityPending } from "@/lib/domain/operational-alerts";
+import { notifyCandidatesAboutNewShift } from "@/lib/domain/new-shift-alerts";
 import { isAgencyPlaceholderEmail, normalizePhone, parseCoord } from "@/lib/format";
 import { canAccessSensitiveWorkerPii } from "@/lib/domain/contacts-access";
 import { grossRateFromProviderNet, PLATFORM_COMMISSION_PCT } from "@/lib/domain/finance";
@@ -714,7 +715,7 @@ export async function createAgencyShift(formData: FormData) {
   });
   const shiftHrId = hotelOwnerMember?.userId ?? user.id;
 
-  await prisma.shift.create({
+  const createdShift = await prisma.shift.create({
     data: {
       hrId: shiftHrId,
       orgId: clientOrgId,
@@ -737,6 +738,10 @@ export async function createAgencyShift(formData: FormData) {
       city,
       cityKey: cityKeyOf(city),
     },
+  });
+
+  void notifyCandidatesAboutNewShift(createdShift.id).catch((err) => {
+    console.error("[new-shift-alerts] createAgencyShift failed", err);
   });
 
   revalidatePath("/agency/shifts");

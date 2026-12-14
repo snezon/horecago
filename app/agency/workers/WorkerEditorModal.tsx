@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { SbStatusBadge, sbStateFromClearance } from "@/components/ui/StatusBadge";
 import { ConfirmForm } from "@/components/ui/ConfirmForm";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
+import { CitySelect } from "@/app/_components/CitySelect";
 import { WorkerLookupBar } from "@/app/_components/WorkerLookupBar";
 import { DocumentScannerButton } from "@/app/_components/DocumentScannerButton";
 import { ResendVerification } from "@/app/_components/ResendVerification";
@@ -473,11 +474,12 @@ export function WorkerEditorModal({
 
               <div>
                 <label className="block text-xs font-medium text-black/65 mb-1">Город</label>
-                <input
+                <CitySelect
                   name="city"
+                  label={null}
                   value={formCity}
-                  onChange={(e) => setFormCity(e.target.value)}
-                  className="input !text-sm"
+                  onCityChange={setFormCity}
+                  inputClassName="input !text-sm"
                 />
               </div>
 

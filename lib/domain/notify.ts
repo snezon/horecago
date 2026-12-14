@@ -15,6 +15,7 @@ export type NotificationKind =
   | "SHIFT_INVITED"
   | "SHIFT_REQUESTED"
   | "SHIFT_PUBLISHED"
+  | "NEW_SHIFT_VACANCY"
   | "AGENCY_INVITE"
   | "JOIN_REQUEST"
   | "JOIN_APPROVED"
@@ -61,6 +62,7 @@ const KIND_BADGE: Partial<Record<NotificationKind, string>> = {
   SHIFT_REQUESTED: "Заявка супервайзера",
   CHECKIN_DUE: "Чекин персонала",
   SHIFT_PUBLISHED: "Смена опубликована",
+  NEW_SHIFT_VACANCY: "Новая смена",
   AGENCY_INVITE: "Запрос от агентства",
   JOIN_REQUEST: "Заявка в команду",
   JOIN_APPROVED: "Доступ подтверждён",
@@ -89,7 +91,9 @@ function renderEmail(input: NotificationInput): { html: string; text: string } {
     ctaLabel: input.buttonText || "Открыть в Horeca.tech",
     ctaUrl: link,
     footnote:
-      "Вы можете также подключить мгновенные уведомления в Telegram или MAX в разделе «Уведомления» или «Профиль».",
+      input.kind === "NEW_SHIFT_VACANCY"
+        ? "Управлять рассылкой о новых сменах и подключить Telegram можно в разделе «Уведомления» в Horeca.tech."
+        : "Вы можете также подключить мгновенные уведомления в Telegram или MAX в разделе «Уведомления» или «Профиль».",
   });
 }
 

@@ -76,3 +76,17 @@ export async function openNotification(formData: FormData) {
 
   redirect(safeUrl);
 }
+
+export async function toggleNewShiftAlerts(formData: FormData) {
+  const user = await requireUser();
+  if (user.role !== "WORKER") return;
+  const enabled = String(formData.get("enabled") ?? "") === "true";
+
+  await prisma.workerProfile.updateMany({
+    where: { userId: user.id },
+    data: { notifyNewShifts: enabled },
+  });
+
+  revalidatePath("/notifications");
+  revalidatePath("/profile");
+}

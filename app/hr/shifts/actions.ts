@@ -18,6 +18,7 @@ import { getHotelContext, parsePermissions } from "@/lib/domain/permissions";
 import { checkWorkerEligibility, isUrgentShift, plannedHoursOf } from "@/lib/domain/vms";
 import { geocodeAddress } from "@/lib/domain/geo";
 import { notify } from "@/lib/domain/notify";
+import { notifyCandidatesAboutNewShift } from "@/lib/domain/new-shift-alerts";
 import { shiftLabel } from "@/lib/datetime";
 import { isShiftExpired } from "@/lib/domain/feed-days";
 import { parseWorkerGrade } from "@/lib/domain/grades";
@@ -279,6 +280,10 @@ export async function createShift(formData: FormData) {
         }).catch(() => {}),
       ),
     );
+  } else if (initialStatus === "OPEN") {
+    void notifyCandidatesAboutNewShift(v.id).catch((err) => {
+      console.error("[new-shift-alerts] createShift failed", err);
+    });
   }
 
   revalidatePath("/hr");
@@ -337,6 +342,10 @@ export async function publishShiftToAgencies(formData: FormData) {
       buttonText: "Открыть смену",
     }).catch(() => {});
   }
+
+  void notifyCandidatesAboutNewShift(shift.id).catch((err) => {
+    console.error("[new-shift-alerts] publishShiftToAgencies failed", err);
+  });
 
   revalidatePath("/hr");
   revalidatePath(`/hr/shifts/${shift.id}`);
@@ -702,6 +711,16 @@ export async function updateShift(formData: FormData) {
     workHoursPerDay: txOut.finalWorkHoursPerDay,
   });
   await notifyHiredAboutChanges(id, changes);
+
+  if (
+    txOut.freshShift.status === "OPEN" &&
+    txOut.freshShift.visibility === "AGENCIES_ONLY" &&
+    visibility === "PUBLIC"
+  ) {
+    void notifyCandidatesAboutNewShift(id).catch((err) => {
+      console.error("[new-shift-alerts] updateShift visibility failed", err);
+    });
+  }
 
   revalidatePath(`/hr/shifts/${id}`);
   revalidatePath("/hr");

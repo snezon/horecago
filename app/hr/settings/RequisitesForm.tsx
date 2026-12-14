@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import { AlertCircle } from "lucide-react";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { PhoneInput } from "@/app/_components/PhoneInput";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { updateOrgRequisites } from "./actions";
 
 interface Props {
@@ -179,15 +180,17 @@ export function RequisitesForm({ org, nextUrl }: Props) {
 
         <div className="sm:col-span-2">
           <label className="label">Юридический / фактический адрес объекта *</label>
-          <input
+          <AddressAutocomplete
             name="address"
+            latName=""
+            lngName=""
             value={address}
-            onChange={(e) => {
-              setAddress(e.target.value);
+            onSelectAddress={(item) => {
+              setAddress(item.address);
               clearError("address");
             }}
             placeholder="г. Москва, ул. Тверская, д. 1"
-            className={`input ${errors.address ? inputErrClass : ""}`}
+            inputClassName={`input ${errors.address ? inputErrClass : ""}`}
           />
           {errors.address && <p className="text-xs text-[#E11D48] mt-1">{errors.address}</p>}
         </div>

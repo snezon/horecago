@@ -8,6 +8,7 @@ import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFiel
 import { ShiftScheduleAndPay } from "@/app/_components/ShiftScheduleAndPay";
 import { ShiftBasicsFields } from "@/app/_components/ShiftBasicsFields";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { repeatDefaults } from "@/lib/domain/repeat-shift";
 import { getHotelContext, isHotelRequisitesComplete } from "@/lib/domain/permissions";
 import { WORKER_GRADES } from "@/lib/domain/grades";
@@ -221,11 +222,15 @@ export default async function NewShiftPage({
 
         <div>
           <label className="label">Адрес объекта</label>
-          <input
+          <AddressAutocomplete
             name="address"
-            className="input"
-            required
+            latName=""
+            lngName=""
+            city={ctx.org.city ?? user.hrProfile?.city ?? undefined}
             defaultValue={defaults?.address ?? ctx.org.address ?? user.hrProfile?.address ?? ""}
+            placeholder="г. Москва, ул. Тверская, д. 1"
+            inputClassName="input"
+            required
           />
         </div>
 

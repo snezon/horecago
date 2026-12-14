@@ -16,6 +16,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 import type { PendingJoinSummary, WorkspaceOption } from "@/lib/domain/workspace";
+import { CitySelect } from "@/app/_components/CitySelect";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 
 interface Props {
   workspaces: WorkspaceOption[];
@@ -419,11 +421,13 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
                     <label className="block text-xs font-medium text-black/65 mb-1.5">
                       Город
                     </label>
-                    <input
+                    <CitySelect
+                      name="city"
+                      label={null}
                       value={orgCity}
-                      onChange={(e) => setOrgCity(e.target.value)}
+                      onCityChange={setOrgCity}
                       placeholder="Москва"
-                      className="input !text-sm"
+                      inputClassName="input !text-sm"
                     />
                   </div>
                   <div>
@@ -444,11 +448,18 @@ export function WorkspaceSwitcher({ workspaces, pendingRequests }: Props) {
                     <label className="block text-xs font-medium text-black/65 mb-1.5">
                       Адрес объекта (опц.)
                     </label>
-                    <input
+                    <AddressAutocomplete
+                      name="address"
+                      latName=""
+                      lngName=""
+                      city={orgCity}
                       value={orgAddress}
-                      onChange={(e) => setOrgAddress(e.target.value)}
+                      onSelectAddress={(item) => {
+                        setOrgAddress(item.address);
+                        if (item.city) setOrgCity(item.city);
+                      }}
                       placeholder="Улица и дом — для подбора ближайших исполнителей"
-                      className="input !text-sm"
+                      inputClassName="input !text-sm"
                     />
                   </div>
                 )}

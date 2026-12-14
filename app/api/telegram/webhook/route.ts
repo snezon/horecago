@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
       });
 
       const replyText = linked.ok
-        ? `✅ Telegram подключён к аккаунту Horeca.tech (${linked.userName}).\n\nТеперь уведомления об откликах, подтверждении на смены и ежемесячные отчёты будут приходить прямо сюда.`
+        ? `✅ Telegram подключён к аккаунту Horeca.tech (${linked.userName}).\n\nТеперь уведомления о новых сменах, откликах, подтверждениях и ежемесячных отчётах будут приходить прямо сюда.`
         : linked.reason === "already_used"
           ? "Этот Telegram уже привязан к другому аккаунту Horeca.tech. Откройте Mini App, чтобы войти в него."
           : linked.reason === "already_linked"

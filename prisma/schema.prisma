@@ -339,6 +339,7 @@ model WorkerProfile {
   metro            String?  // станции метро, удобные для работы — со слов работника
   minPayment       Int?     // мин. ставка ₽ за смену (для лентыHR)
   isLookingForWork Boolean  @default(true) // показывать ли в /workers
+  notifyNewShifts  Boolean  @default(true) // присылать ли уведомления о новых сменах на email и в Telegram
   // Допуск со слов работника: площадка его не проверяет, скан — отдельно в Document
   hasMedBook       Boolean  @default(false)
   medBookExpiresAt DateTime?

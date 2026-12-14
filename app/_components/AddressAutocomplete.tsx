@@ -202,8 +202,8 @@ export function AddressAutocomplete({
         </span>
       </div>
 
-      <input type="hidden" name={latName} value={resolvedLat ?? ""} />
-      <input type="hidden" name={lngName} value={resolvedLng ?? ""} />
+      {latName ? <input type="hidden" name={latName} value={resolvedLat ?? ""} /> : null}
+      {lngName ? <input type="hidden" name={lngName} value={resolvedLng ?? ""} /> : null}
       {cityName && <input type="hidden" name={cityName} value={innerCity} />}
 
       {open && suggestions.length > 0 && (

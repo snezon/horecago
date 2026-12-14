@@ -23,6 +23,7 @@ import {
 import { ShiftRequirementsFields } from "@/app/_components/ShiftRequirementsFields";
 import { ShiftScheduleAndPay } from "@/app/_components/ShiftScheduleAndPay";
 import { ShiftPerksFields } from "@/app/_components/ShiftPerksFields";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { ConfirmForm } from "@/components/ui/ConfirmForm";
 import { ShiftFileList } from "@/app/_components/ShiftFileList";
@@ -627,7 +628,16 @@ export default async function HRShiftPage({
             )}
             <div>
               <label className="label">Адрес *</label>
-              <input name="address" required defaultValue={shift.address} className="input" />
+              <AddressAutocomplete
+                name="address"
+                latName=""
+                lngName=""
+                city={shift.city ?? ctx.org.city ?? undefined}
+                defaultValue={shift.address}
+                placeholder="г. Москва, ул. Тверская, д. 1"
+                inputClassName="input"
+                required
+              />
             </div>
             <ShiftPerksFields
               values={{

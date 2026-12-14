@@ -8,6 +8,8 @@ import { assessAgencyPayoutRequisites } from "@/lib/domain/agency-requisites";
 import { ensureOrgJoinCode } from "@/lib/domain/workspace";
 import { PasswordSection } from "@/app/_components/PasswordSection";
 import { MessengerConnectCard } from "@/app/_components/MessengerConnectCard";
+import { CitySelect } from "@/app/_components/CitySelect";
+import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import { AgencyAccessPanel } from "./AgencyAccessPanel";
 import {
   removeAgencyTeamMember,
@@ -259,22 +261,26 @@ export default async function AgencySettingsPage({
               </div>
               <div>
                 <label className="block text-xs font-medium text-black/65 mb-1.5">Город</label>
-                <input
+                <CitySelect
                   name="city"
+                  label={null}
                   defaultValue={org.city ?? "Москва"}
                   placeholder="Москва"
-                  className="input !text-sm"
+                  inputClassName="input !text-sm"
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-black/65 mb-1.5">
                   Юридический / офисный адрес
                 </label>
-                <input
+                <AddressAutocomplete
                   name="address"
+                  latName=""
+                  lngName=""
+                  city={org.city ?? undefined}
                   defaultValue={org.address ?? ""}
                   placeholder="г. Москва, ул. Тверская, д. 1"
-                  className="input !text-sm"
+                  inputClassName="input !text-sm"
                 />
               </div>
             </div>
