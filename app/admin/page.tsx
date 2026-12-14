@@ -16,12 +16,17 @@ import {
   PLATFORM_COMMISSION_PCT,
   roundRub,
 } from "@/lib/domain/finance";
+import { agencySettlementMonthLabel } from "@/lib/domain/agency-settlements";
 import { commissionUpdNumber } from "@/lib/domain/diadoc-upd";
 import { fetchTbankAccountBalance } from "@/lib/domain/tbank-api";
 import { formatRub } from "@/lib/datetime";
 import { AdminNav } from "./AdminNav";
 import { CopyButton } from "./CopyButton";
-import { toggleInvoiceEdoSentAction } from "./actions";
+import {
+  generateAgencySettlementsNowAction,
+  toggleAgencySettlementEdoAction,
+  toggleInvoiceEdoSentAction,
+} from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +49,8 @@ function fmtDateRu(d: Date): string {
 export default async function PlatformAdminFinancePage() {
   await requirePlatformAdmin();
 
-  const [creditedInvoices, clientOrgs, jumpPayouts, tbankBalance] = await Promise.all([
+  const [creditedInvoices, clientOrgs, jumpPayouts, agencySettlements, tbankBalance] =
+    await Promise.all([
     prisma.hotelDepositInvoice.findMany({
       where: { status: "CREDITED" },
       include: {
@@ -90,6 +96,22 @@ export default async function PlatformAdminFinancePage() {
       orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
       take: 150,
     }),
+    prisma.agencyMonthlySettlement.findMany({
+      include: {
+        agencyOrg: {
+          select: {
+            id: true,
+            name: true,
+            legalName: true,
+            inn: true,
+            kpp: true,
+            edoId: true,
+          },
+        },
+      },
+      orderBy: [{ year: "desc" }, { month: "desc" }, { createdAt: "desc" }],
+      take: 100,
+    }),
     fetchTbankAccountBalance(),
   ]);
 
@@ -127,6 +149,12 @@ export default async function PlatformAdminFinancePage() {
     totalCommissionVatRub = roundRub(totalCommissionVatRub + b.commissionVatAmount);
     totalCommissionWithoutVatRub = roundRub(totalCommissionWithoutVatRub + b.commissionWithoutVat);
   }
+  for (const s of agencySettlements) {
+    totalGrossCommissionRub = roundRub(totalGrossCommissionRub + s.commissionAmountRub);
+    totalCommissionVatRub = roundRub(totalCommissionVatRub + s.commissionVatRub);
+    totalCommissionWithoutVatRub = roundRub(totalCommissionWithoutVatRub + s.commissionWithoutVatRub);
+  }
+  const pendingAgencyEdoCount = agencySettlements.filter((s) => !s.edoSentAt).length;
 
   const totalJumpBankCommissionRub = roundRub(
     jumpPayouts.reduce((s, p) => s + (p.jumpBankCommissionRub || 0), 0),
@@ -231,7 +259,192 @@ export default async function PlatformAdminFinancePage() {
         </div>
       </div>
 
-      {/* 2. ОЧЕРЕДЬ УПД НА ОТПРАВКУ В БУХГАЛТЕРИЮ / ЭДО */}
+      {/* 2. ЕЖЕМЕСЯЧНЫЕ УПД НА КОМИССИЮ 5% ДЛЯ HR-АГЕНТСТВ (АВТОГЕНЕРАЦИЯ 1-ГО ЧИСЛА) */}
+      <section className="card space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="section-title">
+                Документы и УПД для HR-агентств (комиссия {PLATFORM_COMMISSION_PCT}%)
+              </h2>
+              {pendingAgencyEdoCount > 0 ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+                  <Clock className="w-3 h-3" />
+                  Отправить в ЭДО: {pendingAgencyEdoCount}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Все УПД агентств отправлены
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-black/55 mt-1">
+              Формируются автоматически 1-го числа каждого месяца за закрытые смены прошлого месяца (Отчёт агента PDF + УПД 5% в PDF и XML ФНС 5.03).
+            </p>
+          </div>
+
+          <form action={generateAgencySettlementsNowAction} className="inline-flex">
+            <input type="hidden" name="period" value="" />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-medium text-white hover:bg-[#2A2A2A] transition-colors"
+            >
+              Сформировать за прошлый месяц
+            </button>
+          </form>
+        </div>
+
+        {agencySettlements.length === 0 ? (
+          <div className="py-8 text-center text-sm text-ink-500">
+            Ежемесячных пакетов по HR-агентствам пока нет. Они появятся автоматически 1-го числа или по кнопке выше.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase text-ink-500 border-b border-ink-100">
+                  <th className="py-2.5 pr-3">HR-агентство</th>
+                  <th className="py-2.5 pr-3">ИНН / КПП</th>
+                  <th className="py-2.5 pr-3">Период и УПД</th>
+                  <th className="py-2.5 pr-3 text-right">Комиссия ({PLATFORM_COMMISSION_PCT}%)</th>
+                  <th className="py-2.5 pr-3">Статус ЭДО</th>
+                  <th className="py-2.5 text-right">Действия для бухгалтерии</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {agencySettlements.map((s) => {
+                  const buyerName = s.agencyOrg.legalName || s.agencyOrg.name;
+                  const inn = s.agencyOrg.inn?.trim() || "";
+                  const kpp = s.agencyOrg.kpp?.trim() || "";
+                  const edoId = s.agencyOrg.edoId?.trim() || "";
+                  const monthLabel = agencySettlementMonthLabel(s.year, s.month);
+                  const docDateRu = fmtDateRu(s.periodTo);
+
+                  const accountantMsg = [
+                    `Отправьте, пожалуйста, УПД в ЭДО HR-агентству:`,
+                    `${buyerName}, ИНН ${inn || "не указан"}${kpp ? `, КПП ${kpp}` : ""}${edoId ? ` (ЭДО ID: ${edoId})` : ""}.`,
+                    `УПД № ${s.updNumber} от ${docDateRu} на сумму ${fmtExact(s.commissionAmountRub)} ₽ (в т.ч. НДС ${s.commissionVatPct}% — ${fmtExact(s.commissionVatRub)} ₽) — комиссия сервиса ${s.commissionPct}% за ${monthLabel} по Отчёту № ${s.docNumber} (оборот ${formatRub(Math.round(s.grossAmountRub))} ₽, ${s.shiftsCount} смен).`,
+                    `Файл УПД и Отчёт прикрепляю.`,
+                  ].join(" ");
+
+                  return (
+                    <tr key={s.id} className={s.edoSentAt ? "opacity-75" : ""}>
+                      <td className="py-3 pr-3">
+                        <div className="font-medium text-ink-900">{buyerName}</div>
+                        {s.agencyOrg.legalName && s.agencyOrg.legalName !== s.agencyOrg.name && (
+                          <div className="text-xs text-black/45">{s.agencyOrg.name}</div>
+                        )}
+                        {edoId && (
+                          <div className="text-[11px] font-mono text-black/45 mt-0.5">
+                            ЭДО: {edoId}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        {inn ? (
+                          <div className="space-y-1">
+                            <div className="font-mono text-xs font-semibold text-ink-900">
+                              {inn}
+                              {kpp ? <span className="font-normal text-black/50"> / {kpp}</span> : null}
+                            </div>
+                            <CopyButton
+                              text={inn}
+                              label="Копировать ИНН"
+                              copiedLabel="ИНН скопирован"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4F46E5] hover:underline"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-xs text-black/45">ИНН не заполнен</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        <div className="font-medium text-ink-900">{monthLabel}</div>
+                        <div className="text-xs text-black/50 tabular-nums">
+                          {s.updNumber} · {s.shiftsCount} смен ({s.confirmedHours} ч)
+                        </div>
+                      </td>
+
+                      <td className="py-3 pr-3 text-right whitespace-nowrap tabular-nums">
+                        <div className="font-semibold text-ink-900">
+                          {fmtExact(s.commissionAmountRub)} ₽
+                        </div>
+                        <div className="text-[11px] text-black/45">
+                          в т.ч. НДС {s.commissionVatPct}%: {fmtExact(s.commissionVatRub)} ₽
+                        </div>
+                      </td>
+
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        {s.edoSentAt ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ECFCCB] text-[#3F6212] text-xs font-medium">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Отправлено {fmtDateRu(s.edoSentAt)}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+                            <Clock className="w-3 h-3" />
+                            Отправить в ЭДО
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          <CopyButton
+                            text={accountantMsg}
+                            label="Текст бухгалтеру"
+                            copiedLabel="Текст скопирован!"
+                          />
+                          <a
+                            href={`/api/agency/settlements/${s.id}/report`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F5] px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-black/10 transition-colors whitespace-nowrap"
+                          >
+                            <FileText className="w-3 h-3" />
+                            Отчёт
+                          </a>
+                          <a
+                            href={`/api/agency/settlements/${s.id}/upd?format=xml`}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#111111] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2A2A2A] transition-colors whitespace-nowrap"
+                          >
+                            <FileCode2 className="w-3 h-3" />
+                            XML
+                          </a>
+                          <a
+                            href={`/api/agency/settlements/${s.id}/upd?format=pdf`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F5] px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-black/10 transition-colors whitespace-nowrap"
+                          >
+                            <FileText className="w-3 h-3" />
+                            УПД PDF
+                          </a>
+                          <form action={toggleAgencySettlementEdoAction} className="inline-flex">
+                            <input type="hidden" name="settlementId" value={s.id} />
+                            <input type="hidden" name="sent" value={s.edoSentAt ? "0" : "1"} />
+                            <button
+                              type="submit"
+                              className="inline-flex items-center gap-1 rounded-full border border-black/15 bg-white px-2.5 py-1 text-xs font-medium text-black/70 hover:bg-[#F4F4F5] hover:text-[#111111] transition-colors whitespace-nowrap"
+                            >
+                              {s.edoSentAt ? "Вернуть" : "Отправлено"}
+                            </button>
+                          </form>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 3. ОЧЕРЕДЬ УПД НА ОТПРАВКУ В БУХГАЛТЕРИЮ / ЭДО */}
       <section className="card space-y-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>

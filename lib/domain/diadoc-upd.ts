@@ -398,6 +398,7 @@ export interface GenerateCommissionUpdInput {
   vatRate: number;
   vatAmount: number;
   commissionTotalWithVat: number;
+  serviceName?: string;
   now?: Date;
 }
 
@@ -433,7 +434,9 @@ export function generateCommissionUpdXml503(input: GenerateCommissionUpdInput): 
   const docDateRu = fmtDateRu(input.docDate);
   const vatLabel = input.vatRate > 0 ? `${input.vatRate}%` : "без НДС";
 
-  const serviceName = `Агентское вознаграждение (${PLATFORM_COMMISSION_PCT}%) по агентской оферте Horeca.tech по счёту № ${input.invoiceNumber} от ${invoiceDateRu} г.`;
+  const serviceName =
+    input.serviceName?.trim() ||
+    `Агентское вознаграждение (${PLATFORM_COMMISSION_PCT}%) по агентской оферте Horeca.tech по счёту № ${input.invoiceNumber} от ${invoiceDateRu} г.`;
   const sumNalBlock =
     input.vatRate > 0
       ? `<СумНал><СумНал>${fmtDec(input.vatAmount)}</СумНал></СумНал>`

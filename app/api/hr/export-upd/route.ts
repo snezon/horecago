@@ -5,6 +5,7 @@ import { agencyIdsOf } from "@/lib/domain/access";
 import { prisma } from "@/lib/db";
 import { buildHotelTimesheet } from "@/lib/domain/vms";
 import { generateUpdXml503 } from "@/lib/domain/diadoc-upd";
+import { buildHotelAgencyUpdPdfResponse } from "@/lib/domain/agency-documents-response";
 import { safeDownloadFilename } from "@/lib/safe-redirect";
 import { mskMonthBounds, parseMskDateEnd, parseMskDateStart } from "@/lib/datetime";
 
@@ -18,6 +19,7 @@ export async function GET(req: Request) {
   const agencyIdParam = searchParams.get("agencyId");
   const clientOrgIdParam = searchParams.get("clientOrgId");
   const docNumber = searchParams.get("docNumber") || String(Math.floor(1000 + Math.random() * 9000));
+  const format = (searchParams.get("format") || "xml").toLowerCase();
 
   let targetOrgId: string | null = null;
   let buyer: { legalName: string; inn: string; kpp?: string | null; edoId?: string | null } | null = null;
@@ -103,6 +105,17 @@ export async function GET(req: Request) {
       { error: "Нет подтверждённых часов агентств за выбранный период для формирования УПД." },
       { status: 400 },
     );
+  }
+
+  if (format === "pdf" || format === "html") {
+    return buildHotelAgencyUpdPdfResponse({
+      docNumber,
+      docDate: to,
+      periodFrom: from,
+      periodTo: to,
+      buyer,
+      summary,
+    });
   }
 
   const upd = generateUpdXml503({

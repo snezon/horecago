@@ -104,8 +104,9 @@ model Org {
   agencyLinksAsClient  HotelAgencyLink[]    @relation("ClientAgencyLinks")
   agencyLinksAsAgency  HotelAgencyLink[]    @relation("AgencyClientLinks")
   workerClearances     WorkerOrgClearance[]
-  applicationsAsAgency Application[]        @relation("AgencyApplications")
+  applicationsAsAgency Application[]              @relation("AgencyApplications")
   depositInvoices      HotelDepositInvoice[]
+  agencySettlements    AgencyMonthlySettlement[]  @relation("AgencyMonthlySettlements")
 }
 
 /// Счёт на безналичное пополнение депозита отеля (для автоматических выплат внешним исполнителям НПД).
@@ -127,6 +128,39 @@ model HotelDepositInvoice {
 
   @@index([orgId, createdAt])
   @@index([status])
+}
+
+/// Ежемесячный пакет закрывающих документов по комиссии сервиса (5%) для HR-агентства.
+/// Генерируется автоматически 1-го числа за прошлый календарный месяц (или вручную в админке).
+/// Содержит замороженные итоги для Отчёта агента (PDF) и УПД на комиссию сервиса (PDF + XML ФНС 5.03).
+model AgencyMonthlySettlement {
+  id                      String    @id @default(cuid())
+  agencyOrgId             String
+  year                    Int
+  month                   Int       // 1..12
+  docNumber               String    @unique // "АГ-202612-XXXX"
+  updNumber               String    @unique // "УПД-АГ-202612-XXXX"
+  periodFrom              DateTime
+  periodTo                DateTime
+  shiftsCount             Int       @default(0)
+  confirmedHours          Float     @default(0)
+  grossAmountRub          Float     @default(0)
+  commissionPct           Float     @default(5)
+  commissionAmountRub     Float     @default(0)
+  commissionWithoutVatRub Float     @default(0)
+  commissionVatPct        Float     @default(5)
+  commissionVatRub        Float     @default(0)
+  netPayoutRub            Float     @default(0)
+  detailsJson             String
+  edoSentAt               DateTime?
+  notifiedAt              DateTime?
+  createdAt               DateTime  @default(now())
+
+  agencyOrg Org @relation("AgencyMonthlySettlements", fields: [agencyOrgId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyOrgId, year, month])
+  @@index([year, month])
+  @@index([agencyOrgId, createdAt])
 }
 
 model Membership {

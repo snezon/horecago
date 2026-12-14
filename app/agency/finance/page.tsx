@@ -9,9 +9,11 @@ import {
   splitHotelPayment,
 } from "@/lib/domain/finance";
 import { mskMonthBounds, mskYmd } from "@/lib/datetime";
+import { agencySettlementMonthLabel } from "@/lib/domain/agency-settlements";
 import {
   AgencyFinanceBoard,
   type AccrualRow,
+  type AgencySettlementRow,
   type HotelPayoutSummary,
 } from "./AgencyFinanceBoard";
 
@@ -77,7 +79,7 @@ function resolvePeriodRange(period: string | undefined, now: Date): {
 export default async function AgencyFinancePage({
   searchParams,
 }: {
-  searchParams?: { period?: string };
+  searchParams?: { period?: string; tab?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=AGENCY");
@@ -89,8 +91,12 @@ export default async function AgencyFinancePage({
   const now = new Date();
   const period = resolvePeriodRange(searchParams?.period, now);
   const periodOptions = buildPeriodOptions(now);
+  const initialTab =
+    searchParams?.tab === "documents" || searchParams?.tab === "accruals"
+      ? searchParams.tab
+      : "payouts";
 
-  const [agencyOrg, links, applications] = await Promise.all([
+  const [agencyOrg, links, applications, rawSettlements] = await Promise.all([
     prisma.org.findUnique({ where: { id: agencyId } }),
     // Загружаем все договоры (вкл. деактивированные), чтобы исторические смены считались по их НДС/комиссии
     prisma.hotelAgencyLink.findMany({
@@ -119,6 +125,11 @@ export default async function AgencyFinancePage({
       },
       orderBy: { shift: { shiftStart: "desc" } },
       take: 2500,
+    }),
+    prisma.agencyMonthlySettlement.findMany({
+      where: { agencyOrgId: agencyId },
+      orderBy: [{ year: "desc" }, { month: "desc" }],
+      take: 24,
     }),
   ]);
 
@@ -329,11 +340,37 @@ export default async function AgencyFinancePage({
       ? new Date(Math.max(monthEnd.getTime(), ...confirmedDates))
       : monthEnd;
 
+  const settlements: AgencySettlementRow[] = rawSettlements.map((s) => ({
+    id: s.id,
+    year: s.year,
+    month: s.month,
+    monthLabel: agencySettlementMonthLabel(s.year, s.month),
+    docNumber: s.docNumber,
+    updNumber: s.updNumber,
+    shiftsCount: s.shiftsCount,
+    confirmedHours: s.confirmedHours,
+    grossAmountRub: s.grossAmountRub,
+    commissionPct: s.commissionPct,
+    commissionAmountRub: s.commissionAmountRub,
+    commissionVatPct: s.commissionVatPct,
+    commissionVatRub: s.commissionVatRub,
+    edoSentLabel: s.edoSentAt
+      ? s.edoSentAt.toLocaleDateString("ru-RU", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          timeZone: "Europe/Moscow",
+        })
+      : null,
+  }));
+
   return (
     <AgencyFinanceBoard
       agencyName={agencyOrg?.name || "Агентство"}
       accruals={accruals}
       hotels={hotels}
+      settlements={settlements}
+      initialTab={initialTab}
       monthFrom={toYmd(exportFrom)}
       monthTo={toYmd(exportTo)}
       monthLabel={monthLabel}

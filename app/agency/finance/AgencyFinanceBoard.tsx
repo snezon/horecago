@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileCode2, FileSpreadsheet, Building2 } from "lucide-react";
+import { FileCode2, FileSpreadsheet, FileText, Building2, CheckCircle2, Clock } from "lucide-react";
 import { formatRub } from "@/lib/datetime";
 
 export interface AccrualRow {
@@ -42,10 +42,29 @@ export interface HotelPayoutSummary {
   paymentStatus: "PAID" | "PARTIAL" | "UNPAID" | "EMPTY";
 }
 
+export interface AgencySettlementRow {
+  id: string;
+  year: number;
+  month: number;
+  monthLabel: string;
+  docNumber: string;
+  updNumber: string;
+  shiftsCount: number;
+  confirmedHours: number;
+  grossAmountRub: number;
+  commissionPct: number;
+  commissionAmountRub: number;
+  commissionVatPct: number;
+  commissionVatRub: number;
+  edoSentLabel: string | null;
+}
+
 interface Props {
   agencyName: string;
   accruals: AccrualRow[];
   hotels: HotelPayoutSummary[];
+  settlements: AgencySettlementRow[];
+  initialTab?: TabKey;
   monthFrom: string;
   monthTo: string;
   monthLabel: string;
@@ -92,6 +111,8 @@ export function AgencyFinanceBoard({
   agencyName,
   accruals,
   hotels,
+  settlements,
+  initialTab = "payouts",
   monthFrom,
   monthTo,
   monthLabel,
@@ -99,7 +120,7 @@ export function AgencyFinanceBoard({
   periodOptions,
 }: Props) {
   const router = useRouter();
-  const [tab, setTab] = useState<TabKey>("payouts");
+  const [tab, setTab] = useState<TabKey>(initialTab);
   const [hotelFilter, setHotelFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
 
@@ -228,7 +249,7 @@ export function AgencyFinanceBoard({
             [
               { key: "payouts", label: "Выплаты по отелям", count: hotels.length },
               { key: "accruals", label: "Начисления", count: accruals.length },
-              { key: "documents", label: "Документы и УПД", count: hotels.length },
+              { key: "documents", label: "Документы и УПД", count: settlements.length + hotels.length },
             ] as const
           ).map((item) => {
             const active = tab === item.key;
@@ -481,88 +502,222 @@ export function AgencyFinanceBoard({
         ))}
 
       {/* ВКЛАДКА 3: ДОКУМЕНТЫ И УПД */}
-      {tab === "documents" &&
-        (hotels.length === 0 ? (
-          <div className="rounded-[20px] bg-[#F4F4F5] py-14 px-6 text-center space-y-3">
-            <p className="text-sm font-light text-black/60">
-              Закрывающие документы и УПД появятся после первых смен с отелями.
-            </p>
-            <Link
-              href="/agency/shifts"
-              className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-5 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
-            >
-              Открыть смены
-            </Link>
-          </div>
-        ) : (
-          <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
-            <div className="hidden md:grid grid-cols-[1.6fr_1fr_1fr_1.4fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
-              <span>Отель и договор</span>
-              <span>Параметры ЭДО</span>
-              <span>Подтверждено за период</span>
-              <span className="text-right">Закрывающие документы</span>
+      {tab === "documents" && (
+        <div className="space-y-6">
+          {/* 3.1. Ежемесячные закрывающие документы от Horeca.tech на комиссию сервиса (5%) */}
+          <div className="space-y-2.5">
+            <div>
+              <h2 className="text-base font-medium text-[#111111]">
+                Документы от Horeca.tech (комиссия сервиса 5%)
+              </h2>
+              <p className="text-xs font-light text-black/55 mt-0.5">
+                Отчёт агента и УПД (PDF + XML ФНС 5.03) формируются автоматически 1-го числа каждого месяца за закрытые смены прошлого месяца.
+              </p>
             </div>
-            <div className="divide-y divide-black/[0.05]">
-              {hotels.map((h) => (
-                <div
-                  key={h.hotelId}
-                  className="px-5 py-4 grid md:grid-cols-[1.6fr_1fr_1fr_1.4fr] gap-3 items-center hover:bg-[#FAFAFB]"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-full bg-[#EEF2FF] text-[#4338CA] inline-flex items-center justify-center shrink-0">
-                      <Building2 className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-[#111111] truncate">
-                        {h.hotelName}
+
+            {settlements.length === 0 ? (
+              <div className="rounded-[20px] bg-[#F4F4F5] py-8 px-6 text-center text-xs text-black/55">
+                Ежемесячных пакетов по комиссии пока нет — первый сформируется автоматически 1-го числа следующего месяца после закрытых смен.
+              </div>
+            ) : (
+              <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
+                <div className="hidden md:grid grid-cols-[1.4fr_1fr_1fr_1.6fr] gap-3 bg-[#111111] px-5 py-3 text-[12px] font-medium text-white">
+                  <span>Период и номер</span>
+                  <span>Оборот (100%)</span>
+                  <span>Комиссия сервиса</span>
+                  <span className="text-right">Отчёт и УПД</span>
+                </div>
+                <div className="divide-y divide-black/[0.05]">
+                  {settlements.map((s) => (
+                    <div
+                      key={s.id}
+                      className="px-5 py-4 grid md:grid-cols-[1.4fr_1fr_1fr_1.6fr] gap-3 items-center hover:bg-[#FAFAFB]"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[#111111] flex items-center gap-2 flex-wrap">
+                          <span>{s.monthLabel}</span>
+                          {s.edoSentLabel ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFCCB] px-2 py-0.5 text-[11px] font-medium text-[#3F6212]">
+                              <CheckCircle2 className="w-3 h-3" />
+                              ЭДО {s.edoSentLabel}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F5] px-2 py-0.5 text-[11px] font-medium text-black/60">
+                              <Clock className="w-3 h-3" />
+                              Сформирован
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-light text-black/50 mt-0.5 tabular-nums">
+                          {s.docNumber} · УПД {s.updNumber}
+                        </div>
                       </div>
-                      <div className="text-xs font-light text-black/50">
-                        Договор {h.contractNumber || "—"}
-                        {h.contractDate ? ` от ${h.contractDate}` : ""}
+
+                      <div className="text-xs tabular-nums">
+                        <div className="font-medium text-[#111111]">
+                          {formatRub(Math.round(s.grossAmountRub))} ₽
+                        </div>
+                        <div className="text-[11px] font-light text-black/45">
+                          {s.shiftsCount} смен · {s.confirmedHours} ч
+                        </div>
                       </div>
-                    </div>
-                  </div>
 
-                  <div className="text-xs font-light text-black/60">
-                    НДС {h.vatRate}% · комиссия {h.commissionPct}% · оплата {h.paymentDays} дн.
-                  </div>
+                      <div className="text-xs tabular-nums">
+                        <div className="font-semibold text-[#111111]">
+                          {s.commissionAmountRub.toLocaleString("ru-RU", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}{" "}
+                          ₽ ({s.commissionPct}%)
+                        </div>
+                        <div className="text-[11px] font-light text-black/45">
+                          в т.ч. НДС {s.commissionVatPct}%:{" "}
+                          {s.commissionVatRub.toLocaleString("ru-RU", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}{" "}
+                          ₽
+                        </div>
+                      </div>
 
-                  <div className="text-xs tabular-nums">
-                    <div className="font-medium text-[#111111]">
-                      {Math.round(h.confirmedHours * 10) / 10} ч · {formatRub(h.totalWithVat)} ₽
-                    </div>
-                    <div className="text-[11px] font-light text-black/45">{monthLabel}</div>
-                  </div>
-
-                  <div className="flex md:justify-end items-center gap-2 flex-wrap">
-                    {h.confirmedHours > 0 ? (
-                      <>
+                      <div className="flex md:justify-end items-center gap-2 flex-wrap">
                         <a
-                          href={`/api/hr/export-upd?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}`}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-4 py-2 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
+                          href={`/api/agency/settlements/${s.id}/report`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-3.5 py-1.5 text-xs font-medium hover:bg-[#F4F4F5] transition-colors"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Отчёт (PDF)
+                        </a>
+                        <a
+                          href={`/api/agency/settlements/${s.id}/upd?format=pdf`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-3.5 py-1.5 text-xs font-medium hover:bg-[#F4F4F5] transition-colors"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          УПД (PDF)
+                        </a>
+                        <a
+                          href={`/api/agency/settlements/${s.id}/upd?format=xml`}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
                         >
                           <FileCode2 className="w-3.5 h-3.5" />
-                          УПД XML 5.03
+                          XML 5.03
                         </a>
-                        <a
-                          href={`/api/hr/export-1c?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}`}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-4 py-2 text-xs font-medium hover:bg-[#F4F4F5] transition-colors"
-                        >
-                          <FileSpreadsheet className="w-3.5 h-3.5" />
-                          Реестр 1С
-                        </a>
-                      </>
-                    ) : (
-                      <span className="text-xs font-light text-black/40">
-                        Нет подтверждённых часов
-                      </span>
-                    )}
-                  </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            )}
           </div>
-        ))}
+
+          {/* 3.2. Закрывающие документы HR-агентства для отелей (100% + НДС агентства) */}
+          <div className="space-y-2.5">
+            <div>
+              <h2 className="text-base font-medium text-[#111111]">
+                Документы HR-агентства для отелей (100% услуг персонала)
+              </h2>
+              <p className="text-xs font-light text-black/55 mt-0.5">
+                УПД (PDF и XML ФНС 5.03 для Диадок) и табель для 1С по подтверждённым часам для каждого отеля.
+              </p>
+            </div>
+
+            {hotels.length === 0 ? (
+              <div className="rounded-[20px] bg-[#F4F4F5] py-12 px-6 text-center space-y-3">
+                <p className="text-sm font-light text-black/60">
+                  Закрывающие документы и УПД появятся после первых смен с отелями.
+                </p>
+                <Link
+                  href="/agency/shifts"
+                  className="inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-5 py-2 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
+                >
+                  Открыть смены
+                </Link>
+              </div>
+            ) : (
+              <div className="rounded-[20px] bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(0,0,0,0.04)] overflow-hidden">
+                <div className="hidden md:grid grid-cols-[1.5fr_0.95fr_0.95fr_1.6fr] gap-3 bg-[#5250F7] px-5 py-3 text-[12px] font-medium text-white">
+                  <span>Отель и договор</span>
+                  <span>Параметры ЭДО</span>
+                  <span>Подтверждено за период</span>
+                  <span className="text-right">Закрывающие документы</span>
+                </div>
+                <div className="divide-y divide-black/[0.05]">
+                  {hotels.map((h) => (
+                    <div
+                      key={h.hotelId}
+                      className="px-5 py-4 grid md:grid-cols-[1.5fr_0.95fr_0.95fr_1.6fr] gap-3 items-center hover:bg-[#FAFAFB]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-full bg-[#EEF2FF] text-[#4338CA] inline-flex items-center justify-center shrink-0">
+                          <Building2 className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-[#111111] truncate">
+                            {h.hotelName}
+                          </div>
+                          <div className="text-xs font-light text-black/50">
+                            Договор {h.contractNumber || "—"}
+                            {h.contractDate ? ` от ${h.contractDate}` : ""}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-xs font-light text-black/60">
+                        НДС {h.vatRate}% · комиссия {h.commissionPct}% · оплата {h.paymentDays} дн.
+                      </div>
+
+                      <div className="text-xs tabular-nums">
+                        <div className="font-medium text-[#111111]">
+                          {Math.round(h.confirmedHours * 10) / 10} ч · {formatRub(h.totalWithVat)} ₽
+                        </div>
+                        <div className="text-[11px] font-light text-black/45">{monthLabel}</div>
+                      </div>
+
+                      <div className="flex md:justify-end items-center gap-2 flex-wrap">
+                        {h.confirmedHours > 0 ? (
+                          <>
+                            <a
+                              href={`/api/hr/export-upd?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}&format=pdf`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-3.5 py-1.5 text-xs font-medium hover:bg-[#F4F4F5] transition-colors"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              УПД (PDF)
+                            </a>
+                            <a
+                              href={`/api/hr/export-upd?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}`}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-[#2C2C2E] transition-colors"
+                            >
+                              <FileCode2 className="w-3.5 h-3.5" />
+                              XML 5.03
+                            </a>
+                            <a
+                              href={`/api/hr/export-1c?clientOrgId=${h.hotelId}&from=${monthFrom}&to=${monthTo}`}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white text-[#111111] px-3.5 py-1.5 text-xs font-medium hover:bg-[#F4F4F5] transition-colors"
+                            >
+                              <FileSpreadsheet className="w-3.5 h-3.5" />
+                              Реестр 1С
+                            </a>
+                          </>
+                        ) : (
+                          <span className="text-xs font-light text-black/40">
+                            Нет подтверждённых часов
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

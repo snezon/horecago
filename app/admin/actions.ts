@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { clearAdminSessionCookie } from "@/lib/admin-auth";
 import { prisma } from "@/lib/db";
+import { generateAllAgencyMonthlySettlements } from "@/lib/domain/agency-settlements";
 import { requirePlatformAdmin } from "@/lib/guards";
 
 export async function toggleInvoiceEdoSentAction(formData: FormData) {
@@ -20,6 +21,44 @@ export async function toggleInvoiceEdoSentAction(formData: FormData) {
   });
 
   revalidatePath("/admin");
+}
+
+export async function toggleAgencySettlementEdoAction(formData: FormData) {
+  await requirePlatformAdmin();
+  const settlementId = String(formData.get("settlementId") ?? "").trim();
+  const markSent = String(formData.get("sent") ?? "") === "1";
+  if (!settlementId) return;
+
+  await prisma.agencyMonthlySettlement.updateMany({
+    where: { id: settlementId },
+    data: {
+      edoSentAt: markSent ? new Date() : null,
+    },
+  });
+
+  revalidatePath("/admin");
+  revalidatePath("/agency/finance");
+}
+
+export async function generateAgencySettlementsNowAction(formData: FormData) {
+  await requirePlatformAdmin();
+  const rawPeriod = String(formData.get("period") ?? "").trim(); // "YYYY-MM" or ""
+  let year: number | undefined;
+  let month: number | undefined;
+  const m = rawPeriod.match(/^(\d{4})-(\d{2})$/);
+  if (m) {
+    year = Number(m[1]);
+    month = Number(m[2]);
+  }
+  await generateAllAgencyMonthlySettlements({
+    year,
+    month,
+    forceRefresh: true,
+    notifyAgencies: true,
+  });
+
+  revalidatePath("/admin");
+  revalidatePath("/agency/finance");
 }
 
 export async function adminLogoutAction() {
