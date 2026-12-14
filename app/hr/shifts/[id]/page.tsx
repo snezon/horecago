@@ -677,7 +677,12 @@ export default async function HRShiftPage({
             {invitedPending.map((a) => (
               <div key={a.id} className="px-4 py-3 flex items-center justify-between gap-3 text-sm">
                 <div>
-                  <span className="font-medium text-[#111111]">{a.worker.name || "Исполнитель"}</span>
+                  <Link
+                    href={`/worker/${a.workerId}?fromShift=${shift.id}`}
+                    className="font-medium text-[#111111] hover:text-[#4F46E5] hover:underline"
+                  >
+                    {a.worker.name || "Исполнитель"}
+                  </Link>
                   <span className="ml-2 text-xs text-black/45">
                     {a.agency ? `Агентство: ${a.agency.name}` : "Прямой исполнитель"}
                   </span>
@@ -713,14 +718,31 @@ export default async function HRShiftPage({
                   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-4">
                     <div className="min-w-0 flex-1 space-y-2.5">
                       <div className="flex items-start gap-3">
-                        <WorkerPhoto
-                          url={a.worker.workerProfile?.photoUrl}
-                          name={a.worker.name}
-                          size="md"
-                        />
+                        <Link
+                          href={`/worker/${a.workerId}?fromShift=${shift.id}`}
+                          className="shrink-0 hover:opacity-85 transition-opacity"
+                          title="Открыть анкету кандидата"
+                        >
+                          <WorkerPhoto
+                            url={a.worker.workerProfile?.photoUrl}
+                            name={a.worker.name}
+                            size="md"
+                          />
+                        </Link>
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="font-semibold text-ink-900 leading-snug break-words">
-                            {a.worker.name ?? "Без имени"}
+                          <div className="flex items-baseline gap-2 flex-wrap">
+                            <Link
+                              href={`/worker/${a.workerId}?fromShift=${shift.id}`}
+                              className="font-semibold text-ink-900 leading-snug break-words hover:text-[#4F46E5] hover:underline underline-offset-2 transition-colors"
+                            >
+                              {a.worker.name ?? "Без имени"}
+                            </Link>
+                            <Link
+                              href={`/worker/${a.workerId}?fromShift=${shift.id}`}
+                              className="text-xs text-[#4F46E5] hover:underline whitespace-nowrap"
+                            >
+                              Анкета →
+                            </Link>
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {a.quotedHourlyRate && (
@@ -914,7 +936,12 @@ export default async function HRShiftPage({
                       <CheckCircle2 className="w-4 h-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="font-medium text-sm truncate">{a.worker.name}</div>
+                      <Link
+                        href={`/worker/${a.workerId}?fromShift=${shift.id}`}
+                        className="font-medium text-sm truncate block text-ink-900 hover:text-[#4F46E5] hover:underline"
+                      >
+                        {a.worker.name}
+                      </Link>
                       <div className="text-xs text-ink-500">
                         {showContacts ? a.worker.phone : "контакты скрыты"}
                       </div>
@@ -990,7 +1017,14 @@ export default async function HRShiftPage({
             <summary className="cursor-pointer text-sm text-ink-500">Отклонённые ({rejected.length})</summary>
             <ul className="mt-3 space-y-1 text-sm text-ink-500">
               {rejected.map((a) => (
-                <li key={a.id}>{a.worker.name}</li>
+                <li key={a.id}>
+                  <Link
+                    href={`/worker/${a.workerId}?fromShift=${shift.id}`}
+                    className="hover:text-[#4F46E5] hover:underline"
+                  >
+                    {a.worker.name}
+                  </Link>
+                </li>
               ))}
             </ul>
           </details>

@@ -168,9 +168,12 @@ export default async function SecurityQueuePage({
                 <div className="flex items-start justify-between gap-4 flex-wrap">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-ink-900 text-base">
+                      <Link
+                        href={`/worker/${row.worker.id}`}
+                        className="font-semibold text-ink-900 text-base hover:text-[#4F46E5] transition-colors"
+                      >
                         {row.worker.name || row.worker.email}
-                      </span>
+                      </Link>
                       {row.sbStatus === "APPROVED" && (
                         <span className="badge-success inline-flex items-center gap-1">
                           <ShieldCheck className="w-3 h-3" /> Допущен СБ

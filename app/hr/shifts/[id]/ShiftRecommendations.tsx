@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { MapPin, Star, Send, ShieldCheck, Check } from "lucide-react";
 import type { RecommendedCandidate } from "@/lib/domain/geo-matching";
 import { inviteRecommendedWorker } from "../actions";
@@ -116,18 +117,24 @@ export function ShiftRecommendations({
                 className="grid grid-cols-1 md:grid-cols-[1.8fr_1.5fr_1fr_0.8fr_0.9fr] gap-3 items-center px-5 py-3.5 hover:bg-[#FAFAFB] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-9 h-9 rounded-full text-xs font-semibold flex items-center justify-center shrink-0 ${
+                  <Link
+                    href={`/worker/${c.id}?fromShift=${shiftId}`}
+                    className={`w-9 h-9 rounded-full text-xs font-semibold flex items-center justify-center shrink-0 hover:opacity-85 transition-opacity ${
                       c.source === "SELF_REGISTERED"
                         ? "bg-[#ECFCCB] text-[#3F6212]"
                         : "bg-[#EEF2FF] text-[#4338CA]"
                     }`}
                   >
                     {c.initials}
-                  </div>
+                  </Link>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-medium text-sm text-[#111111] truncate">{c.name}</span>
+                      <Link
+                        href={`/worker/${c.id}?fromShift=${shiftId}`}
+                        className="font-medium text-sm text-[#111111] truncate hover:text-[#4F46E5] hover:underline"
+                      >
+                        {c.name}
+                      </Link>
                       {c.isTop && (
                         <span className="px-1.5 py-0.5 rounded bg-[#ECFCCB] text-[#3F6212] text-[10px] font-semibold">
                           Топ

@@ -1,12 +1,26 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
-  ArrowLeft, MapPin, Wallet, FileText, Phone, Mail, CheckCircle2, AlertTriangle,
+  ArrowLeft,
+  MapPin,
+  Wallet,
+  FileText,
+  Phone,
+  Mail,
+  CheckCircle2,
+  AlertTriangle,
+  ShieldCheck,
+  ShieldAlert,
+  Star,
+  Ban,
+  Calendar,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { AccessBadges } from "@/app/_components/AccessBadges";
+import { WorkerPhoto } from "@/app/_components/WorkerPhoto";
 import { locationLine } from "@/lib/domain/location";
+import { gradeMeta } from "@/lib/domain/grades";
 import { inviteWorker } from "./actions";
 import { shiftLabel, formatRub } from "@/lib/datetime";
 import { reputationFor } from "@/lib/domain/reputation";
@@ -20,6 +34,7 @@ import { ContactsLocked } from "@/app/_components/ContactsLocked";
 import { representingAgencies } from "@/lib/domain/representation";
 import { canViewWorkerDocuments } from "@/lib/domain/documents";
 import { getHotelContext } from "@/lib/domain/permissions";
+import { agencyIdsOf } from "@/lib/domain/access";
 import { agencyLabel, representedNotice } from "@/lib/agency-label";
 
 const kindLabel: Record<string, string> = {
@@ -35,13 +50,22 @@ export default async function WorkerPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { invited?: string; error?: string };
+  searchParams: { invited?: string; error?: string; fromShift?: string };
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?role=HR");
-  if (user.role !== "HR") redirect("/");
-  const ctx = await getHotelContext(user.id);
-  if (!ctx || !ctx.can("AGENCIES")) redirect("/hr");
+  if (user.role !== "HR" && user.role !== "AGENCY") redirect("/");
+
+  const isAgencyViewer = user.role === "AGENCY";
+  const ctx = !isAgencyViewer ? await getHotelContext(user.id) : null;
+  if (!isAgencyViewer && !ctx) redirect("/hr");
+  const canBrowseCatalog = Boolean(ctx?.can("AGENCIES"));
+  const canViewHotelApplicants =
+    canBrowseCatalog || Boolean(ctx?.can("SHIFTS") || ctx?.can("CHECKIN") || ctx?.can("SECURITY"));
+  if (!isAgencyViewer && !canViewHotelApplicants) redirect("/hr");
+
+  const viewerAgencyIds = isAgencyViewer ? await agencyIdsOf(user.id) : [];
+  if (isAgencyViewer && viewerAgencyIds.length === 0) redirect("/onboarding/agency");
 
   const worker = await prisma.user.findUnique({
     where: { id: params.id },
@@ -56,50 +80,119 @@ export default async function WorkerPage({
   });
   if (!worker || worker.role !== "WORKER" || !worker.workerProfile) notFound();
 
-  // Будущие открытые смены активного отеля (для выпадашки приглашения — уже начавшиеся исключаем, H-11)
-  const myShifts = await prisma.shift.findMany({
-    where: { orgId: ctx.org.id, status: "OPEN", shiftStart: { gt: new Date() } },
-    include: { position: true },
-    orderBy: { shiftStart: "asc" },
-  });
+  const agencyRep = isAgencyViewer
+    ? await prisma.representation.findFirst({
+        where: {
+          workerId: worker.id,
+          status: "ACTIVE",
+          agencyId: { in: viewerAgencyIds },
+        },
+        include: { agency: { select: { id: true, name: true } } },
+      })
+    : null;
+  if (isAgencyViewer && !agencyRep) {
+    redirect("/agency/workers");
+  }
 
-  // Существующие отклики/приглашения между этим соискателем и активным отелем
-  const existingApps = await prisma.application.findMany({
-    where: {
-      workerId: worker.id,
-      shift: { orgId: ctx.org.id },
-    },
-    include: { shift: { include: { position: true } } },
-    orderBy: { createdAt: "desc" },
-  });
-  const hasConsentedApp = existingApps.some(
-    (a) => a.status === "HIRED" || a.initiator !== "HR",
-  );
+  // Будущие открытые смены активного отеля (для выпадашки приглашения — уже начавшиеся исключаем, H-11)
+  const myShifts =
+    ctx && canBrowseCatalog
+      ? await prisma.shift.findMany({
+          where: { orgId: ctx.org.id, status: "OPEN", shiftStart: { gt: new Date() } },
+          include: { position: true },
+          orderBy: { shiftStart: "asc" },
+        })
+      : [];
+
+  // Существующие отклики/приглашения между этим соискателем и активным отелем (или через это HR-агентство)
+  const existingApps = ctx
+    ? await prisma.application.findMany({
+        where: {
+          workerId: worker.id,
+          shift: { orgId: ctx.org.id },
+        },
+        include: { shift: { include: { position: true, org: { select: { name: true } } } } },
+        orderBy: { createdAt: "desc" },
+      })
+    : agencyRep
+      ? await prisma.application.findMany({
+          where: {
+            workerId: worker.id,
+            agencyId: agencyRep.agencyId,
+          },
+          include: { shift: { include: { position: true, org: { select: { name: true } } } } },
+          orderBy: { createdAt: "desc" },
+        })
+      : [];
+  const hasConsentedApp = isAgencyViewer
+    ? Boolean(agencyRep)
+    : existingApps.some((a) => a.status === "HIRED" || a.initiator !== "HR");
+  // 152-ФЗ: без права AGENCIES отель может смотреть только кандидатов, откликнувшихся/работавших в этом отеле
+  if (!isAgencyViewer && !canBrowseCatalog && !hasConsentedApp) {
+    redirect("/hr");
+  }
   // 152-ФЗ: если соискатель скрыл анкету из поиска или не давал согласие ПДн и не откликался в этот отель — карточка недоступна
-  if ((!worker.workerProfile.isLookingForWork || !worker.consentedAt) && !hasConsentedApp) {
+  if (!isAgencyViewer && (!worker.workerProfile.isLookingForWork || !worker.consentedAt) && !hasConsentedApp) {
     notFound();
   }
 
   const existingShiftIds = new Set(existingApps.map((a) => a.shiftId));
   const availableShifts = myShifts.filter((s) => !existingShiftIds.has(s.id));
 
-  const skills = worker.workerProfile.skills.map((s) => s.position.name);
-  const [reputation, reviews, commitments, canSeeContactsBase] = await Promise.all([
+  const skills = worker.workerProfile.skills.map((s) => ({
+    name: s.position.name,
+    gradeLabel: gradeMeta(s.grade)?.shortLabel ?? null,
+  }));
+  const viewerOrgId = ctx?.org.id ?? agencyRep!.agencyId;
+  const [reputation, reviews, commitments, canSeeContactsBase, clearance] = await Promise.all([
     reputationFor(worker.id),
     visibleReviewsFor(worker.id),
     commitmentsFor([worker.id]),
-    // SEC-7: проверяем доступ к ПДн строго в контексте активного отеля ctx.org.id
-    canAccessSensitiveWorkerPii(user.id, ctx.org.id),
+    // SEC-7: проверяем доступ к ПДн строго в контексте активного отеля или агентства
+    canAccessSensitiveWorkerPii(user.id, viewerOrgId),
+    ctx
+      ? prisma.workerOrgClearance.findUnique({
+          where: { orgId_workerId: { orgId: ctx.org.id, workerId: worker.id } },
+        })
+      : Promise.resolve(null),
   ]);
   // 152-ФЗ: прямые телефон/email открываются только после отклика/найма в этом отеле
   const showContacts = canSeeContactsBase && hasConsentedApp;
   const agencies = (await representingAgencies([worker.id])).get(worker.id) ?? [];
   const canSeeDocuments = await canViewWorkerDocuments(user.id, worker.id);
 
+  const safeFromShift =
+    searchParams.fromShift && /^[a-zA-Z0-9_-]{4,40}$/.test(searchParams.fromShift)
+      ? searchParams.fromShift
+      : null;
+
+  const taxStatusLabel =
+    worker.workerProfile.taxStatus === "IP"
+      ? "ИП"
+      : worker.workerProfile.taxStatus === "GPH_TK"
+        ? "ГПХ / ТК"
+        : worker.workerProfile.taxStatus === "IP_NPD"
+          ? "ИП на НПД"
+          : "Самозанятый (НПД)";
+
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-10 space-y-6">
-      <Link href="/workers" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
-        <ArrowLeft className="w-4 h-4" /> К соискателям
+      <Link
+        href={
+          isAgencyViewer
+            ? "/agency/workers"
+            : safeFromShift
+              ? `/hr/shifts/${safeFromShift}`
+              : "/workers"
+        }
+        className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        {isAgencyViewer
+          ? "К сотрудникам агентства"
+          : safeFromShift
+            ? "Вернуться к смене"
+            : "К соискателям"}
       </Link>
 
       {searchParams.invited && (
@@ -125,26 +218,63 @@ export default async function WorkerPage({
       )}
 
       <article className="card">
-        <div className="flex items-center gap-4 mb-4">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-ink-900 text-accent-400 text-xl font-semibold shrink-0">
-            {(worker.name ?? "?").charAt(0).toUpperCase()}
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-ink-900">{worker.name ?? "Без имени"}</h1>
+        <div className="flex items-start gap-4 mb-4">
+          <WorkerPhoto
+            url={worker.workerProfile.photoUrl}
+            name={worker.name}
+            size="lg"
+          />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <h1 className="text-xl sm:text-2xl font-bold text-ink-900 leading-tight break-words">
+              {worker.name ?? "Без имени"}
+            </h1>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#F4F4F5] text-black/75 whitespace-nowrap">
+                {taxStatusLabel}
+              </span>
+              {worker.workerProfile.npdStatus === "ACTIVE" && (
+                <span className="badge-success whitespace-nowrap">НПД подтверждён</span>
+              )}
+              {clearance?.sbStatus === "APPROVED" && (
+                <span className="badge-success inline-flex items-center gap-1 whitespace-nowrap">
+                  <ShieldCheck className="w-3 h-3 shrink-0" /> Допущен СБ
+                </span>
+              )}
+              {clearance?.sbStatus === "REVISION" && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900 whitespace-nowrap">
+                  <ShieldAlert className="w-3 h-3 shrink-0" /> Доработка СБ
+                </span>
+              )}
+              {clearance?.sbStatus === "REJECTED" && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-800 whitespace-nowrap">
+                  <ShieldAlert className="w-3 h-3 shrink-0" /> Не допущен СБ
+                </span>
+              )}
+              {clearance?.listStatus === "TOP" && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-900 whitespace-nowrap">
+                  <Star className="w-3 h-3 shrink-0" /> Топ
+                </span>
+              )}
+              {clearance?.listStatus === "BLACKLIST" && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-ink-900 text-white whitespace-nowrap">
+                  <Ban className="w-3 h-3 shrink-0" /> Чёрный список
+                </span>
+              )}
+            </div>
             {locationLine(worker.workerProfile) && (
-              <div className="flex items-center gap-1.5 text-sm text-ink-500 mt-0.5">
-                <MapPin className="w-3.5 h-3.5" /> {locationLine(worker.workerProfile)}
+              <div className="flex items-center gap-1.5 text-sm text-ink-500">
+                <MapPin className="w-3.5 h-3.5 shrink-0" /> {locationLine(worker.workerProfile)}
               </div>
             )}
             {agencies.length > 0 && (
-              <span className="badge-muted mt-1.5 inline-block">{agencyLabel(agencies)}</span>
+              <span className="badge-muted inline-block">{agencyLabel(agencies)}</span>
             )}
-            <AccessBadges profile={worker.workerProfile} className="mt-2" />
+            <AccessBadges profile={worker.workerProfile} className="mt-1" />
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-2 gap-3 mb-5">
-          {worker.workerProfile.minPayment != null && (
+        {worker.workerProfile.minPayment != null && (
+          <div className="grid sm:grid-cols-2 gap-3 mb-5">
             <div className="flex items-start gap-3 p-3 rounded-lg bg-ink-50/70">
               <Wallet className="w-4 h-4 text-accent-500 mt-0.5" />
               <div>
@@ -152,15 +282,23 @@ export default async function WorkerPage({
                 <div className="text-sm font-semibold text-ink-900">от {formatRub(worker.workerProfile.minPayment)} ₽ за смену</div>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {skills.length > 0 && (
           <div className="mb-5">
-            <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">Позиции</div>
+            <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">Позиции и опыт</div>
             <div className="flex flex-wrap gap-1.5">
               {skills.map((s) => (
-                <span key={s} className="text-sm bg-ink-100 text-ink-700 px-2.5 py-1 rounded-full">{s}</span>
+                <span
+                  key={s.name}
+                  className="text-sm bg-ink-100 text-ink-700 px-2.5 py-1 rounded-full inline-flex items-center gap-1.5"
+                >
+                  <span>{s.name}</span>
+                  {s.gradeLabel && (
+                    <span className="text-xs text-[#4338CA] font-medium">· {s.gradeLabel}</span>
+                  )}
+                </span>
               ))}
             </div>
           </div>
@@ -169,7 +307,64 @@ export default async function WorkerPage({
         {worker.workerProfile.about && (
           <div className="mb-5">
             <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">О себе</div>
-            <p className="text-sm text-ink-700 leading-relaxed">{worker.workerProfile.about}</p>
+            <p className="text-sm text-ink-700 leading-relaxed whitespace-pre-line">{worker.workerProfile.about}</p>
+          </div>
+        )}
+
+        {existingApps.length > 0 && (
+          <div className="mb-5">
+            <div className="text-xs uppercase tracking-wide text-ink-500 mb-2">
+              {ctx
+                ? `Смены в «${ctx.org.name}» (${existingApps.length})`
+                : `Смены от агентства «${agencyRep?.agency.name ?? ""}» (${existingApps.length})`}
+            </div>
+            <ul className="space-y-2">
+              {existingApps.slice(0, 6).map((a) => (
+                <li
+                  key={a.id}
+                  className="rounded-xl bg-[#F4F4F5]/80 px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs"
+                >
+                  <div className="min-w-0">
+                    {ctx ? (
+                      <Link
+                        href={`/hr/shifts/${a.shift.id}`}
+                        className="font-medium text-[#111111] hover:underline"
+                      >
+                        {a.shift.title}
+                      </Link>
+                    ) : (
+                      <span className="font-medium text-[#111111]">
+                        {a.shift.title}
+                        {a.shift.org?.name ? ` · ${a.shift.org.name}` : ""}
+                      </span>
+                    )}
+                    <div className="text-black/50 flex items-center gap-1.5 mt-0.5">
+                      <Calendar className="w-3 h-3 shrink-0" />
+                      <span>{shiftLabel(a.shift.shiftStart, a.shift.shiftEnd)}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {typeof a.supervisorRating === "number" && a.supervisorRating > 0 && (
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#3F6212]">
+                        <Star className="w-3 h-3 fill-current" />
+                        {a.supervisorRating}
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 rounded-full bg-white text-black/70 font-medium">
+                      {a.outcome === "SHOWED"
+                        ? "Отработал"
+                        : a.outcome === "NO_SHOW"
+                          ? "Невыход"
+                          : a.status === "HIRED"
+                            ? "Подтверждён"
+                            : a.status === "REJECTED"
+                              ? "Отклонён"
+                              : "Заявка"}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -230,6 +425,7 @@ export default async function WorkerPage({
       </article>
 
       {/* Invite to shift */}
+      {canBrowseCatalog && (
       <section className="card">
         <h2 className="section-title mb-4">Пригласить на смену</h2>
 
@@ -292,6 +488,7 @@ export default async function WorkerPage({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

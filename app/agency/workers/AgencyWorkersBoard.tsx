@@ -269,9 +269,14 @@ export function AgencyWorkersBoard({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-sm text-[#111111] hover:text-[#4F46E5] transition-colors truncate">
+                        <Link
+                          href={`/worker/${w.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-medium text-sm text-[#111111] hover:text-[#4F46E5] hover:underline transition-colors truncate"
+                          title="Открыть полную анкету сотрудника"
+                        >
                           {w.name}
-                        </span>
+                        </Link>
                         {w.isTop && (
                           <span className="px-1.5 py-0.5 rounded bg-[#ECFCCB] text-[#3F6212] text-[10px] font-semibold shrink-0">
                             Топ
@@ -403,7 +408,14 @@ export function AgencyWorkersBoard({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-sm text-[#111111] truncate">{w.name}</span>
+                        <Link
+                          href={`/worker/${w.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-medium text-sm text-[#111111] hover:text-[#4F46E5] hover:underline truncate"
+                          title="Открыть полную анкету сотрудника"
+                        >
+                          {w.name}
+                        </Link>
                         {w.isTop && (
                           <span className="px-1.5 py-0.5 rounded bg-[#ECFCCB] text-[#3F6212] text-[10px] font-semibold shrink-0">
                             Топ
