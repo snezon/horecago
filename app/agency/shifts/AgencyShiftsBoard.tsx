@@ -20,6 +20,7 @@ import {
   Loader2,
   Check,
   ArrowRight,
+  UserPlus,
 } from "lucide-react";
 import {
   DAY_NAMES_SHORT,
@@ -1263,7 +1264,7 @@ export function AgencyShiftsBoard({
                         Сотрудник <b className="text-[#111111]">{pinnedWorker.name}</b> уже занят на другой смене в эти даты — ниже показаны только свободные сотрудники.
                       </div>
                     )}
-                    <div className="flex items-center gap-5 border-b border-black/[0.08] overflow-x-auto">
+                    <div className="flex items-center gap-5 border-b border-black/[0.08] overflow-x-auto overflow-y-hidden">
                       <button
                         type="button"
                         onClick={() => {
@@ -1699,56 +1700,84 @@ export function AgencyShiftsBoard({
                         </div>
                       </div>
                     )}
+
+                    {candidateMode !== "quick" &&
+                    !recsLoading &&
+                    (candidateMode === "agency" ? freeAgencyCount === 0 : selfRegRecs.length === 0) ? (
+                      <div className="space-y-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCandidateMode("quick");
+                            setSelectedCandidateIds([]);
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+                        >
+                          <UserPlus className="w-4 h-4" />
+                          Добавить сотрудника
+                        </button>
+                        <div className="text-center">
+                          <Link
+                            href="/agency/workers"
+                            className="text-xs text-black/55 hover:text-[#111111] underline underline-offset-2"
+                          >
+                            или перейти в раздел «Сотрудники»
+                          </Link>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-medium text-black/65 mb-1.5">
+                              Ваша ставка к получению, ₽/час *
+                            </label>
+                            <input
+                              name="quotedHourlyRate"
+                              type="number"
+                              min={100}
+                              step={1}
+                              required
+                              defaultValue={assignShift.hourlyRate ?? 500}
+                              className="input !text-sm font-medium"
+                            />
+                            <p className="text-[11px] font-light text-black/45 mt-1">
+                              Комиссия Horeca.tech 5% уже вычтена из цены смены.
+                            </p>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-black/65 mb-1.5">
+                              Комментарий для отеля
+                            </label>
+                            <input
+                              name="note"
+                              placeholder="Опыт, медкнижка, форма"
+                              className="input !text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        <SubmitButton
+                          disabled={candidateMode !== "quick" && selectedCandidateIds.length === 0}
+                          pendingLabel="Отправляем…"
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {candidateMode === "self_reg"
+                            ? "Отправить запрос сотруднику (152-ФЗ)"
+                            : candidateMode === "quick"
+                              ? "Предложить сотрудника в отель"
+                              : selectedCandidateIds.length === 0
+                                ? "Выберите сотрудников"
+                                : selectedCandidateIds.length === 1
+                                  ? "Предложить 1 сотрудника в отель"
+                                  : `Предложить сотрудников (${selectedCandidateIds.length}) в отель`}
+                        </SubmitButton>
+                      </>
+                    )}
                     </>
                       );
                     })()}
-
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-black/65 mb-1.5">
-                          Ваша ставка к получению, ₽/час *
-                        </label>
-                        <input
-                          name="quotedHourlyRate"
-                          type="number"
-                          min={100}
-                          step={1}
-                          required
-                          defaultValue={assignShift.hourlyRate ?? 500}
-                          className="input !text-sm font-medium"
-                        />
-                        <p className="text-[11px] font-light text-black/45 mt-1">
-                          Комиссия Horeca.tech 5% уже вычтена из цены смены.
-                        </p>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-black/65 mb-1.5">
-                          Комментарий для отеля
-                        </label>
-                        <input
-                          name="note"
-                          placeholder="Опыт, медкнижка, форма"
-                          className="input !text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    <SubmitButton
-                      disabled={candidateMode !== "quick" && selectedCandidateIds.length === 0}
-                      pendingLabel="Отправляем…"
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      {candidateMode === "self_reg"
-                        ? "Отправить запрос сотруднику (152-ФЗ)"
-                        : candidateMode === "quick"
-                          ? "Предложить сотрудника в отель"
-                          : selectedCandidateIds.length === 0
-                            ? "Выберите сотрудников"
-                            : selectedCandidateIds.length === 1
-                              ? "Предложить 1 сотрудника в отель"
-                              : `Предложить сотрудников (${selectedCandidateIds.length}) в отель`}
-                    </SubmitButton>
                   </form>
                 ))}
             </div>

@@ -19,7 +19,7 @@ export async function saveAgencyOnboarding(formData: FormData) {
   const rawPhone = String(formData.get("phone") ?? "").trim();
   const phone = rawPhone ? normalizePhone(rawPhone) || null : null;
   const legalName = String(formData.get("legalName") ?? "").trim() || undefined;
-  const inn = String(formData.get("inn") ?? "").trim() || undefined;
+  const inn = String(formData.get("inn") ?? "").replace(/\D/g, "").slice(0, 12) || undefined;
   const city = String(formData.get("city") ?? "").trim().slice(0, 80) || undefined;
 
   if (!name) redirect("/onboarding/agency?error=name");

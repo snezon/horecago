@@ -1,7 +1,20 @@
-import { normalizeDigits, validateRussianInn } from "@/lib/domain/verification";
-
 export const ALLOWED_AGENCY_VAT_RATES = [0, 5, 7, 20, 22] as const;
 export type AgencyVatRate = (typeof ALLOWED_AGENCY_VAT_RATES)[number];
+
+function normalizeDigits(raw: string | null | undefined, maxLen: number): string {
+  return (raw ?? "").replace(/\D/g, "").slice(0, maxLen);
+}
+
+function validateRussianPersonInn(digits: string): boolean {
+  if (digits.length !== 12 || /^0+$/.test(digits)) return false;
+  const w11 = [7, 2, 4, 10, 3, 5, 9, 4, 6, 8];
+  const w12 = [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8];
+  const c11 =
+    (w11.reduce((acc, w, i) => acc + w * Number(digits[i]), 0) % 11) % 10;
+  const c12 =
+    (w12.reduce((acc, w, i) => acc + w * Number(digits[i]), 0) % 11) % 10;
+  return c11 === Number(digits[10]) && c12 === Number(digits[11]);
+}
 
 export interface AgencyRequisitesInput {
   legalName?: string | null;
@@ -27,7 +40,7 @@ export interface AgencyRequisitesAssessment {
 export function validateRussianOrgInn(raw: string | null | undefined): boolean {
   const digits = (raw ?? "").replace(/\D/g, "");
   if (/^0+$/.test(digits)) return false;
-  if (digits.length === 12) return validateRussianInn(digits);
+  if (digits.length === 12) return validateRussianPersonInn(digits);
   if (digits.length !== 10) return false;
 
   const weights = [2, 4, 10, 3, 5, 9, 4, 6, 8];

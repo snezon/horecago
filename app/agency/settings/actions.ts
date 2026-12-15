@@ -12,6 +12,7 @@ import { createNotification } from "@/lib/domain/notifications";
 import { notify } from "@/lib/domain/notify";
 import { normalizeDigits } from "@/lib/domain/verification";
 import {
+  assessAgencyPayoutRequisites,
   normalizeAgencyVatRate,
   validateRussianBankAccount,
   validateRussianBik,
@@ -38,8 +39,46 @@ async function requireAgencyAdmin() {
   return { user, agencyId, org, membership };
 }
 
-export async function updateAgencyRequisites(formData: FormData) {
-  const { agencyId, org } = await requireAgencyAdmin();
+export type AgencyRequisitesField =
+  | "name"
+  | "legalName"
+  | "inn"
+  | "kpp"
+  | "bankAccount"
+  | "bankBik"
+  | "bankCorrAccount"
+  | "bankName";
+
+export type UpdateAgencyRequisitesResult =
+  | { ok: true; ready: boolean; missing: string[] }
+  | { ok: false; field?: AgencyRequisitesField; error: string };
+
+export async function updateAgencyRequisites(
+  formData: FormData,
+): Promise<UpdateAgencyRequisitesResult> {
+  const user = await requireUser();
+  if (user.role !== "AGENCY") {
+    return { ok: false, error: "Доступно только аккаунту HR-агентства." };
+  }
+  const [agencyId] = await agencyIdsOf(user.id);
+  if (!agencyId) {
+    return { ok: false, error: "Агентство не найдено. Пройдите настройку профиля." };
+  }
+  const [org, membership] = await Promise.all([
+    prisma.org.findUnique({ where: { id: agencyId } }),
+    prisma.membership.findUnique({
+      where: { userId_orgId: { userId: user.id, orgId: agencyId } },
+    }),
+  ]);
+  if (!org) {
+    return { ok: false, error: "Агентство не найдено." };
+  }
+  if (!membership || (membership.role !== "OWNER" && membership.role !== "ADMIN")) {
+    return {
+      ok: false,
+      error: "Изменять реквизиты может только владелец или администратор агентства.",
+    };
+  }
 
   const name = String(formData.get("name") ?? "").trim() || org.name;
   const legalName = String(formData.get("legalName") ?? "").trim().slice(0, 160) || null;
@@ -54,20 +93,62 @@ export async function updateAgencyRequisites(formData: FormData) {
   const cityInput = String(formData.get("city") ?? "").trim() || org.city || "Москва";
   const address = String(formData.get("address") ?? "").trim() || null;
 
-  if (inn && !validateRussianOrgInn(inn)) {
-    redirect("/agency/settings?error=invalid_inn#requisites");
+  if (!legalName || legalName.length < 3) {
+    return {
+      ok: false,
+      field: "legalName",
+      error: "Укажите полное юридическое наименование (например: ООО «ПрофСтафф» или ИП Иванов И.И.).",
+    };
   }
-  if (kpp && !validateRussianKpp(kpp)) {
-    redirect("/agency/settings?error=invalid_kpp#requisites");
+  if (!inn || !validateRussianOrgInn(inn)) {
+    return {
+      ok: false,
+      field: "inn",
+      error:
+        "Проверьте ИНН — он должен содержать 10 цифр (ООО/юрлицо) или 12 цифр (ИП) с корректной контрольной суммой ФНС.",
+    };
   }
-  if (bankAccount && !validateRussianBankAccount(bankAccount)) {
-    redirect("/agency/settings?error=invalid_bank_account#requisites");
+  if (inn.length === 10 && (!kpp || !validateRussianKpp(kpp))) {
+    return {
+      ok: false,
+      field: "kpp",
+      error: "Для юридического лица (ИНН 10 цифр) обязательно укажите КПП — ровно 9 цифр.",
+    };
   }
-  if (bankBik && !validateRussianBik(bankBik)) {
-    redirect("/agency/settings?error=invalid_bik#requisites");
+  if (inn.length === 12 && kpp && !validateRussianKpp(kpp)) {
+    return {
+      ok: false,
+      field: "kpp",
+      error: "КПП должен содержать 9 цифр (для ИП оставьте поле пустым).",
+    };
   }
-  if (bankCorrAccount && !validateRussianCorrAccount(bankCorrAccount)) {
-    redirect("/agency/settings?error=invalid_corr_account#requisites");
+  if (!bankAccount || !validateRussianBankAccount(bankAccount)) {
+    return {
+      ok: false,
+      field: "bankAccount",
+      error: "Проверьте расчётный счёт — он должен содержать ровно 20 цифр (без пробелов).",
+    };
+  }
+  if (!bankBik || !validateRussianBik(bankBik)) {
+    return {
+      ok: false,
+      field: "bankBik",
+      error: "Проверьте БИК банка — он должен содержать ровно 9 цифр и начинаться с 04.",
+    };
+  }
+  if (!bankCorrAccount || !validateRussianCorrAccount(bankCorrAccount)) {
+    return {
+      ok: false,
+      field: "bankCorrAccount",
+      error: "Проверьте корреспондентский счёт — ровно 20 цифр, начинается с 30101.",
+    };
+  }
+  if (!bankName || bankName.length < 2) {
+    return {
+      ok: false,
+      field: "bankName",
+      error: "Укажите наименование банка (например: АО «ТБанк»).",
+    };
   }
 
   let lat: number | undefined;
@@ -82,13 +163,13 @@ export async function updateAgencyRequisites(formData: FormData) {
     }
   }
 
-  await prisma.org.update({
+  const updated = await prisma.org.update({
     where: { id: agencyId },
     data: {
       name,
       legalName,
       inn,
-      kpp: inn && inn.length === 12 ? null : kpp,
+      kpp: inn.length === 12 ? null : kpp,
       edoId,
       bankAccount,
       bankBik,
@@ -103,10 +184,12 @@ export async function updateAgencyRequisites(formData: FormData) {
     },
   });
 
+  const assessment = assessAgencyPayoutRequisites(updated);
+
   revalidatePath("/agency/settings");
   revalidatePath("/agency/shifts");
   revalidatePath("/agency/finance");
-  redirect("/agency/settings?saved=1#requisites");
+  return { ok: true, ready: assessment.ready, missing: assessment.missing };
 }
 
 export async function regenerateAgencyJoinCode() {
