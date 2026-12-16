@@ -50,7 +50,7 @@ export type AgencyRequisitesField =
   | "bankName";
 
 export type UpdateAgencyRequisitesResult =
-  | { ok: true; ready: boolean; missing: string[] }
+  | { ok: true; ready: boolean; missing: string[]; summary: string | null }
   | { ok: false; field?: AgencyRequisitesField; error: string };
 
 export async function updateAgencyRequisites(
@@ -189,7 +189,12 @@ export async function updateAgencyRequisites(
   revalidatePath("/agency/settings");
   revalidatePath("/agency/shifts");
   revalidatePath("/agency/finance");
-  return { ok: true, ready: assessment.ready, missing: assessment.missing };
+  return {
+    ok: true,
+    ready: assessment.ready,
+    missing: assessment.missing,
+    summary: assessment.summary,
+  };
 }
 
 export async function regenerateAgencyJoinCode() {

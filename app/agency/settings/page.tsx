@@ -174,6 +174,8 @@ export default async function AgencySettingsPage({
 
         <AgencyRequisitesForm
           canManage={canManage}
+          initialReady={requisitesStatus.ready}
+          initialSummary={requisitesStatus.summary}
           org={{
             name: org.name,
             legalName: org.legalName,

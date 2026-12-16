@@ -455,6 +455,8 @@ export default async function HotelSettingsPage({
           </p>
           <RequisitesForm
             nextUrl={safeNextUrl}
+            initialReady={requisitesDone}
+            justSaved={searchParams.saved === "1"}
             org={{
               name: ctx.org.name,
               legalName: ctx.org.legalName,

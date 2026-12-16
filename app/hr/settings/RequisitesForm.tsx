@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { AlertCircle } from "lucide-react";
+import { useEffect, useState, useRef } from "react";
+import { AlertCircle, CheckCircle2, Pencil } from "lucide-react";
 import { SubmitButton } from "@/app/_components/SubmitButton";
 import { PhoneInput } from "@/app/_components/PhoneInput";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
@@ -9,6 +9,8 @@ import { updateOrgRequisites } from "./actions";
 
 interface Props {
   nextUrl?: string;
+  initialReady?: boolean;
+  justSaved?: boolean;
   org: {
     name: string;
     legalName: string | null;
@@ -26,7 +28,7 @@ type FieldErrors = Partial<
   Record<"name" | "legalName" | "inn" | "kpp" | "address" | "contactPhone" | "contactEmail", string>
 >;
 
-export function RequisitesForm({ org, nextUrl }: Props) {
+export function RequisitesForm({ org, nextUrl, initialReady = false, justSaved = false }: Props) {
   const [name, setName] = useState(org.name ?? "");
   const [legalName, setLegalName] = useState(org.legalName ?? "");
   const [inn, setInn] = useState(org.inn ?? "");
@@ -37,8 +39,19 @@ export function RequisitesForm({ org, nextUrl }: Props) {
   const [contactPhone, setContactPhone] = useState(org.contactPhone ?? "");
   const [contactEmail, setContactEmail] = useState(org.contactEmail ?? "");
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [collapsed, setCollapsed] = useState(Boolean(initialReady && !nextUrl));
 
   const formRef = useRef<HTMLFormElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (justSaved && initialReady && !nextUrl) {
+      setCollapsed(true);
+      requestAnimationFrame(() => {
+        statusRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    }
+  }, [justSaved, initialReady, nextUrl]);
 
   function validate(): FieldErrors {
     const next: FieldErrors = {};
@@ -97,7 +110,48 @@ export function RequisitesForm({ org, nextUrl }: Props) {
   };
 
   const hasErrors = Object.keys(errors).length > 0;
-  const inputErrClass = "!border-[#E11D48] !bg-[#FFF1F2]/50 focus:!border-[#E11D48]";
+  const inputErrClass =
+    "!border-[#DC2626] !bg-[#FEF2F2]/70 ring-2 ring-[#DC2626]/20 focus:!border-[#DC2626] focus:ring-[#DC2626]/30";
+
+  if (collapsed) {
+    return (
+      <div ref={statusRef} className="space-y-4">
+        <div className="rounded-[20px] bg-[#ECFCCB] border border-[#BEF264] px-4 py-3.5 text-[#3F6212] space-y-1">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{justSaved ? "Реквизиты успешно сохранены" : "Реквизиты компании заполнены"}</span>
+          </div>
+          <p className="text-xs text-[#3F6212]/90">
+            Данные готовы для публикации смен, табелей 1С и закрывающих документов.
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-[#F4F4F5]/80 px-4 py-3 text-xs text-black/75 space-y-1">
+          <div className="font-medium text-[#111111]">{name || legalName}</div>
+          <div className="break-words">
+            {[legalName, inn ? `ИНН ${inn}` : null, kpp ? `КПП ${kpp}` : null]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+          {address && <div className="text-black/55 break-words">{address}</div>}
+          {(contactPhone || contactEmail) && (
+            <div className="text-black/55 break-words">
+              {[contactPhone, contactEmail].filter(Boolean).join(" · ")}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setCollapsed(false)}
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-black/[0.12] bg-white px-5 py-2.5 text-sm font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+        >
+          <Pencil className="w-3.5 h-3.5" />
+          Редактировать реквизиты
+        </button>
+      </div>
+    );
+  }
 
   return (
     <form
@@ -261,13 +315,25 @@ export function RequisitesForm({ org, nextUrl }: Props) {
         </div>
       </div>
 
-      <div>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
         <SubmitButton
           pendingLabel="Сохраняем…"
-          className="btn-primary !py-2.5 !px-6 disabled:opacity-60"
+          className="btn-primary w-full sm:w-auto !py-2.5 !px-6 disabled:opacity-60"
         >
           {nextUrl ? "Сохранить и перейти к смене" : "Сохранить реквизиты"}
         </SubmitButton>
+        {initialReady && !nextUrl && (
+          <button
+            type="button"
+            onClick={() => {
+              setErrors({});
+              setCollapsed(true);
+            }}
+            className="w-full sm:w-auto inline-flex items-center justify-center rounded-full border border-black/[0.12] bg-white px-5 py-2.5 text-sm font-medium text-black/70 hover:bg-[#F4F4F5] transition-colors"
+          >
+            Свернуть
+          </button>
+        )}
       </div>
     </form>
   );

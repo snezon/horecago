@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Landmark, Loader2 } from "lucide-react";
+import { CheckCircle2, Landmark, Loader2, Pencil } from "lucide-react";
 import { CitySelect } from "@/app/_components/CitySelect";
 import { AddressAutocomplete } from "@/app/_components/AddressAutocomplete";
 import {
@@ -20,6 +20,8 @@ import {
 
 interface Props {
   canManage: boolean;
+  initialReady: boolean;
+  initialSummary: string | null;
   org: {
     name: string;
     legalName: string | null;
@@ -42,9 +44,10 @@ function onlyDigits(raw: string, maxLen: number): string {
   return raw.replace(/\D/g, "").slice(0, maxLen);
 }
 
-export function AgencyRequisitesForm({ org, canManage }: Props) {
+export function AgencyRequisitesForm({ org, canManage, initialReady, initialSummary }: Props) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
 
   const [name, setName] = useState(org.name ?? "");
   const [legalName, setLegalName] = useState(org.legalName ?? "");
@@ -63,12 +66,14 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
 
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [savedState, setSavedState] = useState<{ ready: boolean; missing: string[] } | null>(null);
+  const [collapsed, setCollapsed] = useState(initialReady);
+  const [justSaved, setJustSaved] = useState(false);
+  const [summary, setSummary] = useState<string | null>(initialSummary);
   const [saving, setSaving] = useState(false);
 
   const clearError = (field: AgencyRequisitesField) => {
     setFormError(null);
-    setSavedState(null);
+    setJustSaved(false);
     if (errors[field]) {
       setErrors((prev) => {
         const copy = { ...prev };
@@ -148,10 +153,15 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
     if (!canManage || saving) return;
 
     const nextErrors = validate();
-    if (Object.keys(nextErrors).length > 0) {
+    const errorCount = Object.keys(nextErrors).length;
+    if (errorCount > 0) {
       setErrors(nextErrors);
-      setFormError("Проверьте выделенные поля ниже — данные не потеряны.");
-      setSavedState(null);
+      setFormError(
+        errorCount === 1
+          ? "Исправьте поле, выделенное красным ниже — остальные данные сохранены."
+          : `Проверьте поля, выделенные красным (${errorCount}) — введённые данные сохранены.`,
+      );
+      setJustSaved(false);
       const firstKey = Object.keys(nextErrors)[0];
       if (firstKey) focusField(firstKey);
       return;
@@ -159,7 +169,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
 
     setErrors({});
     setFormError(null);
-    setSavedState(null);
+    setJustSaved(false);
     setSaving(true);
 
     try {
@@ -188,7 +198,14 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
       }
 
       if (inn.length === 12) setKpp("");
-      setSavedState({ ready: res.ready, missing: res.missing });
+      setSummary(res.summary);
+      setJustSaved(true);
+      if (res.ready) {
+        setCollapsed(true);
+        requestAnimationFrame(() => {
+          statusRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      }
       router.refresh();
     } catch {
       setFormError("Не удалось сохранить реквизиты. Проверьте соединение и попробуйте ещё раз.");
@@ -197,36 +214,71 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
     }
   }
 
-  const inputErrClass = "!border-[#E11D48] !bg-[#FFF1F2]/40 focus:!border-[#E11D48]";
+  if (collapsed) {
+    return (
+      <div ref={statusRef} className="space-y-4">
+        <div className="rounded-[20px] bg-[#ECFCCB] border border-[#BEF264] px-4 py-3.5 text-[#3F6212] space-y-1.5">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              {justSaved
+                ? "Реквизиты успешно сохранены"
+                : "Реквизиты заполнены и готовы к выплатам"}
+            </span>
+          </div>
+          <p className="text-xs leading-relaxed text-[#3F6212]/90">
+            Подача сотрудников на смены отелей и выплаты по сменам открыты.
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-[#F4F4F5]/80 px-4 py-3 text-xs text-black/75 space-y-1">
+          <div className="font-medium text-[#111111]">{name || legalName}</div>
+          {summary && <div className="leading-relaxed break-words">{summary}</div>}
+          {(city || address) && (
+            <div className="text-black/55 break-words">
+              {[city, address].filter(Boolean).join(" · ")}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <Link
+            href="/agency/shifts"
+            className="w-full sm:w-auto inline-flex items-center justify-center rounded-full bg-[#111111] text-white px-5 py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors"
+          >
+            Перейти к сменам
+          </Link>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => {
+                setCollapsed(false);
+                setJustSaved(false);
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full border border-black/[0.12] bg-white px-5 py-2.5 text-sm font-medium text-[#111111] hover:bg-[#F4F4F5] transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              Редактировать реквизиты
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const inputErrClass =
+    "!border-[#DC2626] !bg-[#FEF2F2]/70 ring-2 ring-[#DC2626]/20 focus:!border-[#DC2626] focus:ring-[#DC2626]/30";
   const isIpInn = inn.length === 12;
 
   return (
     <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-5">
       {formError && (
-        <div className="rounded-2xl bg-[#F4F4F5] px-4 py-3 text-xs sm:text-sm text-[#111111] flex items-center gap-2.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#E11D48] shrink-0" aria-hidden="true" />
+        <div
+          role="alert"
+          className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] px-4 py-3 text-xs sm:text-sm text-[#991B1B] font-medium flex items-start gap-2.5"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626] shrink-0 mt-1.5" aria-hidden="true" />
           <span>{formError}</span>
-        </div>
-      )}
-
-      {savedState && (
-        <div className="rounded-[18px] bg-[#ECFCCB] px-4 py-3 text-sm text-[#3F6212] flex flex-wrap items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>
-              {savedState.ready
-                ? "Реквизиты сохранены — выплаты и подача сотрудников на смены открыты."
-                : `Реквизиты сохранены. Осталось указать: ${savedState.missing.join(", ")}.`}
-            </span>
-          </span>
-          {savedState.ready && (
-            <Link
-              href="/agency/shifts"
-              className="inline-flex items-center rounded-full bg-[#111111] text-white px-4 py-1.5 text-xs font-medium hover:bg-[#2A2A2A] transition-colors"
-            >
-              Перейти к сменам
-            </Link>
-          )}
         </div>
       )}
 
@@ -242,6 +294,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
             </label>
             <input
               name="name"
+              aria-invalid={Boolean(errors.name)}
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -249,7 +302,9 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               }}
               className={`input !text-sm ${errors.name ? inputErrClass : ""}`}
             />
-            {errors.name && <p className="text-xs text-[#E11D48] mt-1">{errors.name}</p>}
+            {errors.name && (
+              <p className="text-xs font-medium text-[#DC2626] mt-1.5">{errors.name}</p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium text-black/65 mb-1.5">
@@ -257,6 +312,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
             </label>
             <input
               name="legalName"
+              aria-invalid={Boolean(errors.legalName)}
               value={legalName}
               onChange={(e) => {
                 setLegalName(e.target.value);
@@ -265,7 +321,9 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               placeholder="ООО «ПрофСтафф» или ИП Иванов Иван Иванович"
               className={`input !text-sm ${errors.legalName ? inputErrClass : ""}`}
             />
-            {errors.legalName && <p className="text-xs text-[#E11D48] mt-1">{errors.legalName}</p>}
+            {errors.legalName && (
+              <p className="text-xs font-medium text-[#DC2626] mt-1.5">{errors.legalName}</p>
+            )}
           </div>
         </div>
 
@@ -275,11 +333,18 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               <label className="block text-xs font-medium text-black/65">
                 ИНН (10 ООО / 12 ИП) *
               </label>
-              <span className="text-[11px] text-black/40 tabular-nums">{inn.length} цифр</span>
+              <span
+                className={`text-[11px] tabular-nums ${
+                  errors.inn ? "text-[#DC2626] font-medium" : "text-black/40"
+                }`}
+              >
+                {inn.length} цифр
+              </span>
             </div>
             <input
               name="inn"
               inputMode="numeric"
+              aria-invalid={Boolean(errors.inn)}
               value={inn}
               onChange={(e) => {
                 setInn(onlyDigits(e.target.value, 12));
@@ -289,14 +354,20 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               placeholder="7701234567"
               className={`input !text-sm font-mono ${errors.inn ? inputErrClass : ""}`}
             />
-            {errors.inn && <p className="text-xs text-[#E11D48] mt-1">{errors.inn}</p>}
+            {errors.inn && (
+              <p className="text-xs font-medium text-[#DC2626] mt-1.5">{errors.inn}</p>
+            )}
           </div>
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label className="block text-xs font-medium text-black/65">
                 КПП {inn.length === 10 ? "*" : "(для ООО)"}
               </label>
-              <span className="text-[11px] text-black/40 tabular-nums">
+              <span
+                className={`text-[11px] tabular-nums ${
+                  errors.kpp ? "text-[#DC2626] font-medium" : "text-black/40"
+                }`}
+              >
                 {isIpInn ? "не нужен ИП" : `${kpp.length}/9`}
               </span>
             </div>
@@ -304,6 +375,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               name="kpp"
               inputMode="numeric"
               disabled={isIpInn}
+              aria-invalid={Boolean(errors.kpp)}
               value={isIpInn ? "" : kpp}
               onChange={(e) => {
                 setKpp(onlyDigits(e.target.value, 9));
@@ -312,7 +384,9 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               placeholder={isIpInn ? "Для ИП не требуется" : "770101001"}
               className={`input !text-sm font-mono ${isIpInn ? "opacity-55 bg-[#F4F4F5]" : ""} ${errors.kpp ? inputErrClass : ""}`}
             />
-            {errors.kpp && <p className="text-xs text-[#E11D48] mt-1">{errors.kpp}</p>}
+            {errors.kpp && (
+              <p className="text-xs font-medium text-[#DC2626] mt-1.5">{errors.kpp}</p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium text-black/65 mb-1.5">
@@ -323,7 +397,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               value={vatRate}
               onChange={(e) => {
                 setVatRate(e.target.value);
-                setSavedState(null);
+                setJustSaved(false);
               }}
               className="input !text-sm"
             >
@@ -346,7 +420,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               value={edoId}
               onChange={(e) => {
                 setEdoId(e.target.value);
-                setSavedState(null);
+                setJustSaved(false);
               }}
               placeholder="2BM-..."
               className="input !text-sm"
@@ -360,7 +434,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               value={city}
               onCityChange={(v) => {
                 setCity(v);
-                setSavedState(null);
+                setJustSaved(false);
               }}
               placeholder="Москва"
               inputClassName="input !text-sm"
@@ -379,7 +453,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               onSelectAddress={(item) => {
                 setAddress(item.address);
                 if (item.city) setCity(item.city);
-                setSavedState(null);
+                setJustSaved(false);
               }}
               placeholder="г. Москва, ул. Тверская, д. 1"
               inputClassName="input !text-sm"
@@ -402,7 +476,11 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               </label>
               <span
                 className={`text-[11px] tabular-nums ${
-                  bankAccount.length === 20 ? "text-[#3F6212] font-medium" : "text-black/40"
+                  errors.bankAccount
+                    ? "text-[#DC2626] font-medium"
+                    : bankAccount.length === 20
+                      ? "text-[#3F6212] font-medium"
+                      : "text-black/40"
                 }`}
               >
                 {bankAccount.length}/20
@@ -411,6 +489,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
             <input
               name="bankAccount"
               inputMode="numeric"
+              aria-invalid={Boolean(errors.bankAccount)}
               value={bankAccount}
               onChange={(e) => {
                 setBankAccount(onlyDigits(e.target.value, 20));
@@ -420,7 +499,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               className={`input !text-sm font-mono ${errors.bankAccount ? inputErrClass : ""}`}
             />
             {errors.bankAccount && (
-              <p className="text-xs text-[#E11D48] mt-1">{errors.bankAccount}</p>
+              <p className="text-xs font-medium text-[#DC2626] mt-1.5">{errors.bankAccount}</p>
             )}
           </div>
           <div>
@@ -430,7 +509,11 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               </label>
               <span
                 className={`text-[11px] tabular-nums ${
-                  bankBik.length === 9 ? "text-[#3F6212] font-medium" : "text-black/40"
+                  errors.bankBik
+                    ? "text-[#DC2626] font-medium"
+                    : bankBik.length === 9
+                      ? "text-[#3F6212] font-medium"
+                      : "text-black/40"
                 }`}
               >
                 {bankBik.length}/9
@@ -439,6 +522,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
             <input
               name="bankBik"
               inputMode="numeric"
+              aria-invalid={Boolean(errors.bankBik)}
               value={bankBik}
               onChange={(e) => {
                 setBankBik(onlyDigits(e.target.value, 9));
@@ -447,7 +531,9 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               placeholder="044525974"
               className={`input !text-sm font-mono ${errors.bankBik ? inputErrClass : ""}`}
             />
-            {errors.bankBik && <p className="text-xs text-[#E11D48] mt-1">{errors.bankBik}</p>}
+            {errors.bankBik && (
+              <p className="text-xs font-medium text-[#DC2626] mt-1.5">{errors.bankBik}</p>
+            )}
           </div>
         </div>
 
@@ -459,7 +545,11 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               </label>
               <span
                 className={`text-[11px] tabular-nums ${
-                  bankCorrAccount.length === 20 ? "text-[#3F6212] font-medium" : "text-black/40"
+                  errors.bankCorrAccount
+                    ? "text-[#DC2626] font-medium"
+                    : bankCorrAccount.length === 20
+                      ? "text-[#3F6212] font-medium"
+                      : "text-black/40"
                 }`}
               >
                 {bankCorrAccount.length}/20
@@ -468,6 +558,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
             <input
               name="bankCorrAccount"
               inputMode="numeric"
+              aria-invalid={Boolean(errors.bankCorrAccount)}
               value={bankCorrAccount}
               onChange={(e) => {
                 setBankCorrAccount(onlyDigits(e.target.value, 20));
@@ -477,7 +568,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               className={`input !text-sm font-mono ${errors.bankCorrAccount ? inputErrClass : ""}`}
             />
             {errors.bankCorrAccount && (
-              <p className="text-xs text-[#E11D48] mt-1">{errors.bankCorrAccount}</p>
+              <p className="text-xs font-medium text-[#DC2626] mt-1.5">{errors.bankCorrAccount}</p>
             )}
           </div>
           <div>
@@ -486,6 +577,7 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
             </label>
             <input
               name="bankName"
+              aria-invalid={Boolean(errors.bankName)}
               value={bankName}
               onChange={(e) => {
                 setBankName(e.target.value);
@@ -494,21 +586,36 @@ export function AgencyRequisitesForm({ org, canManage }: Props) {
               placeholder="АО «ТБанк»"
               className={`input !text-sm ${errors.bankName ? inputErrClass : ""}`}
             />
-            {errors.bankName && <p className="text-xs text-[#E11D48] mt-1">{errors.bankName}</p>}
+            {errors.bankName && (
+              <p className="text-xs font-medium text-[#DC2626] mt-1.5">{errors.bankName}</p>
+            )}
           </div>
         </div>
       </div>
 
       {canManage ? (
-        <div className="pt-1 flex flex-wrap items-center gap-3">
+        <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-2.5">
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white px-6 py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-60"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#111111] text-white px-6 py-2.5 text-sm font-medium hover:bg-[#2A2A2A] transition-colors disabled:opacity-60"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
             {saving ? "Сохраняем..." : "Сохранить реквизиты"}
           </button>
+          {summary && (
+            <button
+              type="button"
+              onClick={() => {
+                setErrors({});
+                setFormError(null);
+                setCollapsed(true);
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center rounded-full border border-black/[0.12] bg-white px-5 py-2.5 text-sm font-medium text-black/70 hover:bg-[#F4F4F5] transition-colors"
+            >
+              Свернуть
+            </button>
+          )}
         </div>
       ) : (
         <p className="text-xs text-black/45">
